@@ -1,0 +1,7 @@
+/dist/
+/dist-*/
+/*.ipk
+/*.apk
+/sha256sums.txt
+.DS_Store
+.history

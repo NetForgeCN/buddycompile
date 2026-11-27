@@ -1,0 +1,1177 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "%d lines"
+msgstr ""
+
+msgid "%d of %d lines"
+msgstr ""
+
+msgid "%s, %s"
+msgstr ""
+
+msgid "0 = run once at service start."
+msgstr ""
+
+msgid "127.0.0.1 (local listener)"
+msgstr ""
+
+msgid "192.168.1.1 (LAN address)"
+msgstr ""
+
+msgid "5353"
+msgstr ""
+
+msgid "A geo data download is already running."
+msgstr ""
+
+msgid "A new OxiDNS core release is available."
+msgstr ""
+
+msgid "A plaintext password is still stored in UCI. Migrate it to the credential file."
+msgstr ""
+
+msgid "A proxy is currently configured. Enter a new value to replace it."
+msgstr ""
+
+msgid "A required probe command is missing."
+msgstr ""
+
+msgid "A token is currently configured. Enter a new value to replace it."
+msgstr ""
+
+msgid "Actions"
+msgstr ""
+
+msgid "Active firewall sections"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "API credentials"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Apply the %s service action?"
+msgstr ""
+
+msgid "Applying DNS hijack..."
+msgstr ""
+
+msgid "Applying service action..."
+msgstr ""
+
+msgid "Archive"
+msgstr ""
+
+msgid "Available"
+msgstr ""
+
+msgid "Baseline version"
+msgstr ""
+
+msgid "Basic Auth credentials are kept in a root-only file and injected into OxiDNS at runtime. They are never written to UCI."
+msgstr ""
+
+msgid "Binary path"
+msgstr ""
+
+msgid "Build"
+msgstr ""
+
+msgid "Bundle"
+msgstr ""
+
+msgid "Bundled"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Check the DNS path or manage the credentials used by the OxiDNS API."
+msgstr ""
+
+msgid "Check Update"
+msgstr ""
+
+msgid "Check for updates"
+msgstr ""
+
+msgid "Clear"
+msgstr ""
+
+msgid "Clear configured GitHub token"
+msgstr ""
+
+msgid "Clear configured download proxy"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Command output"
+msgstr ""
+
+msgid "Config path"
+msgstr ""
+
+msgid "Configuration"
+msgstr ""
+
+msgid "Configuration and working directory data are preserved unless selected below."
+msgstr ""
+
+msgid "Configuration changed"
+msgstr ""
+
+msgid "Configuration reloaded from the device."
+msgstr ""
+
+msgid "Configure OxiDNS core download sources, runtime paths, and optional download credentials."
+msgstr ""
+
+msgid "Confirm"
+msgstr ""
+
+msgid "Control the OpenWrt init service for OxiDNS."
+msgstr ""
+
+msgid "Core"
+msgstr ""
+
+msgid "Core Status"
+msgstr ""
+
+msgid "Core bundle"
+msgstr ""
+
+msgid "Core operation completed."
+msgstr ""
+
+msgid "Core operation failed"
+msgstr ""
+
+msgid "Core repository"
+msgstr ""
+
+msgid "Could not generate credentials."
+msgstr ""
+
+msgid "Could not refresh DNS hijack status."
+msgstr ""
+
+msgid "Could not refresh DNS hijack status. Retrying..."
+msgstr ""
+
+msgid "Could not refresh DNS hijack status. Use Refresh to try again."
+msgstr ""
+
+msgid "Could not refresh OxiDNS status."
+msgstr ""
+
+msgid "Could not refresh OxiDNS status. Retrying..."
+msgstr ""
+
+msgid "Could not refresh OxiDNS status. Use Refresh to try again."
+msgstr ""
+
+msgid "Could not refresh core status."
+msgstr ""
+
+msgid "Could not refresh core status. Retrying..."
+msgstr ""
+
+msgid "Could not refresh core status. Use Refresh to try again."
+msgstr ""
+
+msgid "Could not refresh geo data status. Retrying..."
+msgstr ""
+
+msgid "Could not refresh geo data status. Use Refresh to try again."
+msgstr ""
+
+msgid "Could not refresh logs."
+msgstr ""
+
+msgid "Could not refresh logs. Retrying..."
+msgstr ""
+
+msgid "Could not refresh logs. Use Refresh to try again."
+msgstr ""
+
+msgid "Could not refresh rule status."
+msgstr ""
+
+msgid "Could not refresh rule status. Retrying..."
+msgstr ""
+
+msgid "Could not refresh rule status. Use Refresh to try again."
+msgstr ""
+
+msgid "Credential file removed."
+msgstr ""
+
+msgid "Credentials are configured"
+msgstr ""
+
+msgid "Credentials saved."
+msgstr ""
+
+msgid "Credentials were written but the old UCI password remains."
+msgstr ""
+
+msgid "Current credentials"
+msgstr ""
+
+msgid "Current version"
+msgstr ""
+
+msgid "Detail"
+msgstr ""
+
+msgid "Diagnostics"
+msgstr ""
+
+msgid "Data & Updates"
+msgstr ""
+
+msgid "DNS Hijack"
+msgstr ""
+
+msgid "DNS hijack disabled."
+msgstr ""
+
+msgid "DNS hijack enabled. LAN port 53 requests are redirected to OxiDNS."
+msgstr ""
+
+msgid "Delete configuration file"
+msgstr ""
+
+msgid "Delete working directory"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "Disable"
+msgstr ""
+
+msgid "Disabled"
+msgstr ""
+
+msgid "Domain"
+msgstr ""
+
+msgid "Domain lists used for China/ad split and ad blocking. The working copy is seeded from the bundled baseline at boot and can be updated from a published release."
+msgstr ""
+
+msgid "Download / Update"
+msgstr ""
+
+msgid "Download and install the latest rule subscription now?"
+msgstr ""
+
+msgid "Download and update the geoip.dat / geosite.dat used by OxiDNS. Defaults fetch the self-maintained NetForgeCN rules (Loyalsoldier full set plus extra ad tags); URLs and the storage directory can be customized and restored to defaults."
+msgstr ""
+
+msgid "Download core archive"
+msgstr ""
+
+msgid "Download finished."
+msgstr ""
+
+msgid "Download proxy"
+msgstr ""
+
+msgid "Download release metadata"
+msgstr ""
+
+msgid "Download started."
+msgstr ""
+
+msgid "Edit, validate, and save the full OxiDNS YAML configuration file."
+msgstr ""
+
+msgid "Enable"
+msgstr ""
+
+msgid "Enable DNS hijack"
+msgstr ""
+
+msgid "Enable prewarming"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Enabled (core not saved yet)"
+msgstr ""
+
+msgid "Enter a domain name and choose A or AAAA."
+msgstr ""
+
+msgid "Enter a number between %d and %d."
+msgstr ""
+
+msgid "Enter a port number between 1 and 65535."
+msgstr ""
+
+msgid "Error"
+msgstr ""
+
+msgid "Error code"
+msgstr ""
+
+msgid "Example: http://127.0.0.1:7890"
+msgstr ""
+
+msgid "Failed"
+msgstr ""
+
+msgid "Failed to apply DNS hijack"
+msgstr ""
+
+msgid "Failed to download the OxiDNS core archive."
+msgstr ""
+
+msgid "Failed to download the rules archive."
+msgstr ""
+
+msgid "Failed to install the OxiDNS core."
+msgstr ""
+
+msgid "Failed to install the downloaded rules."
+msgstr ""
+
+msgid "Failed to install the uploaded core file."
+msgstr ""
+
+msgid "Failed to migrate credentials"
+msgstr ""
+
+msgid "Failed to read credentials"
+msgstr ""
+
+msgid "Failed to remove the credential file."
+msgstr ""
+
+msgid "Failed to remove the OxiDNS core."
+msgstr ""
+
+msgid "Failed to restore defaults"
+msgstr ""
+
+msgid "Failed to restore the bundled rules."
+msgstr ""
+
+msgid "Failed to restore the default geo settings."
+msgstr ""
+
+msgid "Failed to save geo settings"
+msgstr ""
+
+msgid "Failed to save prewarm settings"
+msgstr ""
+
+msgid "Failed to save settings"
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Failed to save the DNS hijack settings."
+msgstr ""
+
+msgid "Failed to save the geo settings."
+msgstr ""
+
+msgid "Failed to start the download"
+msgstr ""
+
+msgid "Failed to update the OxiDNS core."
+msgstr ""
+
+msgid "Failed to write the credential file."
+msgstr ""
+
+msgid "Failed to write the firewall redirect."
+msgstr ""
+
+msgid "File"
+msgstr ""
+
+msgid "Fingerprint"
+msgstr ""
+
+msgid "Format: http://host:port, https://host:port, socks5://host:port, or socks5h://host:port. Use http://user:pass@host:port when authentication is required."
+msgstr ""
+
+msgid "Forwarder"
+msgstr ""
+
+msgid "Generate credentials"
+msgstr ""
+
+msgid "Geo Data"
+msgstr ""
+
+msgid "Geo download progress"
+msgstr ""
+
+msgid "Geo settings restored to defaults."
+msgstr ""
+
+msgid "Geo settings saved."
+msgstr ""
+
+msgid "GeoIP download URL"
+msgstr ""
+
+msgid "GeoSite download URL"
+msgstr ""
+
+msgid "GitHub token"
+msgstr ""
+
+msgid "Install Core"
+msgstr ""
+
+msgid "Install core files"
+msgstr ""
+
+msgid "Install the OxiDNS core before DNS hijack can redirect to a local listener."
+msgstr ""
+
+msgid "Install the OxiDNS core before editing the configuration."
+msgstr ""
+
+msgid "Install the OxiDNS core before using service controls."
+msgstr ""
+
+msgid "Install, repair or update the OxiDNS core binary. With persistent storage enabled the core is kept across firmware upgrades."
+msgstr ""
+
+msgid "Installed"
+msgstr ""
+
+msgid "Installed version"
+msgstr ""
+
+msgid "Installing OxiDNS core..."
+msgstr ""
+
+msgid "Installing uploaded OxiDNS core..."
+msgstr ""
+
+msgid "Interval (seconds)"
+msgstr ""
+
+msgid "Keep popular domains resolved so the first visit is fast. A and AAAA records are queried through the selected OxiDNS listener."
+msgstr ""
+
+msgid "Keyword (qname, domain, text...)"
+msgstr ""
+
+msgid "Latency"
+msgstr ""
+
+msgid "Latest version"
+msgstr ""
+
+msgid "Legacy UCI value"
+msgstr ""
+
+msgid "Lines"
+msgstr ""
+
+msgid "Live log"
+msgstr ""
+
+msgid "Local copy"
+msgstr ""
+
+msgid "Logs"
+msgstr ""
+
+msgid "LuCI backend"
+msgstr ""
+
+msgid "LuCI can download the official OxiDNS release archive, install an uploaded .tar.gz archive or single oxidns binary, check for new releases and update the core in place."
+msgstr ""
+
+msgid "Manage API credentials"
+msgstr ""
+
+msgid "Manage the OxiDNS runtime, service, configuration, and logs from LuCI."
+msgstr ""
+
+msgid "Migrate UCI password"
+msgstr ""
+
+msgid "Migrated to the credential file."
+msgstr ""
+
+msgid "Missing"
+msgstr ""
+
+msgid "Modified"
+msgstr ""
+
+msgid "No"
+msgstr ""
+
+msgid "No credential file is configured."
+msgstr ""
+
+msgid "No credentials configured"
+msgstr ""
+
+msgid "No legacy UCI password was found."
+msgstr ""
+
+msgid "No rule update available."
+msgstr ""
+
+msgid "No target port available (source: %s)."
+msgstr ""
+
+msgid "No upstream servers were found in config.yaml."
+msgstr ""
+
+msgid "No usable DNS listener port was found."
+msgstr ""
+
+msgid "Not installed"
+msgstr ""
+
+msgid "Not probeable"
+msgstr ""
+
+msgid "Not set"
+msgstr ""
+
+msgid "One domain per line. Blank lines and lines starting with # are ignored. Changes apply on the next pass; use Run now to apply immediately."
+msgstr ""
+
+msgid "Only the first 12 are shown."
+msgstr ""
+
+msgid "Open WebUI"
+msgstr ""
+
+msgid "Operation cancelled locally."
+msgstr ""
+
+msgid "Operation completed."
+msgstr ""
+
+msgid "Operation failed"
+msgstr ""
+
+msgid "Optional. The token is never shown after saving."
+msgstr ""
+
+msgid "Overview"
+msgstr ""
+
+msgid "OxiDNS"
+msgstr ""
+
+msgid "OxiDNS Configuration"
+msgstr ""
+
+msgid "OxiDNS Core"
+msgstr ""
+
+msgid "OxiDNS Core Update"
+msgstr ""
+
+msgid "OxiDNS Logs"
+msgstr ""
+
+msgid "OxiDNS Settings"
+msgstr ""
+
+msgid "OxiDNS is already disabled on boot."
+msgstr ""
+
+msgid "OxiDNS is already enabled on boot."
+msgstr ""
+
+msgid "OxiDNS is already running."
+msgstr ""
+
+msgid "OxiDNS is already stopped."
+msgstr ""
+
+msgid "OxiDNS log output"
+msgstr ""
+
+msgid "Password"
+msgstr ""
+
+msgid "Path"
+msgstr ""
+
+msgid "Pause"
+msgstr ""
+
+msgid "Persist core across upgrades"
+msgstr ""
+
+msgid "Persistent storage"
+msgstr ""
+
+msgid "Plugin"
+msgstr ""
+
+msgid "Port"
+msgstr ""
+
+msgid "Prepare download"
+msgstr ""
+
+msgid "Prewarm"
+msgstr ""
+
+msgid "Prewarm completed."
+msgstr ""
+
+msgid "Prewarm failed"
+msgstr ""
+
+msgid "Prewarm list"
+msgstr ""
+
+msgid "Prewarm settings saved."
+msgstr ""
+
+msgid "Probe upstreams"
+msgstr ""
+
+msgid "Probed %s upstreams for %s %s"
+msgstr ""
+
+msgid "Probing upstreams..."
+msgstr ""
+
+msgid "Protocol"
+msgstr ""
+
+msgid "QType"
+msgstr ""
+
+msgid "RCode"
+msgstr ""
+
+msgid "Read every forward upstream from config.yaml and query it directly. UDP and TCP show answers, TTL and latency; encrypted upstreams are listed with a reason when they cannot be probed locally."
+msgstr ""
+
+msgid "Read the port from config.yaml automatically"
+msgstr ""
+
+msgid "Redirect LAN DNS requests on port 53 (TCP and UDP, IPv4 and IPv6) to the local OxiDNS DNS listener."
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Release asset"
+msgstr ""
+
+msgid "Reload and retry"
+msgstr ""
+
+msgid "Reload from device"
+msgstr ""
+
+msgid "Remove Core"
+msgstr ""
+
+msgid "Remove credentials"
+msgstr ""
+
+msgid "Remove OxiDNS Core"
+msgstr ""
+
+msgid "Remove the credential file? OxiDNS will fail closed until new credentials are set."
+msgstr ""
+
+msgid "Remove the OxiDNS core binary and Web UI files."
+msgstr ""
+
+msgid "Removing OxiDNS core..."
+msgstr ""
+
+msgid "Repair Reinstall"
+msgstr ""
+
+msgid "Repair reinstalling OxiDNS core..."
+msgstr ""
+
+msgid "Repository"
+msgstr ""
+
+msgid "Reset"
+msgstr ""
+
+msgid "Responded"
+msgstr ""
+
+msgid "Response"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Restart OxiDNS after saving"
+msgstr ""
+
+msgid "Restart OxiDNS after the download"
+msgstr ""
+
+msgid "Restart service"
+msgstr ""
+
+msgid "Restore baseline"
+msgstr ""
+
+msgid "Restore defaults"
+msgstr ""
+
+msgid "Restore the default GeoIP and GeoSite URLs and storage directory?"
+msgstr ""
+
+msgid "Restoring defaults..."
+msgstr ""
+
+msgid "Restoring rules from the bundled baseline..."
+msgstr ""
+
+msgid "Resume"
+msgstr ""
+
+msgid "Root-only file"
+msgstr ""
+
+msgid "Rule Subscriptions"
+msgstr ""
+
+msgid "Rule files"
+msgstr ""
+
+msgid "Rule operation completed."
+msgstr ""
+
+msgid "Rule operation failed"
+msgstr ""
+
+msgid "Rule update available."
+msgstr ""
+
+msgid "Rules"
+msgstr ""
+
+msgid "Rules were written, but the firewall reload failed. The rules take effect on the next firewall reload or reboot."
+msgstr ""
+
+msgid "Run now"
+msgstr ""
+
+msgid "Running"
+msgstr ""
+
+msgid "Save credentials"
+msgstr ""
+
+msgid "Save these credentials now"
+msgstr ""
+
+msgid "SHA-256"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Save & Restart"
+msgstr ""
+
+msgid "Save Settings"
+msgstr ""
+
+msgid "Saving and restarting service..."
+msgstr ""
+
+msgid "Saving configuration..."
+msgstr ""
+
+msgid "Saving geo settings..."
+msgstr ""
+
+msgid "Saving prewarm settings..."
+msgstr ""
+
+msgid "Saving settings..."
+msgstr ""
+
+msgid "Select release archive"
+msgstr ""
+
+msgid "Server IP"
+msgstr ""
+
+msgid "Service"
+msgstr ""
+
+msgid "Service action completed."
+msgstr ""
+
+msgid "Service action failed"
+msgstr ""
+
+msgid "Service status"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Settings saved."
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Stage"
+msgstr ""
+
+msgid "Start"
+msgstr ""
+
+msgid "Start on boot"
+msgstr ""
+
+msgid "Start the OxiDNS service before opening WebUI."
+msgstr ""
+
+msgid "Start the geo data download now?"
+msgstr ""
+
+msgid "Starting download..."
+msgstr ""
+
+msgid "State"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "Storage"
+msgstr ""
+
+msgid "Storage directory"
+msgstr ""
+
+msgid "Store the core binary and webui under /etc/oxidns/core, which is kept during firmware upgrades. Requires enough free space on the overlay partition."
+msgstr ""
+
+msgid "TCP"
+msgstr ""
+
+msgid "Target"
+msgstr ""
+
+msgid "Target ports"
+msgstr ""
+
+msgid "The API listens outside loopback without TLS. Basic Auth sends credentials as Base64."
+msgstr ""
+
+msgid "The credential file has unsafe permissions. It was ignored."
+msgstr ""
+
+msgid "The LuCI backend is unavailable."
+msgstr ""
+
+msgid "The OxiDNS core is already up to date."
+msgstr ""
+
+msgid "The router could not create a temporary probe file."
+msgstr ""
+
+msgid "The UCI command is not available."
+msgstr ""
+
+msgid "The configuration could not be written."
+msgstr ""
+
+msgid "The configuration file changed on the device since it was loaded."
+msgstr ""
+
+msgid "The configuration file changed on the device since it was loaded. Reloading discards local edits; reloading and retrying refreshes the base version and then saves the current editor content, overwriting the device changes."
+msgstr ""
+
+msgid "The configuration file is too large to read."
+msgstr ""
+
+msgid "The configuration file was not found or is a symlink."
+msgstr ""
+
+msgid "The configuration is not valid."
+msgstr ""
+
+msgid "The configuration path is invalid."
+msgstr ""
+
+msgid "The configured GeoIP URL, GeoSite URL, directory or SHA-256 checksum is invalid."
+msgstr ""
+
+msgid "The core bundle must be full, standard or minimal."
+msgstr ""
+
+msgid "The core repository must use the owner/repository format."
+msgstr ""
+
+msgid "The geo data directory could not be created."
+msgstr ""
+
+msgid "The hijack port must be a number between 1 and 65535."
+msgstr ""
+
+msgid "The init script is not available."
+msgstr ""
+
+msgid "The operation was cancelled in the browser. The device may still be working; check the status before retrying."
+msgstr ""
+
+msgid "The persistent storage setting is invalid."
+msgstr ""
+
+msgid "The port is read from config.yaml automatically."
+msgstr ""
+
+msgid "The port mode must be automatic or manual."
+msgstr ""
+
+msgid "The prewarm operation failed."
+msgstr ""
+
+msgid "The prewarm port or interval is invalid."
+msgstr ""
+
+msgid "The selected server must be an OxiDNS listener with cache enabled."
+msgstr ""
+
+msgid "The service action failed."
+msgstr ""
+
+msgid "The system log could not be read."
+msgstr ""
+
+msgid "The system log setting is invalid."
+msgstr ""
+
+msgid "The username or password does not meet the requirements."
+msgstr ""
+
+msgid "The working directory is invalid."
+msgstr ""
+
+msgid "They are shown once. Copy them before closing this dialog."
+msgstr ""
+
+msgid "This overwrites every rule file in the working copy with the bundled baseline."
+msgstr ""
+
+msgid "TTL"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "UDP"
+msgstr ""
+
+msgid "UDP port %s, TCP port %s"
+msgstr ""
+
+msgid "Unable to load configuration."
+msgstr ""
+
+msgid "Unable to query OxiDNS status"
+msgstr ""
+
+msgid "Unavailable"
+msgstr ""
+
+msgid "Unpack core archive"
+msgstr ""
+
+msgid "Unsaved DNS hijack changes discarded."
+msgstr ""
+
+msgid "Update now"
+msgstr ""
+
+msgid "Update rules now"
+msgstr ""
+
+msgid "Update to %s"
+msgstr ""
+
+msgid "Updates are downloaded from the repository release, verified with SHA256 and validated with oxidns check before they replace the working copy. Restoring the baseline works offline."
+msgstr ""
+
+msgid "Updating OxiDNS core..."
+msgstr ""
+
+msgid "Updating rule subscriptions..."
+msgstr ""
+
+msgid "Upload Core"
+msgstr ""
+
+msgid "Upload has been cancelled"
+msgstr ""
+
+msgid "Upstream"
+msgstr ""
+
+msgid "Upstream probe"
+msgstr ""
+
+msgid "Upstream probe failed"
+msgstr ""
+
+msgid "Use a manual port"
+msgstr ""
+
+msgid "Username"
+msgstr ""
+
+msgid "Validate"
+msgstr ""
+
+msgid "Validate core archive"
+msgstr ""
+
+msgid "Validate uploaded core"
+msgstr ""
+
+msgid "Validating configuration..."
+msgstr ""
+
+msgid "Verify checksum"
+msgstr ""
+
+msgid "Verify release digest"
+msgstr ""
+
+msgid "Version"
+msgstr ""
+
+msgid "Versions"
+msgstr ""
+
+msgid "View credentials"
+msgstr ""
+
+msgid "View recent OxiDNS entries from OpenWrt logread. Use the filters to narrow down entries by keyword, plugin, query type or response code."
+msgstr ""
+
+msgid "Waiting for command output..."
+msgstr ""
+
+msgid "Warming up..."
+msgstr ""
+
+msgid "WebUI"
+msgstr ""
+
+msgid "WebUI files are not installed."
+msgstr ""
+
+msgid "WebUI listens on loopback only. Configure the HTTP listen address to a LAN-reachable address, or use an SSH tunnel."
+msgstr ""
+
+msgid "When disabled, the LuCI log page no longer shows new runtime logs. Restart OxiDNS after changing this setting."
+msgstr ""
+
+msgid "Working copy"
+msgstr ""
+
+msgid "Working directory"
+msgstr ""
+
+msgid "Write to system log"
+msgstr ""
+
+msgid "YAML"
+msgstr ""
+
+msgid "Yes"
+msgstr ""
+
+msgid "You have local edits in the editor. Reloading from the device will discard them."
+msgstr ""
+
+msgid "You have unsaved changes. Remote updates are paused until you Apply or Cancel."
+msgstr ""
+
+msgid "from config.yaml"
+msgstr ""
+
+msgid "full"
+msgstr ""
+
+msgid "logread"
+msgstr ""
+
+msgid "manual"
+msgstr ""
+
+msgid "minimal"
+msgstr ""
+
+msgid "not present"
+msgstr ""
+
+msgid "port %s (TCP/UDP)"
+msgstr ""
+
+msgid "standard"
+msgstr ""
+
+msgid "Allow manually uploaded cores"
+msgstr ""
+
+msgid "Disabled by default. Enabling it permits installing an uploaded core archive; the upload permission is also controlled by the separate luci-app-oxidns-core-upload ACL group. Only enable it for trusted administrators."
+msgstr ""
+
+msgid "GeoIP SHA-256 pin"
+msgstr ""
+
+msgid "GeoSite SHA-256 pin"
+msgstr ""
+
+msgid "Optional 64-hex SHA-256 pins. When set, downloads are verified before they are published; a mismatch aborts the update and keeps the current data."
+msgstr ""
+
+msgid "The core upload setting is invalid."
+msgstr ""
+

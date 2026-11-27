@@ -1,0 +1,117 @@
+{
+	"admin/services/oxidns": {
+		"title": "OxiDNS",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "oxidns/overview"
+		},
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/config": {
+		"title": "Configuration",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "oxidns/config"
+		},
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/data": {
+		"title": "Data & Updates",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "oxidns/data"
+		},
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/logs": {
+		"title": "Logs",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "oxidns/logs"
+		},
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+
+	"admin/services/oxidns/core": {
+		"action": {
+			"type": "view",
+			"path": "oxidns/core"
+		},
+		"hidden": true,
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/settings": {
+		"action": {
+			"type": "view",
+			"path": "oxidns/settings"
+		},
+		"hidden": true,
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/rules": {
+		"action": {
+			"type": "view",
+			"path": "oxidns/rules"
+		},
+		"hidden": true,
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/geo": {
+		"action": {
+			"type": "view",
+			"path": "oxidns/geo"
+		},
+		"hidden": true,
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/hijack": {
+		"action": {
+			"type": "view",
+			"path": "oxidns/hijack"
+		},
+		"hidden": true,
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
+	"admin/services/oxidns/prewarm": {
+		"action": {
+			"type": "view",
+			"path": "oxidns/prewarm"
+		},
+		"hidden": true,
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	}
+}

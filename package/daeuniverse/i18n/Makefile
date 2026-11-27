@@ -1,0 +1,23 @@
+include $(CURDIR)/../repack.mk
+
+PKG_NAME:=luci-i18n-daeuniverse-zh-cn
+PKG_VERSION:=$(DAEU_VERSION_I18N)
+PKG_SOURCE:=$(DAEU_ASSET_I18N)
+PKG_SOURCE_URL:=$(DAEU_BASE)
+PKG_HASH:=$(DAEU_HASH_I18N)
+PKG_LICENSE:=Apache-2.0
+REPACK_PROBE:=usr/share/luci/i18n/daeuniverse.zh-cn.lmo
+
+define Package/luci-i18n-daeuniverse-zh-cn
+  $(call Repack/template,all)
+  TITLE:=Chinese translation for luci-app-daeuniverse (official release)
+  DEPENDS:=+luci-app-daeuniverse
+endef
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/luci-i18n-daeuniverse-zh-cn/install
+	$(call Repack/install,$(1))
+endef
+
+$(eval $(call BuildPackage,luci-i18n-daeuniverse-zh-cn))
