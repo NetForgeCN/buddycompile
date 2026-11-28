@@ -177,6 +177,66 @@ credentials_random_secret")" || CRED_OUT=''
 	exit 1
 }
 rm -rf "$CRED_TMP"
+# [credential file mode] Stock OpenWrt busybox has no stat applet at all, so a
+# stat-only mode check returns empty -> file_safe:false -> generate/reveal fail.
+# auth_file_mode must fall back to `ls -ld` and still fail closed on loose modes.
+AUTH_MODE_FN="$(awk '/^auth_file_mode\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/oxidns-auth)"
+MODE_TMP="$(mktemp -d)"
+mkdir -p "$MODE_TMP/bin"
+# A stat that exists but fails forces the ls -ld fallback (same branch as a
+# missing stat applet), while letting ls/grep come from the normal PATH.
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$MODE_TMP/bin/stat"
+chmod 755 "$MODE_TMP/bin/stat"
+printf 'credential\n' > "$MODE_TMP/auth.env"
+chmod 600 "$MODE_TMP/auth.env"
+MODE_OUT="$(PATH="$MODE_TMP/bin:$PATH" /bin/sh -c "$AUTH_MODE_FN
+auth_file_mode \"$MODE_TMP/auth.env\"")" || MODE_OUT=''
+[ "$MODE_OUT" = '600' ] || {
+	echo "auth_file_mode returned '$MODE_OUT' (expected 600) with no stat applet" >&2
+	rm -rf "$MODE_TMP"
+	exit 1
+}
+chmod 644 "$MODE_TMP/auth.env"
+MODE_OUT="$(PATH="$MODE_TMP/bin:$PATH" /bin/sh -c "$AUTH_MODE_FN
+auth_file_mode \"$MODE_TMP/auth.env\"")" || MODE_OUT=''
+[ -z "$MODE_OUT" ] || {
+	echo "auth_file_mode accepted a world-readable file without stat" >&2
+	rm -rf "$MODE_TMP"
+	exit 1
+}
+rm -rf "$MODE_TMP"
+# [var symlink] OpenWrt mounts /var -> /tmp, so readlink -f rewrites the
+# canonical /var/lib/oxidns into /tmp/lib/oxidns. resolved_path must fold that
+# back or settings/config saves fail with invalid_working_dir / invalid_config_path.
+RESOLVED_FN="$(awk '/^resolved_path\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns)"
+PARENT_FN="$(awk '/^path_has_parent_ref\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns)"
+printf '%s\n' "$RESOLVED_FN" | grep -qF '/tmp/lib/oxidns' || {
+	echo "resolved_path lost the /var -> /tmp symlink fold" >&2
+	exit 1
+}
+FOLD_TMP="$(mktemp -d)"
+mkdir -p "$FOLD_TMP/bin"
+# A readlink stub that reports the physical /tmp path; real grep etc. stay on
+# the normal PATH. resolved_path must fold /tmp/lib/oxidns back to /var.
+printf '%s\n' '#!/bin/sh' '[ "$1" = "-f" ] || exit 1' \
+	'case "$2" in' \
+	'  /var/lib/oxidns) printf "/tmp/lib/oxidns\\n" ;;' \
+	'  /var/lib/oxidns/*) printf "/tmp/lib/oxidns/%s\\n" "${2#/var/lib/oxidns/}" ;;' \
+	'  *) printf "%s\\n" "$2" ;;' \
+	'esac' > "$FOLD_TMP/bin/readlink"
+chmod 755 "$FOLD_TMP/bin/readlink"
+FOLD_OUT="$(PATH="$FOLD_TMP/bin:$PATH" /bin/sh -c "$PARENT_FN
+$RESOLVED_FN
+resolved_path /var/lib/oxidns/config.yaml")" || FOLD_OUT=''
+[ "$FOLD_OUT" = '/var/lib/oxidns/config.yaml' ] || {
+	echo "resolved_path returned '$FOLD_OUT' for /var/lib/oxidns/config.yaml" >&2
+	rm -rf "$FOLD_TMP"
+	exit 1
+}
+rm -rf "$FOLD_TMP"
 # [prewarm] Keep the LuCI panel, ACL endpoint, helper script and default list
 # wired together. The panel is now the third tab of the Configuration view.
 grep -q 'parts.prewarm' htdocs/luci-static/resources/view/oxidns/config.js
