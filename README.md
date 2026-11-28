@@ -19,7 +19,7 @@ OpenWrt 25.12.6 / x86_64 单目标编译库。所有组件都是 `package/` 形�
 
 ## 关键设计
 
-- `pins/` 里只有固定 tag + SHA-256，构建期不访问 `latest`。`scripts/pin-*.py` 每天在 CI 里刷新 pin。
+- `pins/` 里只有固定 tag + SHA-256，构建期不访问 `latest`。`scripts/pin-*.py` 由 `pin.yml` 定时刷新，也可在有网的机器上手动跑；刷新后必须 commit + push，编译机才拉得到（见下方"收到上游更新后"）。
 - `scripts/prepare.sh` 删除官方 `feeds/packages/net/v2ray-geodata`，注入本库同名替换包，并清理 OpenWrt 缓存。**每次 `feeds update -a` 之后都要重跑**。
 - 替换包保留 `PROVIDES:=@v2ray-geodata @xray-geodata @xray-geoip`，所以 honk/dae 的依赖不会断。
 - daeuniverse 的 apk 是 ADB 格式，由 OpenWrt 自带的 apk-tools 3.0.5 host build 解包，只是读容器，不是上游编译工具链。
@@ -34,7 +34,7 @@ GitHub release 资产是**可变的**：上游能在同一 tag/文件名下删�
 - OpenWrt 下载步骤发现 `dl/` 里文件 hash 匹配就跳过网络下载；
 - 结果：**编译期完全不访问上游 release，重建可复现，上游怎么重传都不影响**。
 
-刷新上游版本是显式动作：`python3 scripts/pin-daeuniverse.py`（会重新下载二进制、算 hash、写 pins），CI 每天检查但只在真正变化时提交。验证本地 vendor 一致性用 `sh scripts/check-vendor.sh`。
+刷新上游版本是显式动作：在有网的机器跑 `python3 scripts/pin-daeuniverse.py`（重新下载官方 apk 到 `vendor/`、算 hash、写两处 pins、清掉不再引用的旧 apk），然后**必须 commit + push**；验证 vendor 一致性用 `sh scripts/check-vendor.sh`。`pin.yml` 每天定时（cron `17 2 * * *`，北京时间 10:17）也会尝试同样的刷新并自动提交，但它不是实时的（2026-11-28 上游 12:28 发版时当天的定时已过），且该 workflow 目前从未成功运行过——收到更新时以手动刷新为准。
 
 ### 为什么要给每个二进制包固定 hash（必要性）
 
@@ -88,6 +88,50 @@ cd ~/buddycompile
 - **同步更新**：`git pull` 后跑一次 `./scripts/sync.sh ~/openwrt`。它把"prepare 注入 + vendor 进 dl/ + 清缓存 + 重建菜单"一步做完，并保护你的 `.config` 不被 defconfig 改动。这正是调试期那串手工命令（`git pull` / `prepare.sh` / `rm tmp/info` / `make defconfig`）的脚本化版本——任何在编译机上的操作都应该沉淀成这里的脚本，而不是临时敲命令，这样换台机器或从零重建都能复现。
 - **离线构建**：vendor 到位后 `make download` 不会访问上游 release；若其他包下载失败，04-build 会自动串行重试并显示真实错误。
 - macOS 上建议在 Linux 容器/虚拟机里跑，避免 OpenWrt 对大小写敏感文件系统和 GNU 工具的依赖问题。
+
+## 收到上游 dae 更新后：完整操作手册（本地编译机场景）
+
+一句总览：**上游发版 →（有网的机器）刷新本库 pin 并 push → 编译机 sync → 可选 menuconfig → 编译**。只有第 1 步访问 GitHub 上游，第 2~4 步全在编译机本地完成，全程不需要在 `/home/ai/openwrt` 里 `git pull`。
+
+| 步骤 | 在哪执行 | 命令 | 判断做成了的标志 |
+|---|---|---|---|
+| ① 刷新 pin（"进货"） | **有网的机器**，`~/buddycompile` | `python3 scripts/pin-daeuniverse.py`<br>`sh scripts/check-vendor.sh`<br>`git add -A && git commit -m "chore: vendor new daeuniverse release" && git push` | 脚本输出 `vendored`、`removed stale`；git 产生新 commit 并推到远端 |
+| ② 同步到编译机（"搬运"） | **编译机**，`~/buddycompile` | `sh scripts/sync.sh /home/ai/openwrt` | 日志出现 `git pull` 拉到新 commit，或 `prepare: vendored ... -> dl/` 带**新文件名**；只有 `Already up to date` 就是没更新 |
+| ③ 处理 config（可选） | **编译机**，`/home/ai/openwrt` | `make menuconfig`，或 `sh scripts/build.sh --stage config /home/ai/openwrt menuconfig` | 新包（如新版 i18n）已被勾选；不勾选则新版不会进固件 |
+| ④ 下载并编译（a/b 二选一） | 见下 | a：`cd /home/ai/openwrt && make -j$(nproc) download && make -j8 V=s`<br>b：`cd ~/buddycompile && sh scripts/build.sh --build /home/ai/openwrt 8` | `bin/targets/x86/64/` 下出现新镜像 |
+
+### 逐条澄清（对照常见误解）
+
+**① "Actions 会自动触发更新"——目前不能指望。**
+`pin.yml` 的确配置了定时（cron `17 2 * * *` = 北京时间每天 10:17）和手动触发，逻辑是"检测到变化就 commit + push"。但两个事实要注意：
+
+- 它是**定时**不是实时。上游 2026-11-28 12:28 发版时当天的定时已过，最早也要等次日 10:17。
+- 实测截至 2026-11-28，`NetForgeCN/buddycompile` 上这个 workflow 显示 **no runs found（一次都没运行过）**；GitHub 对新仓库的 scheduled workflow 有调度延迟。
+
+所以收到更新通知时，**直接手动跑第 ① 步**，不要等 Actions。手动跑 `python3 scripts/pin-daeuniverse.py` 只会改本地文件（vendor + 两处 pins），**不会自动 commit/push**——这一步漏了，编译机就永远 `Already up to date`。只想刷 dae 就跑 `pin-daeuniverse.py`；`pin-geodata.py` 是刷 geodata 的，与 dae 无关（Actions 里的 pin.yml 两个都跑）。
+
+另外，`Build x86_64 firmware` workflow 虽然每次 push 都触发，但仓库里**没有** `configs/user.config`（只有 `.example`），所以 check-config 会跳过真正的编译（历史运行都是 9~12 秒结束）。这是"无 config 不编译"的设计，不影响你本地编译机出固件。
+
+**② "本地更新相当于加了 feeds 脚本的 git pull"——方向对，但要说清拉的是哪个库。**
+`sync.sh` 拉的是 **`~/buddycompile`（本库）**，不是 `/home/ai/openwrt`。后者是 OpenWrt 官方源码树，在其中 `git pull` 只拉 OpenWrt 官方代码，根本不碰我们注入的包。sync.sh 一次做完四件事：
+
+1. `git pull --ff-only origin <当前分支>`（有本地未提交改动时会拒绝，避免覆盖现场）；
+2. `prepare.sh` 重新注入所有包、把 vendor apk 灌进 `dl/`、清包缓存；
+3. 清掉本库已移除的旧注入包目录（如改名前的 `package/lucky`）；
+4. `make defconfig` 重建菜单，但 `.config` 会被**逐字节还原**，你选的包不会被改。
+
+判断更新是否真的进来：**看日志里 `git pull` 是否拉到新 commit，或 `prepare: vendored ...` 是否出现新文件名**。`Already up to date` 就是本库没有新东西——此时去检查第 ① 步有没有做，而不是反复跑 sync.sh。
+
+**③ "去 openwrt 执行 make menuconfig（可选）"——对。**
+因为 sync.sh 保护 `.config`，不改包选择时可以跳过。但**如果新版带来新包（例如这次的 `luci-i18n-daeuniverse-zh-cn`），必须在 menuconfig 里勾选才会进固件**；只在 `.config` 里存在旧包不会自动补选新包。改完记得 Save & Exit。
+
+**④ "a/b 二选一"——对，但 a 必须在 openwrt 目录。**
+- **a（透明、可控）**：先 `cd /home/ai/openwrt`，再 `make -j$(nproc) download && make -j8 V=s`。想看详细日志就用这条。**不要在 `~/buddycompile` 目录跑 `make`**——那里只有一个含 `verify/pin/check-vendor/prepare` 四个目标的包装 Makefile，默认的 `make` 只会跑静态校验，不会编译固件。
+- **b（一键、适合更新后重编）**：`cd ~/buddycompile && sh scripts/build.sh --build /home/ai/openwrt 8`。它内部会先跑 `prepare.sh` 再 `make -j8 download` + `make -j8`，失败自动串行 `make -j1 V=s` 重试。缺点是不透传 `V=s`，排错时不如 a 直观。
+
+### 一句话记忆
+
+**buddycompile 负责"进货+搬运"，openwrt 目录负责"施工"。** 收到更新先问："pin 进仓库了吗？" 再看："sync 拉到新 commit 了吗？" 最后才编译。
 
 ## lucky：以 package 方式安装
 
