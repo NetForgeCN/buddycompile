@@ -5,10 +5,6 @@
 package/nexttrace/luci-app-open_nexttrace <- haohaoget/luci-app-open_nexttrace@fcac844b466e22d94da3aef39049cb4ae5ee6f35 (main)
 package/nexttrace/open-nexttrace-core <- haohaoget/luci-app-open_nexttrace@fcac844b466e22d94da3aef39049cb4ae5ee6f35 (main)
 
-package/openappfilter/luci-app-oaf <- destan19/OpenAppFilter@0814b87f57181ef238b9a21604c999e98de73cf2 (master)
-package/openappfilter/open-app-filter <- destan19/OpenAppFilter@0814b87f57181ef238b9a21604c999e98de73cf2 (master)
-package/openappfilter/oaf <- destan19/OpenAppFilter@0814b87f57181ef238b9a21604c999e98de73cf2 (master)
-
 package/oxidns <- NetForgeCN/luci-app-oxidns@e4957b23cde4e28eb34e2eb172b2f3c7531b518c (main)
 # Frontend dir is luci-app-lucky (NOT lucky): the core sub-package lives at
 # luci-app-lucky/lucky. Naming the frontend "lucky" makes both Makefiles share

@@ -51,16 +51,16 @@ check "daeuniverse pins mirror package pins" \
 check "geodata pins mirror package pins" \
   "cmp -s pins/rules-dat.mk package/net/v2ray-geodata/pins.mk"
 # Assert every vendored source repo individually: an OR chain (or a bare
-# "count >= 6") passes even if one real mapping was deleted and replaced by a
+# "count >= 5") passes even if one real mapping was deleted and replaced by a
 # duplicate. Each repo must appear as an independent literal.
-for repo in haohaoget/luci-app-open_nexttrace destan19/OpenAppFilter \
+for repo in haohaoget/luci-app-open_nexttrace \
             NetForgeCN/luci-app-oxidns NetForgeCN/luci-app-lucky \
             NetForgeCN/luci-app-hevsocks5; do
   check "pin-sources covers $repo" \
     "grep -Fq '\"$repo\"' scripts/pin-sources.py"
 done
-check "all five source mappings present in pin-sources" \
-  "test \$(grep -cE '^    \"[a-z0-9]+\": \(' scripts/pin-sources.py) -eq 5"
+check "all four source mappings present in pin-sources" \
+  "test \$(grep -cE '^    \"[a-z0-9]+\": \(' scripts/pin-sources.py) -eq 4"
 # All four dae Makefiles must reference the variable pins actually defines;
 # a stale $(DAEU_BASE) silently disables download when vendor/ is missing.
 check "dae Makefiles use the defined upstream base variable" \
