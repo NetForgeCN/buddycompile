@@ -60,7 +60,7 @@ bin/targets/x86/64/
 单个 apk 包在 `bin/packages/x86_64/<feed>/`（如 `base/`、`packages/`）。
 
 > 只重编（config 和源码都现成）：`sh scripts/build.sh --build <openwrt-dir> 8`。
-> 想看详细日志：进 `<openwrt-dir>` 跑 `make -j8 V=s`（**别在 `<kit-dir>` 跑 `make`**，那里只有包装目标，不会编译固件）。
+> 想看详细日志：进 `<openwrt-dir>` 先 `make defconfig` 再 `make -j8 V=s`（**别在 `<kit-dir>` 跑 `make`**，那里只有包装目标，不会编译固件）。`defconfig` 不能省：注入包后包菜单会变，先用它把现有 `.config` 按当前包集规范化，否则失效符号会残留、新包的依赖也可能漏解。
 
 ## 二、上游有提交更新：本地同步到最新
 

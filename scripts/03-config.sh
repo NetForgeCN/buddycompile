@@ -16,10 +16,17 @@ cd "$OWRT_DIR"
 
 case "$ACTION" in
 	menuconfig)
-		if [ ! -f .config ]; then
-			echo "no .config yet; seeding with 'make defconfig' first"
-			make defconfig
+		# Always normalize against the CURRENT package set before entering
+		# menuconfig: prepare.sh may have added/removed packages since the
+		# last config write, and stale symbols must not leak into the menu.
+		# defconfig keeps everything the user explicitly set and only fills
+		# defaults / drops symbols that no longer exist.
+		if [ -f .config ]; then
+			echo "refreshing .config against the current package set with 'make defconfig'"
+		else
+			echo "no .config yet; seeding one with 'make defconfig'"
 		fi
+		make defconfig
 		echo "opening menuconfig — select your target and packages, then Save & Exit"
 		make menuconfig
 		make defconfig
