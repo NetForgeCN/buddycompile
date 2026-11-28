@@ -20,10 +20,16 @@ sh "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
 # file ("mv: No such file or directory", observed 2026-11-28). One serial
 # defconfig populates the cache; later parallel makes only read it. Restore
 # .config byte-for-byte afterwards so package selection is never changed here.
-echo "[4/4] warming package info cache (serial)"
+echo "[4/4] normalizing config against current package set (serial defconfig)"
 _cfg=$(mktemp)
 cp .config "$_cfg"
-make -j1 defconfig >/dev/null 2>&1 || true
+if ! make -j1 defconfig >/dev/null; then
+	echo "[4/4] defconfig failed — re-running with V=s to reveal the error" >&2
+	make -j1 V=s defconfig
+	cp "$_cfg" .config
+	rm -f "$_cfg"
+	exit 1
+fi
 if ! cmp -s .config "$_cfg"; then
 	cp "$_cfg" .config
 fi

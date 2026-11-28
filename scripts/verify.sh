@@ -50,5 +50,27 @@ check "oxidns source snapshot present and pinned" \
 check "oxidns prewarmer uses dig via bind-dig hard dependency" \
   "grep -q '+bind-dig' package/oxidns/Makefile && grep -q 'dig +time=' package/oxidns/root/usr/libexec/oxidns-prewarm && ! grep -q 'nslookup' package/oxidns/root/usr/libexec/oxidns-prewarm"
 
+# Ordering guard: prepare.sh changes the package set (added/removed packages),
+# so every make target that CONSUMES .config must run `make defconfig` first.
+# Without it, stale symbols leak into menuconfig and new package dependencies
+# are missing from download/build. Check each entry point's producer line is
+# before its consumer line.
+cfg_order_ok=1
+for spec in \
+  'scripts/03-config.sh|make defconfig|make menuconfig' \
+  'scripts/04-build.sh|make -j1 defconfig|download' \
+  '.github/workflows/build.yml|make defconfig|download'; do
+  file=${spec%%|*}
+  rest=${spec#*|}
+  producer=${rest%%|*}
+  consumer=${rest#*|}
+  pline=$(grep -nF "$producer" "$file" | head -1 | cut -d: -f1)
+  cline=$(grep -nF "$consumer" "$file" | tail -1 | cut -d: -f1)
+  if [ -z "$pline" ] || [ -z "$cline" ] || [ "$pline" -ge "$cline" ]; then
+    cfg_order_ok=0
+  fi
+done
+check "config consumers run defconfig first" 'test "$cfg_order_ok" -eq 1'
+
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"
