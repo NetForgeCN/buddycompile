@@ -15,6 +15,10 @@ define Package/luci-i18n-daeuniverse-zh-cn
   SUBMENU:=5. Translations
   TITLE:=Chinese translation for luci-app-daeuniverse (official release)
   DEPENDS:=+luci-app-daeuniverse
+  # Match luci.mk's LuciTranslation: selecting Chinese in
+  # LuCI -> Translations (LUCI_LANG_zh_Hans) pulls this in automatically,
+  # instead of requiring a separate manual tick.
+  DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)
 endef
 
 include $(INCLUDE_DIR)/package.mk

@@ -37,6 +37,8 @@ check "lucky frontend dir is luci-app-lucky, core nested inside" \
   "test -f package/luci-app-lucky/Makefile && test -f package/luci-app-lucky/lucky/Makefile && test ! -e package/lucky"
 check "pulse suite snapshot present with correct dir name" \
   "test -f package/luci-app-pulse/Makefile && test ! -e package/pulse && test -x package/luci-app-pulse/generate-version.sh && grep -q 'include \$(TOPDIR)/feeds/luci/luci.mk' package/luci-app-pulse/Makefile"
+check "daeuniverse i18n follows LuCI language selection" \
+  "grep -q 'DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)' package/daeuniverse/i18n/Makefile && grep -q 'SUBMENU:=5. Translations' package/daeuniverse/i18n/Makefile"
 check "daeuniverse pins mirror package pins" \
   "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
 check "geodata pins mirror package pins" \
