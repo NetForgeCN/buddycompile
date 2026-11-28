@@ -7,7 +7,9 @@
 # Usage (run ON THE BUILD MACHINE):
 #   ./scripts/build.sh --all <openwrt-dir>
 #       runs stages 1-2, then stops before build so you can do menuconfig.
-#   ./scripts/build.sh --stage env|sources|config|build <openwrt-dir> [args...]
+#   ./scripts/build.sh --stage env
+#       install build deps only; no source tree needed.
+#   ./scripts/build.sh --stage sources|config|build <openwrt-dir> [args...]
 #       run one stage. 'config' passes remaining args to 03-config.sh, e.g.:
 #         ./scripts/build.sh --stage config <openwrt-dir> menuconfig
 #         ./scripts/build.sh --stage config <openwrt-dir> from ./my.config
@@ -23,8 +25,22 @@
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 MODE=${1:?usage: build.sh --all|--stage|--build <openwrt-dir> [args...]}
-OWRT=${2:?usage: build.sh <mode> <openwrt-dir> [args...]}
-shift 2
+shift
+
+# For --stage the stage name comes first; for all other modes <openwrt-dir> does.
+STAGE=""
+if [ "$MODE" = "--stage" ]; then
+	STAGE=${1:?usage: build.sh --stage <env|sources|config|build> [openwrt-dir] [args...]}
+	shift
+fi
+
+# env only installs system packages -- it never touches the source tree.
+# Other stages/modes require <openwrt-dir>.
+OWRT=""
+if [ "$MODE" != "--stage" ] || [ "$STAGE" != "env" ]; then
+	OWRT=${1:?usage: build.sh $MODE <openwrt-dir> [args...]}
+	shift
+fi
 
 case "$MODE" in
 	--all)
@@ -35,8 +51,6 @@ case "$MODE" in
 		echo "    (or: --stage config $OWRT from <file>)"
 		;;
 	--stage)
-		STAGE=${1:?usage: build.sh --stage <env|sources|config|build> <openwrt-dir> [args...]}
-		shift
 		case "$STAGE" in
 			env)     sh "$KIT_DIR/scripts/01-env.sh" ;;
 			sources) sh "$KIT_DIR/scripts/02-sources.sh" "$OWRT" "$KIT_DIR" ;;
