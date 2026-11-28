@@ -21,7 +21,7 @@ jobs:
     outputs:
       has_config: ${{ steps.check.outputs.has_config }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - id: check
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: Checkout buddycompile
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
