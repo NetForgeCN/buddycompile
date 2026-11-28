@@ -13,6 +13,9 @@
 #         ./scripts/build.sh --stage config <openwrt-dir> from ./my.config
 #   ./scripts/build.sh --build <openwrt-dir>
 #       run stage 4 only (after you've finalized .config).
+#   ./scripts/build.sh --update <openwrt-dir> [jobs]
+#       one-shot: refresh all upstreams -> commit/push -> sync -> build,
+#       preserving .config byte-for-byte.
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 MODE=${1:?usage: build.sh --all|--stage|--build <openwrt-dir> [args...]}
@@ -40,6 +43,9 @@ case "$MODE" in
 		;;
 	--build)
 		sh "$KIT_DIR/scripts/04-build.sh" "$OWRT" "$@"
+		;;
+	--update)
+		sh "$KIT_DIR/scripts/update-build.sh" "$OWRT" "$@"
 		;;
 	*)
 		echo "unknown mode: $MODE" >&2
