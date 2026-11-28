@@ -1,11 +1,19 @@
 KIT_DIR := $(CURDIR)
 
-.PHONY: verify pin prepare check-vendor
+.PHONY: verify pin prepare check-vendor pin-sources
 
 verify:
 	sh scripts/verify.sh
 
 pin:
+	python3 scripts/pin-sources.py
+	python3 scripts/pin-geodata.py
+	python3 scripts/pin-daeuniverse.py
+	sh scripts/check-vendor.sh
+
+pin-sources:
+	python3 scripts/pin-sources.py
+	python3 scripts/pin-oxidns.py
 	python3 scripts/pin-geodata.py
 	python3 scripts/pin-daeuniverse.py
 	sh scripts/check-vendor.sh

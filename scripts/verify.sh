@@ -43,6 +43,8 @@ check "daeuniverse pins mirror package pins" \
   "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
 check "geodata pins mirror package pins" \
   "cmp -s pins/rules-dat.mk package/net/v2ray-geodata/pins.mk"
+check "all vendored source repos are covered by pin-sources" \
+  "grep -Eq '\"haohaoget/luci-app-open_nexttrace\"|\"destan19/OpenAppFilter\"|\"NetForgeCN/luci-app-oxidns\"|\"NetForgeCN/luci-app-lucky\"|\"NetForgeCN/luci-app-hevsocks5\"|\"NetForgeCN/openwrt-suite\"' scripts/pin-sources.py && test \$(grep -cE '^    \"[a-z0-9]+\": \(' scripts/pin-sources.py) -ge 6"
 check "oxidns source snapshot present and pinned" \
   "test -f package/oxidns/Makefile && grep -Eq '^package/oxidns <- NetForgeCN/luci-app-oxidns@[0-9a-f]{40} ' manifest/upstream.lock"
 check "oxidns prewarmer uses dig via bind-dig hard dependency" \
