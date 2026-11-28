@@ -8,7 +8,7 @@ package/openappfilter/luci-app-oaf <- destan19/OpenAppFilter@0814b87f57181ef238b
 package/openappfilter/open-app-filter <- destan19/OpenAppFilter@0814b87f57181ef238b9a21604c999e98de73cf2 (master)
 package/openappfilter/oaf <- destan19/OpenAppFilter@0814b87f57181ef238b9a21604c999e98de73cf2 (master)
 
-package/oxidns <- NetForgeCN/luci-app-oxidns@7473bf103748cec7c228d9b754a46badb6dd4662 (main)
+package/oxidns <- NetForgeCN/luci-app-oxidns@30795fc1f9d8c479e5db67a16681fe3a68763167 (main)
 # Frontend dir is luci-app-lucky (NOT lucky): the core sub-package lives at
 # luci-app-lucky/lucky. Naming the frontend "lucky" makes both Makefiles share
 # the basename "lucky", and OpenWrt scan.awk deduplicates them by basename --
