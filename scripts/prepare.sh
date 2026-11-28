@@ -83,5 +83,10 @@ rm -f "$OWRT_DIR/tmp/.packageinfo" "$OWRT_DIR/tmp/.packagedeps" \
 for d in "$OWRT_DIR"/feeds/*.tmp/info; do
 	[ -d "$d" ] && rm -rf "$d"
 done
+# Leftover *.tmp files from an interrupted parallel scan can collide with a
+# fresh scan: two writers both create $$@.tmp, one `mv`s it, the other's `mv`
+# fails with "No such file or directory" (observed when update-build ran
+# right after prepare on 2026-11-28). Purge them so the next scan starts clean.
+find "$OWRT_DIR/tmp" -name '*.tmp' -delete 2>/dev/null || true
 
 echo "prepare: done"
