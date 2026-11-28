@@ -9,8 +9,8 @@
 #       runs stages 1-2, then stops before build so you can do menuconfig.
 #   ./scripts/build.sh --stage env|sources|config|build <openwrt-dir> [args...]
 #       run one stage. 'config' passes remaining args to 03-config.sh, e.g.:
-#         ./scripts/build.sh --stage config ~/openwrt menuconfig
-#         ./scripts/build.sh --stage config ~/openwrt from ./my.config
+#         ./scripts/build.sh --stage config <openwrt-dir> menuconfig
+#         ./scripts/build.sh --stage config <openwrt-dir> from ./my.config
 #   ./scripts/build.sh --build <openwrt-dir>
 #       run stage 4 only (after you've finalized .config).
 set -eu
