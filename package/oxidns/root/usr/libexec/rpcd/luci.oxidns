@@ -786,6 +786,60 @@ is_wildcard_host() {
 	return 1
 }
 
+# Strict dotted-quad check, then require the address to be loopback or RFC1918.
+# The prewarmer is a query client pointed at an OxiDNS listener on this box; it
+# has no reason to reach a public resolver, and allowing one would turn a saved
+# setting into an outbound query amplifier on a device with a public address.
+is_private_ipv4() {
+	case "$1" in
+		'') return 1 ;;
+	esac
+	# The trailing `|| :` matters: awk exits 1 for a rejected address, and the
+	# assignment would otherwise inherit that status and abort the caller under
+	# `set -e` (this script runs with set -eu).
+	PRIVATE_OCTETS="$(printf '%s' "$1" | awk -F. '
+		NF != 4 { exit 1 }
+		{
+			for (i = 1; i <= 4; i++) {
+				if ($i !~ /^[0-9]+$/ || $i + 0 > 255) exit 1
+			}
+			a = $1 + 0; b = $2 + 0
+			if (a == 127) { print "loopback"; exit 0 }
+			if (a == 10) { print "rfc1918"; exit 0 }
+			if (a == 192 && b == 168) { print "rfc1918"; exit 0 }
+			if (a == 172 && b >= 16 && b <= 31) { print "rfc1918"; exit 0 }
+			if (a == 169 && b == 254) { print "linklocal"; exit 0 }
+			exit 1
+		}')" || :
+	[ -n "$PRIVATE_OCTETS" ]
+}
+
+# The router's own LAN IPv4, so the prewarmer can offer "query myself through
+# the LAN interface" on any network. The old code hardcoded 192.168.1.1, which
+# silently pointed at nothing (or another device) whenever the LAN subnet was
+# not 192.168.1.0/24. Empty result means "unknown"; callers must degrade
+# gracefully rather than invent an address.
+lan_ipv4_address() {
+	LAN_ADDR=""
+	if command -v uci >/dev/null 2>&1; then
+		LAN_ADDR="$(uci -q get network.lan.ipaddr 2>/dev/null || true)"
+		LAN_ADDR="${LAN_ADDR%%/*}"
+	fi
+	if [ -z "$LAN_ADDR" ] && command -v ip >/dev/null 2>&1; then
+		for LAN_DEV in br-lan lan; do
+			LAN_ADDR="$(ip -4 addr show "$LAN_DEV" 2>/dev/null \
+				| sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -n 1)"
+			if [ -n "$LAN_ADDR" ]; then
+				break
+			fi
+		done
+	fi
+	if [ -z "$LAN_ADDR" ] || ! is_private_ipv4 "$LAN_ADDR"; then
+		LAN_ADDR=""
+	fi
+	printf '%s' "$LAN_ADDR"
+}
+
 # P1: build-info is expensive; cache it briefly. The cache key includes the
 # binary mtime so a newly installed core is never reported with stale data.
 build_info_json() {
@@ -1103,8 +1157,25 @@ run_service() {
 	fi
 }
 
+# Epoch seconds of a file's mtime; 0 when it cannot be determined.
+#
+# `stat` is a hard dependency (coreutils-stat), but a stripped image must not
+# silently turn every mtime into 0: cache-age comparisons would always look
+# stale, and config_save compares mtime to detect an edit made elsewhere --
+# with 0 on both sides that check can never fire. So keep a libc-only fallback
+# (busybox `date -r FILE`, which stats through libc, not the applet) and
+# validate that the winner is numeric: GNU `stat -f` means "filesystem status"
+# and would otherwise emit a bare `%m` into the JSON stream.
 stat_mtime() {
-	stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || printf '0'
+	[ -e "$1" ] || { printf '0'; return 0; }
+	MTIME_VALUE="$(stat -c %Y "$1" 2>/dev/null \
+		|| stat -f %m "$1" 2>/dev/null \
+		|| date -r "$1" +%s 2>/dev/null \
+		|| printf '')"
+	case "$MTIME_VALUE" in
+		''|*[!0-9]*) printf '0' ;;
+		*) printf '%s' "$MTIME_VALUE" ;;
+	esac
 }
 
 emit_config_read() {
@@ -1754,7 +1825,65 @@ set_download_error_from_file() {
 	[ -n "$ERROR_DETAIL" ] || ERROR_DETAIL="$ERROR_TOOL exited with code $ERROR_RC"
 	DOWNLOAD_RC="$ERROR_RC"
 	DOWNLOAD_ERROR="$ERROR_TOOL exited with code $ERROR_RC: $ERROR_DETAIL"
+	ERROR_HINT="$(download_error_hint "$ERROR_DETAIL" "$ERROR_RC")"
+	if [ -n "$ERROR_HINT" ]; then
+		core_progress_log "hint" "$ERROR_HINT"
+		DOWNLOAD_ERROR="$DOWNLOAD_ERROR (hint: $ERROR_HINT)"
+	fi
 	rm -f "$ERROR_FILE"
+}
+
+# Turn a transport's stderr into the one sentence that actually helps. On a
+# router the resolver and the downloader are the same box, so the most common
+# failure is self-inflicted: curl prints bare "(6) Could not resolve host" and
+# nothing tells the operator that the fix is a working upstream resolver or a
+# download_proxy. Kept transport-agnostic on purpose -- the stderr patterns
+# below appear in curl, wget and uclient-fetch output.
+download_error_hint() {
+	HINT_DETAIL="$1"
+	HINT_RC="$2"
+	# Order matters. curl reports a failed proxy lookup as
+	# "(5) Could not resolve proxy: ...", which would fall into the generic
+	# "Could not resolve" branch, so the proxy cases must be tested first.
+	case "$HINT_DETAIL" in
+		*"(5)"*|*"Could not resolve proxy"*|*"Could not resolve the proxy"*)
+			printf '%s' "download_proxy could not be resolved. Check the proxy host in Settings."
+			return 0
+			;;
+	esac
+	case "$HINT_DETAIL" in
+		*"(6)"*|*"Could not resolve host"*|*"Could not resolve "*|*"Name or service not known"*|*"bad address"*|*"Temporary failure in name resolution"*)
+			printf '%s' "DNS resolution failed, so the download host was never reached. Check the WAN/DNS this router uses; if OxiDNS is the only resolver here, let it forward upstream names or set download_proxy in Settings and retry."
+			return 0
+			;;
+		*"(7)"*|*"Connection refused"*|*"Failed to connect"*|*"Connection timed out"*)
+			printf '%s' "TCP connection failed. Check download_proxy/host/port and that outbound HTTPS is allowed."
+			return 0
+			;;
+		*"(28)"*|*"Operation timed out"*|*"timed out"*)
+			printf '%s' "The download timed out. Retry, or set a download_proxy closer to the upstream."
+			return 0
+			;;
+		# curl -f turns any HTTP >= 400 into "(22) ... returned error: <code>",
+		# so match the code as it actually appears, not as a status line.
+		*"rate limit"*|*"error: 403"*|*"(403)"*|*"403 Forbidden"*|*"error: 429"*|*"(429)"*)
+			printf '%s' "The upstream API refused the request (HTTP 403/429, often a rate limit). Set github_token in Settings and retry."
+			return 0
+			;;
+		*"error: 404"*|*"(404)"*|*"404 Not Found"*)
+			printf '%s' "The upstream returned HTTP 404. Check the repository, tag and asset name in Settings."
+			return 0
+			;;
+		*"error: 5"*)
+			printf '%s' "The upstream returned a 5xx error. This is usually transient; retry later."
+			return 0
+			;;
+	esac
+	case "$HINT_RC" in
+		5) printf '%s' "download_proxy could not be resolved. Check the proxy host in Settings." ;;
+		6) printf '%s' "DNS resolution failed. Check the WAN/DNS of this router, or set download_proxy in Settings." ;;
+		*) printf '' ;;
+	esac
 }
 
 run_download_command() {
@@ -1967,10 +2096,13 @@ version_sort() {
 	else
 		awk '{ lines[NR] = $0 }
 		END {
-			# insertion sort using numeric version segments
+			# insertion sort, ascending by numeric version segments. Callers
+			# take `tail -n 1` to pick the highest version, so the order must
+			# be ascending -- the old `version_less(lines[j], key)` test sorted
+			# DESCENDING and made `tail -n 1` return the oldest tag.
 			for (i = 2; i <= NR; i++) {
 				key = lines[i]; j = i - 1;
-				while (j >= 1 && version_less(lines[j], key)) {
+				while (j >= 1 && version_less(key, lines[j])) {
 					lines[j + 1] = lines[j]; j--;
 				}
 				lines[j + 1] = key;
@@ -3962,8 +4094,15 @@ load_prewarm_settings() {
 		*) PREWARM_PROTOCOL=udp ;;
 	esac
 	case "$PREWARM_SERVER" in
-		127.0.0.1|192.168.1.1) ;;
-		*) PREWARM_SERVER=127.0.0.1 ;;
+		127.0.0.1) ;;
+		*)
+			# Any loopback/private IPv4 is accepted: the LAN subnet is not
+			# always 192.168.1.0/24, and pinning that literal made the
+			# "LAN address" choice point at the wrong host on most networks.
+			if ! is_private_ipv4 "$PREWARM_SERVER"; then
+				PREWARM_SERVER=127.0.0.1
+			fi
+			;;
 	esac
 	case "$PREWARM_PORT" in
 		''|*[!0-9]*) PREWARM_PORT=5333 ;;
@@ -4019,6 +4158,8 @@ emit_prewarm_read() {
 	json_string "$PREWARM_PROTOCOL"
 	printf ',"server":'
 	json_string "$PREWARM_SERVER"
+	printf ',"lan_address":'
+	json_string "$(lan_ipv4_address)"
 	printf ',"port":'
 	json_string "$PREWARM_PORT"
 	printf ',"interval":'
@@ -4087,13 +4228,10 @@ emit_prewarm_save() {
 			return 1
 			;;
 	esac
-	case "$SERVER_VALUE" in
-		127.0.0.1|192.168.1.1) ;;
-		*)
-			json_error "invalid_prewarm_server" "server must be 127.0.0.1 or 192.168.1.1"
-			return 1
-			;;
-	esac
+	if ! is_private_ipv4 "$SERVER_VALUE"; then
+		json_error "invalid_prewarm_server" "server must be 127.0.0.1 or a private LAN IPv4 address of this device"
+		return 1
+	fi
 	case "$PORT_VALUE" in
 		''|*[!0-9]*) PORT_VALUE="" ;;
 	esac

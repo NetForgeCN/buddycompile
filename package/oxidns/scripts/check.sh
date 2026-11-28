@@ -304,6 +304,33 @@ if grep -q 'nslookup' root/usr/libexec/rpcd/luci.oxidns; then
 	exit 1
 fi
 grep -q 'require_commands mktemp awk sort wc find logger dig' root/usr/libexec/rpcd/luci.oxidns
+# [regression guards] Three defects that only showed up on a real device.
+# 1) version_sort() compared in the wrong direction, so `version_sort | tail -n 1`
+#    picked the OLDEST rules tag whenever `sort -V` was unavailable (busybox).
+if ! awk '/^version_sort\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -Fq 'version_less(key, lines[j])'; then
+	echo "version_sort() must sort ascending: callers take tail -n 1" >&2
+	exit 1
+fi
+# 2) load_prewarm_settings()/emit_prewarm_save() only accepted the literals
+#    127.0.0.1 and 192.168.1.1, so on any other LAN subnet the "LAN address"
+#    choice pointed at nothing. The address must be detected, not assumed.
+if grep -hE '192\.168\.1\.1' \
+	root/usr/libexec/rpcd/luci.oxidns \
+	root/usr/libexec/oxidns-prewarm \
+	htdocs/luci-static/resources/view/oxidns/parts/prewarm.js \
+	| grep -vE '^[[:space:]]*(#|//|\*)' | grep -q .; then
+	echo "prewarm must not hardcode a LAN address; detect it (lan_ipv4_address)" >&2
+	exit 1
+fi
+# 3) stat is a hard dependency (coreutils-stat), but a stripped image must not
+#    turn every mtime into a bogus value: config_save's conflict detection and
+#    every cache-age check depend on it.
+if ! awk '/^stat_mtime\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -q 'date -r'; then
+	echo "stat_mtime() must keep a non-stat fallback" >&2
+	exit 1
+fi
 sh -n scripts/build-luci-package.sh
 sh -n scripts/integration-check.sh
 sh -n scripts/service-check.sh
