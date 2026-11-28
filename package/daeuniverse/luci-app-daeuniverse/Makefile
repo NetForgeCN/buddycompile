@@ -25,6 +25,10 @@ endef
 
 include $(INCLUDE_DIR)/package.mk
 
+Build/Prepare = $(call Repack/Prepare)
+Build/Configure = $(call Repack/Configure)
+Build/Compile = $(call Repack/Compile)
+
 define Package/luci-app-daeuniverse/install
 	$(call Repack/install,$(1))
 endef

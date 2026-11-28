@@ -13,15 +13,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Resolve latest release metadata
+      - name: Refresh geodata pins
+        run: python3 scripts/pin-geodata.py
+      - name: Refresh daeuniverse pins
         run: |
-          python3 scripts/pin-geodata.py
+          cp -a pins/daeuniverse.mk /tmp/dae-pins.before
+          cp -a package/daeuniverse/pins.mk /tmp/dae-pkg-pins.before
           python3 scripts/pin-daeuniverse.py
+      - name: Verify vendored binaries match pins
+        run: sh scripts/check-vendor.sh
       - name: Commit if changed
         run: |
-          if git diff --quiet; then echo "pins unchanged"; exit 0; fi
+          if git diff --quiet && git diff --cached --quiet; then echo "pins unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pins package/net/v2ray-geodata/pins.mk package/daeuniverse/pins.mk
-          git commit -m "chore: refresh release pins"
+          git add pins package/net/v2ray-geodata/pins.mk package/daeuniverse/pins.mk vendor/daeuniverse
+          if git diff --cached --quiet; then echo "nothing staged"; exit 0; fi
+          # Split commit message by what changed: a new upstream upload vs metadata.
+          if ! cmp -s /tmp/dae-pins.before pins/daeuniverse.mk; then
+            git commit -m "chore: vendor new daeuniverse release binaries"
+          else
+            git commit -m "chore: refresh geodata pins"
+          fi
           git push
