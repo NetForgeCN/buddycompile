@@ -50,11 +50,15 @@ PREWARM_MAX_LINES=1000
 # Geo data (geoip.dat / geosite.dat). Defaults point at the self-maintained
 # NetForgeCN/v2ray-rules-dat release assets: Loyalsoldier full set plus the
 # extra netforge-* ad tags used by the config's geosite_ads / cn_all providers.
-# The stable /releases/latest/download/ path always resolves to the newest
-# build, so no version pinning is needed here. Landing dir matches the config
-# providers (/usr/share/v2ray) and the v2ray-geodata package.
-DEFAULT_GEOIP_URL="${OXIDNS_GEOIP_URL:-https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/download/geoip.dat}"
-DEFAULT_GEOSITE_URL="${OXIDNS_GEOSITE_URL:-https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/download/geosite.dat}"
+# G1: unlike core/rules, geo data used to follow /releases/latest with an
+# optional hash. The firmware pin manifest is now authoritative: the default
+# URL is built from a fixed tag and the digest is mandatory. load_settings()
+# overrides the tag from runtime-pins.json when that manifest is present.
+# Landing dir matches the config providers (/usr/share/v2ray) and the
+# v2ray-geodata package.
+DEFAULT_GEO_TAG="${OXIDNS_GEO_TAG:-202611280340}"
+DEFAULT_GEOIP_URL="${OXIDNS_GEOIP_URL:-https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$DEFAULT_GEO_TAG/geoip.dat}"
+DEFAULT_GEOSITE_URL="${OXIDNS_GEOSITE_URL:-https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$DEFAULT_GEO_TAG/geosite.dat}"
 DEFAULT_GEO_DIR="${OXIDNS_GEO_DIR:-/usr/share/v2ray}"
 GEO_PROGRESS_LOG="$CORE_PROGRESS_DIR/geo-progress.log"
 GEO_RUNNING_FILE="$CORE_PROGRESS_DIR/geo.running"
@@ -543,13 +547,30 @@ load_settings() {
 		1|true|yes|on) ALLOW_UNPINNED_RELEASE=1 ;;
 		*) ALLOW_UNPINNED_RELEASE=0 ;;
 	esac
-	# Geo data: empty means use DEFAULT_GEOIP_URL / DEFAULT_GEOSITE_URL.
+	# Geo data: empty means use the firmware-pinned release tag URL.
 	GEOIP_URL="$(uci_get geoip_url '')"
 	GEOSITE_URL="$(uci_get geosite_url '')"
 	GEO_DIR="$(uci_get geo_dir '')"
-	# S4: optional SHA256 pins for downloaded geo data (empty = no pin).
+	# G1: runtime pins are supplier-controlled firmware content. They decide
+	# both the fixed tag used by the default URL and the mandatory digest.
+	# A custom URL is still allowed, but then the operator must supply their
+	# own 64-hex digest in UCI; missing/invalid digests always fail closed.
+	GEOIP_PIN_TAG="$(runtime_pin_get '@.geoip.tag' || true)"
+	GEOSITE_PIN_TAG="$(runtime_pin_get '@.geosite.tag' || true)"
+	GEOIP_PIN_SHA256="$(runtime_pin_get '@.geoip.sha256' || true)"
+	GEOSITE_PIN_SHA256="$(runtime_pin_get '@.geosite.sha256' || true)"
+	valid_sha256 "$GEOIP_PIN_SHA256" || GEOIP_PIN_SHA256=""
+	valid_sha256 "$GEOSITE_PIN_SHA256" || GEOSITE_PIN_SHA256=""
+	[ -z "$GEOIP_PIN_TAG" ] || DEFAULT_GEOIP_URL="https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$GEOIP_PIN_TAG/geoip.dat"
+	[ -z "$GEOSITE_PIN_TAG" ] || DEFAULT_GEOSITE_URL="https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$GEOSITE_PIN_TAG/geosite.dat"
 	GEOIP_SHA256="$(uci_get geoip_sha256 '')"
 	GEOSITE_SHA256="$(uci_get geosite_sha256 '')"
+	if [ -z "$GEOIP_URL" ] || [ "$GEOIP_URL" = "$DEFAULT_GEOIP_URL" ]; then
+		GEOIP_SHA256="$GEOIP_PIN_SHA256"
+	fi
+	if [ -z "$GEOSITE_URL" ] || [ "$GEOSITE_URL" = "$DEFAULT_GEOSITE_URL" ]; then
+		GEOSITE_SHA256="$GEOSITE_PIN_SHA256"
+	fi
 	# [API credentials] init.d injects these into the procd service. rpcd is a
 	# separate daemon, so its children (oxidns check, core install) need the
 	# same values. Precedence: root-only credential file, then already-exported
@@ -4606,6 +4627,16 @@ emit_geo_save() {
 		json_error "invalid_geo_settings" "configured geo url or directory is invalid"
 		return 1
 	fi
+	# G1: the default URL is covered by the firmware pin; a custom URL must
+	# carry its own digest or the settings change is rejected up front.
+	if [ "$IP_IN" != "$DEFAULT_GEOIP_URL" ] && ! valid_sha256 "$IP_SHA_IN"; then
+		json_error "invalid_geo_settings" "custom GeoIP URL requires a 64-hex SHA-256 pin"
+		return 1
+	fi
+	if [ "$SITE_IN" != "$DEFAULT_GEOSITE_URL" ] && ! valid_sha256 "$SITE_SHA_IN"; then
+		json_error "invalid_geo_settings" "custom GeoSite URL requires a 64-hex SHA-256 pin"
+		return 1
+	fi
 	if ! uci_transaction oxidns geo_save_apply; then
 		json_error "geo_save_failed" "cannot commit geo settings"
 		return 1
@@ -4784,15 +4815,20 @@ run_geo_download_job() {
 			fi
 			GEO_PIN=""
 			if [ "$GEO_KIND" = "geoip" ]; then GEO_PIN="$GEOIP_SHA256"; else GEO_PIN="$GEOSITE_SHA256"; fi
-			if [ -n "$GEO_PIN" ]; then
-				GEO_ACTUAL="$(sha256_file "$GEO_FILE")"
-				if [ "$GEO_ACTUAL" != "$GEO_PIN" ]; then
-					GEO_FAILED=1
-					core_progress_log "error" "$GEO_KIND.dat sha256 mismatch (expected $GEO_PIN, got $GEO_ACTUAL)"
-					break
-				fi
-				core_progress_log "info" "$GEO_KIND.dat sha256 verified"
+			# G1: a digest is no longer optional. Firmware pins are used for
+			# default URLs; custom URLs must carry an explicit UCI digest.
+			if ! valid_sha256 "$GEO_PIN"; then
+				GEO_FAILED=1
+				core_progress_log "error" "$GEO_KIND.dat has no valid SHA-256 pin (firmware pin missing or custom URL without pin)"
+				break
 			fi
+			GEO_ACTUAL="$(sha256_file "$GEO_FILE")"
+			if [ "$GEO_ACTUAL" != "$GEO_PIN" ]; then
+				GEO_FAILED=1
+				core_progress_log "error" "$GEO_KIND.dat sha256 mismatch (expected $GEO_PIN, got $GEO_ACTUAL)"
+				break
+			fi
+			core_progress_log "info" "$GEO_KIND.dat sha256 verified"
 		done
 	fi
 
@@ -4892,6 +4928,16 @@ emit_geo_download() {
 	fi
 	if [ -n "$GEOSITE_SHA256" ] && ! valid_sha256 "$GEOSITE_SHA256"; then
 		json_error "invalid_geo_settings" "geosite_sha256 must be 64 hex digits"
+		return 1
+	fi
+	# G1: the default URL is covered by the firmware pin, but a custom URL
+	# must carry its own digest. Saving an unpinned custom URL is rejected.
+	if [ "$EFF_IP" != "$DEFAULT_GEOIP_URL" ] && ! valid_sha256 "$GEOIP_SHA256"; then
+		json_error "invalid_geo_settings" "custom GeoIP URL requires a 64-hex SHA-256 pin"
+		return 1
+	fi
+	if [ "$EFF_SITE" != "$DEFAULT_GEOSITE_URL" ] && ! valid_sha256 "$GEOSITE_SHA256"; then
+		json_error "invalid_geo_settings" "custom GeoSite URL requires a 64-hex SHA-256 pin"
 		return 1
 	fi
 	RESTART="$(input_bool restart "$INPUT")"

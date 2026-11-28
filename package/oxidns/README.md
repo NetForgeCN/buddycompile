@@ -51,8 +51,10 @@
 | `core.tag` / `core.sha256` | 内核更新固定到该 release tag，并要求发布资产 digest 与 pin 一致；不匹配则拒绝 |
 | `core.binary_sha256` | 上传内核安装前校验解包后 ELF 的 SHA-256；不匹配或无 pin 则拒绝（上传=root 执行） |
 | `rules.tag` / `rules.sha256` | 规则更新固定到该 tag，跳过 `releases?per_page=100` 列表；资产 digest 不符则拒绝 |
+| `geoip.tag` / `geoip.sha256` | GeoIP 默认下载地址固定到该 tag，digest 强制校验，缺失/失配即拒绝 |
+| `geosite.tag` / `geosite.sha256` | GeoSite 默认下载地址固定到该 tag，digest 强制校验，缺失/失配即拒绝 |
 
-**默认 fail-closed**：没有有效 pin 时，`Core -> Check Update`、规则更新和内核上传都会拒绝，除非显式设置 `UCI oxidns.main.allow_unpinned_release=1` 选择信任可变的 `releases/latest`。显式 opt-in 时若 pin 存在仍然强制校验。所有 pin 命中、失配与 opt-in 都写入 syslog（`luci-app-oxidns` tag）。
+**默认 fail-closed**：没有有效 pin 时，`Core -> Check Update`、规则更新和内核上传都会拒绝，除非显式设置 `UCI oxidns.main.allow_unpinned_release=1` 选择信任可变的 `releases/latest`。**Geo 数据不适用该 opt-in**：默认 URL 始终要求固件 pin；自定义 URL 必须自带 64-hex digest，否则保存阶段即拒绝。显式 opt-in 时若 core/rules pin 存在仍然强制校验。所有 pin 命中、失配与 opt-in 都写入 syslog（`luci-app-oxidns` tag）。
 
 **更新 pin 的流程**（升级内核或规则基线时必须同步更新）：
 1. 从 `svenshi/oxidns` 对应 tag 下载 `oxidns-<target>.tar.gz`，`sha256sum` 得到 archive hash → `core.sha256`；
@@ -133,15 +135,16 @@ dig @127.0.0.1 -p 5333 youtube.com A   # 验证监听口在应答
 
 `Geo Data` 页管理 OxiDNS 的 `geosite.dat` 与 `geoip.dat`（供配置里的 `geosite_cn` / `geoip_cn` 等 provider 使用，落点 `/usr/share/v2ray`）。
 
-默认下载地址指向自建的 **`NetForgeCN/v2ray-rules-dat`** release 资产：以 Loyalsoldier 全集为基础，额外合并 `netforge-antiad` / `netforge-adrules` / `netforge-neodev` / `netforge-ads` 广告标签（都并入 `category-ads-all`），每 2 小时跟随上游构建。使用稳定的 `releases/latest/download` 路径，始终取最新版本，无需手工改版本号。
+默认下载地址指向自建的 **`NetForgeCN/v2ray-rules-dat`** release 资产：以 Loyalsoldier 全集为基础，额外合并 `netforge-antiad` / `netforge-adrules` / `netforge-neodev` / `netforge-ads` 广告标签（都并入 `category-ads-all`）。默认 URL 由固件 `runtime-pins.json` 中的固定 tag 生成，不再跟随可变的 `releases/latest`；对应 SHA-256 也在同一文件里，下载时强制校验，缺失或失配即失败并保留现有数据。自定义 URL 仍允许，但必须同时填写 64 位十六进制 SHA-256 pin；未填会在保存阶段被拒绝。
 
 | 项目 | 默认值 |
 |---|---|
-| GeoIP 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/download/geoip.dat` |
-| GeoSite 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/download/geosite.dat` |
+| GeoIP 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/<pinned-tag>/geoip.dat` |
+| GeoSite 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/<pinned-tag>/geosite.dat` |
 | 存储目录 | `/usr/share/v2ray` |
+| SHA-256 | `/usr/share/oxidns/runtime-pins.json` 的 `geoip.sha256` / `geosite.sha256` |
 
-下载地址与存储目录都可在页面修改并一键恢复默认；下载先写临时文件再原子替换，失败时保留现有文件，勾选「下载后重启」可在成功后让新数据立即生效。
+下载地址与存储目录都可在页面修改并一键恢复默认；下载先写临时文件再原子替换，失败时保留现有文件，勾选「下载后重启」可在成功后让新数据立即生效。更新 `runtime-pins.json` 的 geo tag/hash 时，需与 `buddycompile` 的 `pins/rules-dat.mk` 保持一致。
 
 ## 构建与安装
 
