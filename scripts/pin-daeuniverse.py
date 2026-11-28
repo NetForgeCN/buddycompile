@@ -121,6 +121,17 @@ def main() -> int:
     for out in OUTS:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(content, encoding="utf-8")
+
+    # Drop vendored apks that are no longer pinned. Without this, every
+    # upstream release leaves the previous 4 binaries behind (~28 MB each
+    # round), and prepare.sh copies all of them into dl/, cluttering the
+    # build tree. Only remove files that look like our apk assets; never
+    # touch unrelated files a user may have placed here.
+    keep = {name for name, _, _ in found.values()}
+    for path in VENDOR.glob("*.apk"):
+        if path.name not in keep:
+            path.unlink()
+            print(f"{path.name}: removed stale vendored asset")
     return 0
 
 
