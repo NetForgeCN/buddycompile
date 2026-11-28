@@ -97,7 +97,7 @@ cd ~/buddycompile
 |---|---|---|---|
 | ① 刷新 pin（"进货"） | **有网的机器**，`~/buddycompile` | `python3 scripts/pin-daeuniverse.py`<br>`sh scripts/check-vendor.sh`<br>`git add -A && git commit -m "chore: vendor new daeuniverse release" && git push` | 脚本输出 `vendored`、`removed stale`；git 产生新 commit 并推到远端 |
 | ② 同步到编译机（"搬运"） | **编译机**，`~/buddycompile` | `sh scripts/sync.sh /home/ai/openwrt` | 日志出现 `git pull` 拉到新 commit，或 `prepare: vendored ... -> dl/` 带**新文件名**；只有 `Already up to date` 就是没更新 |
-| ③ 处理 config（可选） | **编译机**，`/home/ai/openwrt` | `make menuconfig`，或 `sh scripts/build.sh --stage config /home/ai/openwrt menuconfig` | 新包（如新版 i18n）已被勾选；不勾选则新版不会进固件 |
+| ③ 处理 config（可选） | **编译机**，`~/buddycompile`（脚本自动进 openwrt） | `sh scripts/build.sh --stage config /home/ai/openwrt menuconfig`（等价于在 openwrt 里 `make menuconfig`） | 新包（如新版 i18n）已被勾选；不勾选则新版不会进固件 |
 | ④ 下载并编译（a/b 二选一） | 见下 | a：`cd /home/ai/openwrt && make -j$(nproc) download && make -j8 V=s`<br>b：`cd ~/buddycompile && sh scripts/build.sh --build /home/ai/openwrt 8` | `bin/targets/x86/64/` 下出现新镜像 |
 
 ### 逐条澄清（对照常见误解）
@@ -108,7 +108,12 @@ cd ~/buddycompile
 - 它是**定时**不是实时。上游 2026-11-28 12:28 发版时当天的定时已过，最早也要等次日 10:17。
 - 实测截至 2026-11-28，`NetForgeCN/buddycompile` 上这个 workflow 显示 **no runs found（一次都没运行过）**；GitHub 对新仓库的 scheduled workflow 有调度延迟。
 
-所以收到更新通知时，**直接手动跑第 ① 步**，不要等 Actions。手动跑 `python3 scripts/pin-daeuniverse.py` 只会改本地文件（vendor + 两处 pins），**不会自动 commit/push**——这一步漏了，编译机就永远 `Already up to date`。只想刷 dae 就跑 `pin-daeuniverse.py`；`pin-geodata.py` 是刷 geodata 的，与 dae 无关（Actions 里的 pin.yml 两个都跑）。
+所以收到更新通知时，**先确认第 ① 步有没有人做过**，有两种情况：
+
+- **情况 A：pin.yml 正常跑完了**（日志显示成功 commit + push）。这时第 ① 步由 workflow 代劳，**本地不用再 commit，直接从第 ② 步 `sync.sh` 开始**。这是日更的理想状态。
+- **情况 B：pin.yml 没跑 / 跑失败了**（目前就是这个状态）。本地手动跑 `python3 scripts/pin-daeuniverse.py`，并且**必须自己 commit + push**——只跑脚本不 push，编译机就永远 `Already up to date`。只想刷 dae 就跑 `pin-daeuniverse.py`；`pin-geodata.py` 是刷 geodata 的，与 dae 无关（pin.yml 两个都跑）。
+
+**注意"同步"的方向**：workflow 日更只会把更新 push 到 **GitHub 仓库**，它**不会主动推到你的编译机**。编译机必须自己跑一次 `sync.sh` 去拉（这就是第 ② 步）——不存在"workflow 跑完本地就自动同步了"。换句话说：情况 A 省掉的是"手动 pin + commit"，省不掉的是编译机上的 `sync.sh`。
 
 另外，`Build x86_64 firmware` workflow 虽然每次 push 都触发，但仓库里**没有** `configs/user.config`（只有 `.example`），所以 check-config 会跳过真正的编译（历史运行都是 9~12 秒结束）。这是"无 config 不编译"的设计，不影响你本地编译机出固件。
 
@@ -122,8 +127,23 @@ cd ~/buddycompile
 
 判断更新是否真的进来：**看日志里 `git pull` 是否拉到新 commit，或 `prepare: vendored ...` 是否出现新文件名**。`Already up to date` 就是本库没有新东西——此时去检查第 ① 步有没有做，而不是反复跑 sync.sh。
 
-**③ "去 openwrt 执行 make menuconfig（可选）"——对。**
+**③ "去 openwrt 执行 make menuconfig（可选）"——对，但不必切目录。**
 因为 sync.sh 保护 `.config`，不改包选择时可以跳过。但**如果新版带来新包（例如这次的 `luci-i18n-daeuniverse-zh-cn`），必须在 menuconfig 里勾选才会进固件**；只在 `.config` 里存在旧包不会自动补选新包。改完记得 Save & Exit。
+
+在 `~/buddycompile` 里直接执行即可，脚本会自动 `cd /home/ai/openwrt` 再开菜单（内部是 `make menuconfig` + `make defconfig`）：
+
+```sh
+sh scripts/build.sh --stage config /home/ai/openwrt menuconfig
+```
+
+这样 ② ③ ④(b) 全程都待在 `~/buddycompile`，不用切目录：
+
+```sh
+cd ~/buddycompile
+sh scripts/sync.sh /home/ai/openwrt                              # ②
+sh scripts/build.sh --stage config /home/ai/openwrt menuconfig   # ③ 可选
+sh scripts/build.sh --build /home/ai/openwrt 8                   # ④b
+```
 
 **④ "a/b 二选一"——对，但 a 必须在 openwrt 目录。**
 - **a（透明、可控）**：先 `cd /home/ai/openwrt`，再 `make -j$(nproc) download && make -j8 V=s`。想看详细日志就用这条。**不要在 `~/buddycompile` 目录跑 `make`**——那里只有一个含 `verify/pin/check-vendor/prepare` 四个目标的包装 Makefile，默认的 `make` 只会跑静态校验，不会编译固件。
