@@ -34,7 +34,7 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 cd <kit-dir>
 git clone https://github.com/NetForgeCN/buddycompile.git && cd buddycompile   # 若还没有本库
 
-sh scripts/build.sh --stage env     <openwrt-dir>          # 1. 装依赖（幂等）
+sh scripts/build.sh --stage env                            # 1. 装依赖（幂等，不需要 OpenWrt 目录）
 sh scripts/build.sh --stage sources <openwrt-dir>          # 2. clone OpenWrt+feeds、删官方 geodata、注入全部包
 sh scripts/build.sh --stage config  <openwrt-dir> menuconfig  # 3. 选 Target=x86/64 与包，Save & Exit
 sh scripts/build.sh --stage build   <openwrt-dir> 8        # 4. prepare → make download → make -j8
