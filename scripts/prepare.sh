@@ -37,7 +37,14 @@ if [ -f "$KC" ] && ! grep -q '^CONFIG_CGROUP_BPF=y' "$KC"; then
 fi
 
 # 4. Drop stale OpenWrt package metadata, otherwise removed packages linger.
+#    tmp/info/ holds one .packageinfo-<pkg> cache PER PACKAGE; if we only
+#    remove the aggregated tmp/.packageinfo, make defconfig re-merges the old
+#    per-package cache and menu changes (e.g. CATEGORY) never take effect.
+rm -rf "$OWRT_DIR/tmp/info"
 rm -f "$OWRT_DIR/tmp/.packageinfo" "$OWRT_DIR/tmp/.packagedeps" \
 	"$OWRT_DIR/tmp/.config-package.in" "$OWRT_DIR/tmp/.config-feeds.in"
+for f in "$OWRT_DIR"/feeds/*.tmp/.packageinfo; do
+	[ -f "$f" ] && rm -f "$f"
+done
 
 echo "prepare: done"
