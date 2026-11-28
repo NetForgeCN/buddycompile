@@ -74,7 +74,7 @@ Three things make prewarming effective:
 
 Prewarming always uses `dig` with an explicit `@IP -p PORT`. BusyBox `nslookup` is not used: its custom-port syntax differs across builds (`-port`, `-p`, or unsupported), which could send queries to port 53 and warm nothing.
 
-`Server IP` accepts `127.0.0.1` or `192.168.1.1`; port and protocol are free-form. `Run now` ignores the enable switch and always runs one pass. An interval of `0` runs once at service start.
+`Server IP` defaults to `127.0.0.1` (the local listener); the other choice is **this device's actual LAN address**, which the backend detects from `network.lan.ipaddr` (falling back to `ip -4 addr show br-lan`), so it does not assume a `192.168.1.0/24` network. Only loopback and RFC1918 private addresses are accepted. Port and protocol are free-form. `Run now` ignores the enable switch and always runs one pass. An interval of `0` runs once at service start.
 
 Verify it:
 
