@@ -148,6 +148,35 @@ for CRED_STEP in 'openssl rand -base64' 'command -v base64' 'od -An -N24 -tx1 /d
 		exit 1
 	}
 done
+# String presence is not enough: an `if/elif/else` chain keeps all three
+# strings yet returns empty when the first tool exists but fails. Exercise the
+# real function in two hostile PATHs and require a non-empty secret each time.
+CRED_TMP="$(mktemp -d)"
+# Case 1: openssl is present but `rand -base64` fails -> must fall through.
+mkdir -p "$CRED_TMP/broken"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$CRED_TMP/broken/openssl"
+chmod 755 "$CRED_TMP/broken/openssl"
+CRED_OUT="$(PATH="$CRED_TMP/broken:$PATH" /bin/sh -c "$CRED_FN
+credentials_random_secret")" || CRED_OUT=''
+[ "${#CRED_OUT}" -ge 8 ] || {
+	echo "credentials_random_secret returned empty when openssl rand fails" >&2
+	rm -rf "$CRED_TMP"
+	exit 1
+}
+# Case 2: minimal firmware -- only od/tr/cut, no openssl or base64.
+mkdir -p "$CRED_TMP/minimal"
+for CRED_TOOL in od tr cut; do
+	CRED_ABS="$(command -v "$CRED_TOOL" 2>/dev/null || true)"
+	[ -n "$CRED_ABS" ] && ln -s "$CRED_ABS" "$CRED_TMP/minimal/$CRED_TOOL"
+done
+CRED_OUT="$(PATH="$CRED_TMP/minimal" /bin/sh -c "$CRED_FN
+credentials_random_secret")" || CRED_OUT=''
+[ "${#CRED_OUT}" -ge 8 ] || {
+	echo "credentials_random_secret returned empty in a minimal od-only environment" >&2
+	rm -rf "$CRED_TMP"
+	exit 1
+}
+rm -rf "$CRED_TMP"
 # [prewarm] Keep the LuCI panel, ACL endpoint, helper script and default list
 # wired together. The panel is now the third tab of the Configuration view.
 grep -q 'parts.prewarm' htdocs/luci-static/resources/view/oxidns/config.js
