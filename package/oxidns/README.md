@@ -162,7 +162,7 @@ make menuconfig
 make package/luci-app-oxidns/compile V=s
 ```
 
-硬依赖（选中插件会一起选中）：`oxidns-core`、`oxidns-rules-baseline`、`bind-dig`（预热用 `dig`），以及 LuCI/rpcd 基础组件 `luci-base`、`rpcd`、`jsonfilter`、`uclient-fetch`、`ca-bundle`。产物在 `bin/packages/<架构>/`。
+硬依赖（选中插件会一起选中）：`oxidns-core`、`oxidns-rules-baseline`、`bind-dig`（预热用 `dig`）、`coreutils-stat`（凭据文件权限检测用 `stat`，精简镜像仍可回退到 `ls -ld`），以及 LuCI/rpcd 基础组件 `luci-base`、`rpcd`、`jsonfilter`、`uclient-fetch`、`ca-bundle`。产物在 `bin/packages/<架构>/`。
 
 OpenWrt 25.12 及更新版本的 LuCI 要求每个 JS 模块都返回 `baseclass.extend()` / `view.extend()` 生成的类构造器；本插件的 `tabs.js` 已按此修正。插件**不依赖** `openssl`、`base64` 等命令：生成随机凭据时依次尝试 `openssl rand -base64` → `base64` → BusyBox 自带的 `od`/`tr`/`cut`，最少只有 busybox 的固件也能生成合法的 32 位密码。
 

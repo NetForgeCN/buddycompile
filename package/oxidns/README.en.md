@@ -114,7 +114,7 @@ make menuconfig
 make package/luci-app-oxidns/compile V=s
 ```
 
-Hard dependencies selected with the app: `oxidns-core`, `oxidns-rules-baseline`, `bind-dig` (provides `dig` for prewarming), plus the LuCI/rpcd base `luci-base`, `rpcd`, `jsonfilter`, `uclient-fetch` and `ca-bundle`. Artifacts appear in `bin/packages/<arch>/`.
+Hard dependencies selected with the app: `oxidns-core`, `oxidns-rules-baseline`, `bind-dig` (provides `dig` for prewarming), `coreutils-stat` (provides `stat` for the API credential file mode check; stripped images still fall back to `ls -ld`), plus the LuCI/rpcd base `luci-base`, `rpcd`, `jsonfilter`, `uclient-fetch` and `ca-bundle`. Artifacts appear in `bin/packages/<arch>/`.
 
 On OpenWrt 25.12 and newer, LuCI requires every JS module factory to return a `baseclass.extend()` / `view.extend()` class constructor; `tabs.js` has been updated accordingly. The app does **not** require `openssl` or `base64`: random credentials fall back through `openssl rand -base64` → `base64` → BusyBox `od`/`tr`/`cut`, so a minimal busybox-only image still generates a valid 32-character password.
 

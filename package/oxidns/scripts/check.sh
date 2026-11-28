@@ -179,7 +179,13 @@ credentials_random_secret")" || CRED_OUT=''
 rm -rf "$CRED_TMP"
 # [credential file mode] Stock OpenWrt busybox has no stat applet at all, so a
 # stat-only mode check returns empty -> file_safe:false -> generate/reveal fail.
-# auth_file_mode must fall back to `ls -ld` and still fail closed on loose modes.
+# The package depends on coreutils-stat so a real stat is present on a normal
+# build; auth_file_mode ALSO keeps an `ls -ld` fallback for stripped images and
+# must still fail closed on loose modes.
+grep -q '+coreutils-stat' Makefile || {
+	echo "LUCI_DEPENDS must include +coreutils-stat for the credential mode check" >&2
+	exit 1
+}
 AUTH_MODE_FN="$(awk '/^auth_file_mode\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
 	root/usr/libexec/oxidns-auth)"
 MODE_TMP="$(mktemp -d)"
