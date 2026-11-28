@@ -2,7 +2,7 @@
 """Sync every vendored SOURCE package from its upstream repo.
 
 Scope (source snapshots only):
-  nexttrace, openappfilter, oxidns, lucky, hevsocks5.
+  nexttrace, oxidns, lucky, hevsocks5.
 NOT covered: daeuniverse (vendored release apks -> pin-daeuniverse.py),
 geodata (release rules -> pin-geodata.py), and pulse (self-hosted snapshot in
 this repository -- see package/luci-app-pulse/ and README).
@@ -49,13 +49,6 @@ SOURCES: dict[str, tuple[str, str, list[tuple[str, str]], set[str]]] = {
         "haohaoget/luci-app-open_nexttrace", "main",
         [("luci-app-open_nexttrace", "package/nexttrace/luci-app-open_nexttrace"),
          ("open-nexttrace-core", "package/nexttrace/open-nexttrace-core")],
-        set(),
-    ),
-    "openappfilter": (
-        "destan19/OpenAppFilter", "master",
-        [("luci-app-oaf", "package/openappfilter/luci-app-oaf"),
-         ("oaf", "package/openappfilter/oaf"),
-         ("open-app-filter", "package/openappfilter/open-app-filter")],
         set(),
     ),
     "oxidns": (
