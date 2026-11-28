@@ -13,7 +13,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The authoritative OpenWrt .config must be supplied by the user at
+  # configs/user.config. No config -> no firmware build; components are still
+  # prepared in the repo and static checks still run.
+  check-config:
+    runs-on: ubuntu-latest
+    outputs:
+      has_config: ${{ steps.check.outputs.has_config }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          if [ -s configs/user.config ]; then
+            echo "has_config=true" >> "$GITHUB_OUTPUT"
+            echo "Found configs/user.config ($(wc -l < configs/user.config) lines) - firmware build enabled"
+          else
+            echo "has_config=false" >> "$GITHUB_OUTPUT"
+            echo "configs/user.config not found or empty - firmware build skipped"
+            echo "To build, put your OpenWrt .config at configs/user.config and push."
+          fi
+
   build:
+    needs: check-config
+    if: needs.check-config.outputs.has_config == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -39,14 +61,14 @@ jobs:
           ./scripts/prepare.sh "$PWD/openwrt"
           (cd openwrt && ./scripts/feeds install -a)
           ./scripts/prepare.sh "$PWD/openwrt"
-          cat configs/x86_64.seed > openwrt/.config
+
+      - name: Apply user config
+        run: |
+          set -eu
+          cp configs/user.config openwrt/.config
           (cd openwrt && make defconfig)
-          echo "--- selected packages ---"
-          for p in luci-app-open_nexttrace luci-app-oaf luci-app-oxidns luci-app-lucky \
-                   luci-app-hevsocks5 luci-app-daeuniverse honk dae v2ray-geoip v2ray-geosite; do
-            grep -q "CONFIG_PACKAGE_${p}=y" openwrt/.config || {
-              echo "::error::package $p was not selected"; exit 1; }
-          done
+          echo "--- config summary ---"
+          grep -E '^CONFIG_TARGET_x86|^CONFIG_PACKAGE_luci-app-' openwrt/.config | head -40 || true
 
       - name: Download sources
         working-directory: openwrt
