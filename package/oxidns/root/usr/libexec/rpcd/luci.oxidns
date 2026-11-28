@@ -1460,6 +1460,16 @@ resolved_path() {
 	if command -v readlink >/dev/null 2>&1 && readlink -f "$RESOLVED_PATH_VALUE" >/dev/null 2>&1; then
 		RESOLVED_PATH_VALUE="$(readlink -f "$RESOLVED_PATH_VALUE")"
 	fi
+	# OpenWrt maps /var -> /tmp with a symlink, so readlink -f rewrites the
+	# canonical /var/lib/oxidns into /tmp/lib/oxidns. The allowlists below are
+	# written in /var terms, so fold that one known tree back to its /var
+	# spelling. Only the oxidns subtree is folded (never /etc, never a symlink
+	# that resolves elsewhere), and /tmp/oxidns-* is left untouched.
+	case "$RESOLVED_PATH_VALUE" in
+		/tmp/lib/oxidns|/tmp/lib/oxidns/*)
+			RESOLVED_PATH_VALUE="/var${RESOLVED_PATH_VALUE#/tmp}"
+			;;
+	esac
 	path_has_parent_ref "$RESOLVED_PATH_VALUE" && return 1
 	printf '%s' "$RESOLVED_PATH_VALUE"
 }
