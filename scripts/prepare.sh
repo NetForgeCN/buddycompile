@@ -25,7 +25,7 @@ rm -f "$OWRT_DIR/package/feeds/packages/v2ray-geodata"
 #    that reintroduces the exact scan collision we fixed (e.g. old `lucky/`
 #    next to new `luci-app-lucky/`). Keep this list explicit: never blindly
 #    delete package/ dirs we do not own.
-for old in lucky pulse; do
+for old in lucky pulse openappfilter; do
 	if [ ! -e "$KIT_DIR/package/$old" ] && [ -e "$OWRT_DIR/package/$old" ]; then
 		rm -rf "$OWRT_DIR/package/$old"
 		echo "prepare: removed stale injected package/$old"
