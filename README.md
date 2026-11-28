@@ -2,6 +2,13 @@
 
 OpenWrt 25.12.6 / x86_64 单目标编译库。所有组件都是 `package/` 形态，同时支持 GitHub Actions 在线编译和本地编译。
 
+### 路径约定
+
+本文命令中的占位符按你的实际环境替换，仓库不含任何机器特定的绝对地址：
+
+- `<kit-dir>`：本仓库 clone 后的目录（例如 `~/buddycompile`）。
+- `<openwrt-dir>`：OpenWrt 源码树目录（例如 `~/openwrt`）。所有脚本都把它当参数传入，不写死路径。
+
 ## 包含的包
 
 | 组 | 包 | 构建方式 |
@@ -51,7 +58,7 @@ OpenWrt 的下载机制决定了 hash **不是**可选的装饰：`include/downl
 本库**不内置任何包选择**。编译用的 OpenWrt `.config` 由你提供：
 
 - 在线编译：放到仓库固定路径 `configs/user.config` 并 push。
-- 本地编译：`./scripts/build.sh --stage config ~/openwrt from /path/to/your.config` 导入，或直接 `menuconfig` 交互生成。
+- 本地编译：`./scripts/build.sh --stage config <openwrt-dir> from /path/to/your.config` 导入，或直接 `menuconfig` 交互生成。
 
 `configs/user.config.example` 只是一份参考样例（**不会被 CI 使用**），可按你的需要改。`make defconfig` 只补齐依赖项，不会替换你勾选的包。
 
@@ -68,37 +75,37 @@ OpenWrt 的下载机制决定了 hash **不是**可选的装饰：`include/downl
 正确顺序是 **环境 → 源码/第三方包 → 生成或修改 config → 编译**。config 完全由你掌握，脚本绝不注入包选择。
 
 ```sh
-# 在编译机上，clone 本库到 ~/buddycompile 后：
-cd ~/buddycompile
+# 在编译机上，clone 本库到 <kit-dir> 后：
+cd <kit-dir>
 
 # 阶段 1：安装基础依赖（幂等）
-./scripts/build.sh --stage env ~/openwrt
+./scripts/build.sh --stage env <openwrt-dir>
 
 # 阶段 2：clone OpenWrt v25.12.6 + feeds + 注入第三方包 + vendor 进 dl/
-./scripts/build.sh --stage sources ~/openwrt
+./scripts/build.sh --stage sources <openwrt-dir>
 
 # 阶段 3：生成/修改 config —— 你自己交互
-./scripts/build.sh --stage config ~/openwrt menuconfig   # 进去选目标+包，Save & Exit
-# 或导入现成 config：./scripts/build.sh --stage config ~/openwrt from /path/to/config
+./scripts/build.sh --stage config <openwrt-dir> menuconfig   # 进去选目标+包，Save & Exit
+# 或导入现成 config：./scripts/build.sh --stage config <openwrt-dir> from /path/to/config
 
 # 阶段 4：编译（编译前会自动再跑一次 prepare 保证 dl/ 就位）
-./scripts/build.sh --stage build ~/openwrt [jobs]
+./scripts/build.sh --stage build <openwrt-dir> [jobs]
 ```
 
-- **同步更新**：`git pull` 后跑一次 `./scripts/sync.sh ~/openwrt`。它把"prepare 注入 + vendor 进 dl/ + 清缓存 + 重建菜单"一步做完，并保护你的 `.config` 不被 defconfig 改动。这正是调试期那串手工命令（`git pull` / `prepare.sh` / `rm tmp/info` / `make defconfig`）的脚本化版本——任何在编译机上的操作都应该沉淀成这里的脚本，而不是临时敲命令，这样换台机器或从零重建都能复现。
+- **同步更新**：`git pull` 后跑一次 `./scripts/sync.sh <openwrt-dir>`。它把"prepare 注入 + vendor 进 dl/ + 清缓存 + 重建菜单"一步做完，并保护你的 `.config` 不被 defconfig 改动。这正是调试期那串手工命令（`git pull` / `prepare.sh` / `rm tmp/info` / `make defconfig`）的脚本化版本——任何在编译机上的操作都应该沉淀成这里的脚本，而不是临时敲命令，这样换台机器或从零重建都能复现。
 - **离线构建**：vendor 到位后 `make download` 不会访问上游 release；若其他包下载失败，04-build 会自动串行重试并显示真实错误。
 - macOS 上建议在 Linux 容器/虚拟机里跑，避免 OpenWrt 对大小写敏感文件系统和 GNU 工具的依赖问题。
 
 ## 收到上游 dae 更新后：完整操作手册（本地编译机场景）
 
-一句总览：**上游发版 →（有网的机器）刷新本库 pin 并 push → 编译机 sync → 可选 menuconfig → 编译**。只有第 1 步访问 GitHub 上游，第 2~4 步全在编译机本地完成，全程不需要在 `/home/ai/openwrt` 里 `git pull`。
+一句总览：**上游发版 →（有网的机器）刷新本库 pin 并 push → 编译机 sync → 可选 menuconfig → 编译**。只有第 1 步访问 GitHub 上游，第 2~4 步全在编译机本地完成，全程不需要在 `<openwrt-dir>` 里 `git pull`。
 
 | 步骤 | 在哪执行 | 命令 | 判断做成了的标志 |
 |---|---|---|---|
-| ① 刷新 pin（"进货"） | **有网的机器**，`~/buddycompile` | `python3 scripts/pin-daeuniverse.py`<br>`sh scripts/check-vendor.sh`<br>`git add -A && git commit -m "chore: vendor new daeuniverse release" && git push` | 脚本输出 `vendored`、`removed stale`；git 产生新 commit 并推到远端 |
-| ② 同步到编译机（"搬运"） | **编译机**，`~/buddycompile` | `sh scripts/sync.sh /home/ai/openwrt` | 日志出现 `git pull` 拉到新 commit，或 `prepare: vendored ... -> dl/` 带**新文件名**；只有 `Already up to date` 就是没更新 |
-| ③ 处理 config（可选） | **编译机**，`~/buddycompile`（脚本自动进 openwrt） | `sh scripts/build.sh --stage config /home/ai/openwrt menuconfig`（等价于在 openwrt 里 `make menuconfig`） | 新包（如新版 i18n）已被勾选；不勾选则新版不会进固件 |
-| ④ 下载并编译（a/b 二选一） | 见下 | a：`cd /home/ai/openwrt && make -j$(nproc) download && make -j8 V=s`<br>b：`cd ~/buddycompile && sh scripts/build.sh --build /home/ai/openwrt 8` | `bin/targets/x86/64/` 下出现新镜像 |
+| ① 刷新 pin（"进货"） | **有网的机器**，`<kit-dir>` | `python3 scripts/pin-daeuniverse.py`<br>`sh scripts/check-vendor.sh`<br>`git add -A && git commit -m "chore: vendor new daeuniverse release" && git push` | 脚本输出 `vendored`、`removed stale`；git 产生新 commit 并推到远端 |
+| ② 同步到编译机（"搬运"） | **编译机**，`<kit-dir>` | `sh scripts/sync.sh <openwrt-dir>` | 日志出现 `git pull` 拉到新 commit，或 `prepare: vendored ... -> dl/` 带**新文件名**；只有 `Already up to date` 就是没更新 |
+| ③ 处理 config（可选） | **编译机**，`<kit-dir>`（脚本自动进 openwrt） | `sh scripts/build.sh --stage config <openwrt-dir> menuconfig`（等价于在 openwrt 里 `make menuconfig`） | 新包（如新版 i18n）已被勾选；不勾选则新版不会进固件 |
+| ④ 下载并编译（a/b 二选一） | 见下 | a：`cd <openwrt-dir> && make -j$(nproc) download && make -j8 V=s`<br>b：`cd <kit-dir> && sh scripts/build.sh --build <openwrt-dir> 8` | `bin/targets/x86/64/` 下出现新镜像 |
 
 ### 逐条澄清（对照常见误解）
 
@@ -118,7 +125,7 @@ cd ~/buddycompile
 另外，`Build x86_64 firmware` workflow 虽然每次 push 都触发，但仓库里**没有** `configs/user.config`（只有 `.example`），所以 check-config 会跳过真正的编译（历史运行都是 9~12 秒结束）。这是"无 config 不编译"的设计，不影响你本地编译机出固件。
 
 **② "本地更新相当于加了 feeds 脚本的 git pull"——方向对，但要说清拉的是哪个库。**
-`sync.sh` 拉的是 **`~/buddycompile`（本库）**，不是 `/home/ai/openwrt`。后者是 OpenWrt 官方源码树，在其中 `git pull` 只拉 OpenWrt 官方代码，根本不碰我们注入的包。sync.sh 一次做完四件事：
+`sync.sh` 拉的是 **`<kit-dir>`（本库）**，不是 `<openwrt-dir>`。后者是 OpenWrt 官方源码树，在其中 `git pull` 只拉 OpenWrt 官方代码，根本不碰我们注入的包。sync.sh 一次做完四件事：
 
 1. `git pull --ff-only origin <当前分支>`（有本地未提交改动时会拒绝，避免覆盖现场）；
 2. `prepare.sh` 重新注入所有包、把 vendor apk 灌进 `dl/`、清包缓存；
@@ -130,24 +137,24 @@ cd ~/buddycompile
 **③ "去 openwrt 执行 make menuconfig（可选）"——对，但不必切目录。**
 因为 sync.sh 保护 `.config`，不改包选择时可以跳过。但**如果新版带来新包（例如这次的 `luci-i18n-daeuniverse-zh-cn`），必须在 menuconfig 里勾选才会进固件**；只在 `.config` 里存在旧包不会自动补选新包。改完记得 Save & Exit。
 
-在 `~/buddycompile` 里直接执行即可，脚本会自动 `cd /home/ai/openwrt` 再开菜单（内部是 `make menuconfig` + `make defconfig`）：
+在 `<kit-dir>` 里直接执行即可，脚本会自动 `cd <openwrt-dir>` 再开菜单（内部是 `make menuconfig` + `make defconfig`）：
 
 ```sh
-sh scripts/build.sh --stage config /home/ai/openwrt menuconfig
+sh scripts/build.sh --stage config <openwrt-dir> menuconfig
 ```
 
-这样 ② ③ ④(b) 全程都待在 `~/buddycompile`，不用切目录：
+这样 ② ③ ④(b) 全程都待在 `<kit-dir>`，不用切目录：
 
 ```sh
-cd ~/buddycompile
-sh scripts/sync.sh /home/ai/openwrt                              # ②
-sh scripts/build.sh --stage config /home/ai/openwrt menuconfig   # ③ 可选
-sh scripts/build.sh --build /home/ai/openwrt 8                   # ④b
+cd <kit-dir>
+sh scripts/sync.sh <openwrt-dir>                              # ②
+sh scripts/build.sh --stage config <openwrt-dir> menuconfig   # ③ 可选
+sh scripts/build.sh --build <openwrt-dir> 8                   # ④b
 ```
 
 **④ "a/b 二选一"——对，但 a 必须在 openwrt 目录。**
-- **a（透明、可控）**：先 `cd /home/ai/openwrt`，再 `make -j$(nproc) download && make -j8 V=s`。想看详细日志就用这条。**不要在 `~/buddycompile` 目录跑 `make`**——那里只有一个含 `verify/pin/check-vendor/prepare` 四个目标的包装 Makefile，默认的 `make` 只会跑静态校验，不会编译固件。
-- **b（一键、适合更新后重编）**：`cd ~/buddycompile && sh scripts/build.sh --build /home/ai/openwrt 8`。它内部会先跑 `prepare.sh` 再 `make -j8 download` + `make -j8`，失败自动串行 `make -j1 V=s` 重试。缺点是不透传 `V=s`，排错时不如 a 直观。
+- **a（透明、可控）**：先 `cd <openwrt-dir>`，再 `make -j$(nproc) download && make -j8 V=s`。想看详细日志就用这条。**不要在 `<kit-dir>` 目录跑 `make`**——那里只有一个含 `verify/pin/check-vendor/prepare` 四个目标的包装 Makefile，默认的 `make` 只会跑静态校验，不会编译固件。
+- **b（一键、适合更新后重编）**：`cd <kit-dir> && sh scripts/build.sh --build <openwrt-dir> 8`。它内部会先跑 `prepare.sh` 再 `make -j8 download` + `make -j8`，失败自动串行 `make -j1 V=s` 重试。缺点是不透传 `V=s`，排错时不如 a 直观。
 
 ### 一句话记忆
 
@@ -183,7 +190,7 @@ sh scripts/verify.sh
 
 ## 本地环境实测记录（2026-11-28，编译机 v25.12.6 x86/64）
 
-以下不是预估，是在 `ai@192.168.1.211:/home/ai/openwrt` 上跑 `prepare.sh` + `make defconfig` 后的真实结果：
+以下不是预估，是在 `你的编译机:<openwrt-dir>` 上跑 `prepare.sh` + `make defconfig` 后的真实结果：
 
 - x86/64 内核配置文件只有 `target/linux/x86/64/config-6.12`（**没有** `config-default`），且已包含 dae/honk 需要的全部 7 个 `CONFIG_*`（CGROUPS/CGROUP_BPF/BPF/BPF_SYSCALL/BPF_EVENTS/KPROBES/KPROBE_EVENTS）。所以 prepare.sh 里追加内核片段的逻辑是死代码，已删除。
 - feed 缓存在 `feeds/<name>.tmp/info/`（**没有** `feeds/*.tmp/.packageinfo` 文件），prepare.sh 已按此清理。
