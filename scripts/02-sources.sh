@@ -19,19 +19,17 @@ fi
 
 cd "$OWRT_DIR"
 
-# 2b. Feeds: make sure the kit's own feed is registered, then update.
-FEEDS_CONF=feeds.conf
-if ! grep -q 'buddycompile' "$FEEDS_CONF" 2>/dev/null; then
-	# Local package dirs are injected directly by prepare.sh; no extra feed needed.
-	:
-fi
+# 2b. Feeds: local package dirs are copied directly by prepare.sh, so no
+#     extra feed registration is needed. `feeds update -a` restores the
+#     official v2ray-geodata, which 2c removes again.
 ./scripts/feeds update -a
 
 # 2c. Inject third-party packages BEFORE feeds install (removes official geodata,
-#     copies all package/ dirs, appends kernel fragment).
+#     copies all package/ dirs into package/, seeds dl/ from vendor/).
 "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
 
-# 2d. Install feeds, then inject again (feeds install can recreate symlinks).
+# 2d. Install feeds, then inject again. feeds install recreates symlinks in
+#     package/feeds/, and can restore the official geodata symlink.
 ./scripts/feeds install -a
 "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
 

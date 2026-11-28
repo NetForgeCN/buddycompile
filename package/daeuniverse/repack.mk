@@ -6,27 +6,30 @@ include $(CURDIR)/../pins.mk
 
 PKG_RELEASE:=1
 HOST_APK:=$(STAGING_DIR_HOST)/bin/apk
+PKG_BUILD_DEPENDS:=apk/host
 
 # SECTION/CATEGORY/SUBMENU are declared by each package: LuCI frontends must
 # live under LuCI, while the prebuilt cores belong to Network.
 define Repack/template
   PKGARCH:=$(1)
-  PKG_BUILD_DEPENDS:=apk/host
 endef
 
-define Build/Prepare
+# Reusable prepare macro. It must be assigned to Build/Prepare by each package
+# AFTER including package.mk, because package.mk unconditionally resets
+# Build/Prepare to Build/Prepare/Default (which cannot unpack .apk containers).
+define Repack/Prepare
 	rm -rf $(PKG_BUILD_DIR)
 	mkdir -p $(PKG_BUILD_DIR)/root
-	$(HOST_APK) extract --root $(PKG_BUILD_DIR)/root $(DL_DIR)/$(PKG_SOURCE)
+	$(HOST_APK) extract --allow-untrusted --destination $(PKG_BUILD_DIR)/root $(DL_DIR)/$(PKG_SOURCE)
 	@test -e "$(PKG_BUILD_DIR)/root/$(REPACK_PROBE)" || { \
 		echo "repack: $(PKG_SOURCE) did not contain $(REPACK_PROBE)" >&2; exit 1; \
 	}
 endef
 
-define Build/Configure
+define Repack/Configure
 endef
 
-define Build/Compile
+define Repack/Compile
 endef
 
 define Repack/install

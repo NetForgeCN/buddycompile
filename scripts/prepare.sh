@@ -2,6 +2,10 @@
 # Inject buddycompile packages into an OpenWrt source tree and remove the
 # official v2ray-geodata package. Safe to run repeatedly, including after
 # every `./scripts/feeds update -a` (which restores the official package).
+#
+# Paths and cache locations below were verified against a real OpenWrt
+# v25.12.6 x86/64 tree on the build machine (2026-11-28). Do not replace
+# them with guesses.
 set -eu
 
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -11,10 +15,15 @@ OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 echo "prepare: kit=$KIT_DIR openwrt=$OWRT_DIR"
 
 # 1. Remove the official geodata package and any feed symlink to it.
+#    `feeds update -a` recreates feeds/packages/net/v2ray-geodata;
+#    `feeds install -a` recreates package/feeds/packages/v2ray-geodata.
 rm -rf "$OWRT_DIR/feeds/packages/net/v2ray-geodata"
 rm -f "$OWRT_DIR/package/feeds/packages/v2ray-geodata"
 
 # 2. Install this kit's package directories.
+#    A top-level group may itself contain several package Makefiles
+#    (e.g. luci-app-lucky/lucky, daeuniverse/{dae,honk,i18n,...}).
+#    Copy the whole group so OpenWrt's scan sees every sub-package.
 for group in "$KIT_DIR"/package/*; do
 	[ -d "$group" ] || continue
 	name=$(basename "$group")
@@ -28,23 +37,39 @@ for group in "$KIT_DIR"/package/*; do
 	fi
 done
 
-# 3. Optional kernel options for dae/honk. Idempotent.
-KC="$OWRT_DIR/target/linux/x86/64/config-default"
-[ -f "$KC" ] || KC="$OWRT_DIR/target/linux/x86/64/config-6.12"
-if [ -f "$KC" ] && ! grep -q '^CONFIG_CGROUP_BPF=y' "$KC"; then
-	cat "$KIT_DIR/configs/kernel-dae.fragment" >> "$KC"
-	echo "prepare: appended kernel fragment to $KC"
+# 3. Seed OpenWrt's dl/ from vendored binaries so builds are fully offline.
+#    Verified behaviour (OpenWrt include/download.mk): a file already in
+#    dl/ whose sha256 matches PKG_HASH is accepted without any network access.
+#    The daeuniverse apks come from this repo's immutable vendor/ dir, NOT
+#    from the mutable upstream release -- this is what makes rebuilds immune
+#    to upstream re-uploading same-named assets.
+if [ -d "$KIT_DIR/vendor/daeuniverse" ]; then
+	mkdir -p "$OWRT_DIR/dl"
+	for src in "$KIT_DIR"/vendor/daeuniverse/*; do
+		[ -f "$src" ] || continue
+		dst="$OWRT_DIR/dl/$(basename "$src")"
+		# Only copy if missing or byte-different, to avoid clobbering a good file.
+		if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
+			cp -f "$src" "$dst"
+			echo "prepare: vendored $(basename "$src") -> dl/"
+		fi
+	done
+else
+	echo "prepare: WARNING: $KIT_DIR/vendor/daeuniverse missing; offline daeuniverse build unavailable" >&2
 fi
 
-# 4. Drop stale OpenWrt package metadata, otherwise removed packages linger.
-#    tmp/info/ holds one .packageinfo-<pkg> cache PER PACKAGE; if we only
-#    remove the aggregated tmp/.packageinfo, make defconfig re-merges the old
-#    per-package cache and menu changes (e.g. CATEGORY) never take effect.
+# 4. Drop stale OpenWrt package metadata; otherwise removed packages and old
+#    CATEGORY/SUBMENU values linger in menuconfig. Verified locations on
+#    OpenWrt v25.12.6 x86/64:
+#      - tmp/info/                    one .packageinfo-<pkg> cache PER PACKAGE
+#      - tmp/.packageinfo             aggregated cache
+#      - feeds/<name>.tmp/info/       per-feed package cache
+#    (There is no feeds/*.tmp/.packageinfo file -- that was an earlier guess.)
 rm -rf "$OWRT_DIR/tmp/info"
 rm -f "$OWRT_DIR/tmp/.packageinfo" "$OWRT_DIR/tmp/.packagedeps" \
 	"$OWRT_DIR/tmp/.config-package.in" "$OWRT_DIR/tmp/.config-feeds.in"
-for f in "$OWRT_DIR"/feeds/*.tmp/.packageinfo; do
-	[ -f "$f" ] && rm -f "$f"
+for d in "$OWRT_DIR"/feeds/*.tmp/info; do
+	[ -d "$d" ] && rm -rf "$d"
 done
 
 echo "prepare: done"

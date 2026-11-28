@@ -9,8 +9,17 @@ package/openappfilter/open-app-filter <- destan19/OpenAppFilter@0814b87f57181ef2
 package/openappfilter/oaf <- destan19/OpenAppFilter@0814b87f57181ef238b9a21604c999e98de73cf2 (master)
 
 package/oxidns <- NetForgeCN/luci-app-oxidns@b8e20cc82796f4977df4a8f4f25bf3b494469d1d (main)
-package/lucky <- NetForgeCN/luci-app-lucky@815dade05feca44cacca9391a0f051f2a1d6c6fd (main)
+# Frontend dir is luci-app-lucky (NOT lucky): the core sub-package lives at
+# luci-app-lucky/lucky. Naming the frontend "lucky" makes both Makefiles share
+# the basename "lucky", and OpenWrt scan.awk deduplicates them by basename --
+# the core then never appears in menuconfig. Verified on v25.12.6 (2026-11-28).
+package/luci-app-lucky <- NetForgeCN/luci-app-lucky@815dade05feca44cacca9391a0f051f2a1d6c6fd (main)
 package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@7114c079880823878919a16d55600ea8e0f226a3 (main)
+
+# Vendored as source snapshot from the user's own aggregate feed, which pins
+# the upstream commit in its sources.lock:
+#   w9315273/luci-app-pulse@e8d2edf96c484fbf85c70957265538a769225a74
+package/luci-app-pulse <- NetForgeCN/openwrt-suite@628742d1577b09930dfba0adaea076f139f24a1d (main, packages/luci-app-pulse; dir name must be luci-app-pulse so luci.mk emits the right package)
 
 # daeuniverse is NOT vendored as source. Only its official 25.12.6 x86_64
 # release packages are repacked, with hashes in pins/daeuniverse.mk.

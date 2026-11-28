@@ -16,10 +16,31 @@ check "no build-time latest URL" \
   "! find package -name Makefile -exec grep -l 'releases/latest' {} + | grep -q ."
 check "daeuniverse pins complete" \
   "for k in LUCI I18N HONK DAE; do grep -Eq '^DAEU_HASH_'\$k':=[0-9a-f]{64}$' pins/daeuniverse.mk || exit 1; done"
+check "daeuniverse versions are apk-safe (numeric segments, no -rN)" \
+  "for k in LUCI I18N HONK DAE; do v=\$(grep '^DAEU_VERSION_'\$k':=' pins/daeuniverse.mk | cut -d= -f2); echo \"\$v\" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || exit 1; done"
+check "daeuniverse binaries vendored" \
+  "sh scripts/check-vendor.sh"
+check "no build-time upstream release URL" \
+  "! grep -Rq 'releases/download' package/daeuniverse --include=Makefile"
 check "daeuniverse has no local compile toolchain" \
   "! grep -R -E 'cargo|zig|bpf-linker|go generate' package/daeuniverse --include=Makefile | grep -q ."
 check "four daeuniverse Makefiles present" \
   "test -f package/daeuniverse/luci-app-daeuniverse/Makefile && test -f package/daeuniverse/i18n/Makefile && test -f package/daeuniverse/honk/Makefile && test -f package/daeuniverse/dae/Makefile"
+# OpenWrt include/scan.awk deduplicates scanned package dirs by basename. Two
+# package Makefiles in dirs sharing a basename means one is silently dropped
+# from menuconfig (this happened to luci-app-lucky/lucky). Only Makefiles that
+# actually call BuildPackage/KernelPackage are scanned; kmod src/ Makefiles
+# are not, so exclude those.
+check "no duplicate scanned package basenames" \
+  "test -z \"\$(find package -name Makefile -exec grep -lE 'call (BuildPackage|KernelPackage)' {} \; | xargs -n1 dirname | xargs -n1 basename | sort | uniq -d)\""
+check "lucky frontend dir is luci-app-lucky, core nested inside" \
+  "test -f package/luci-app-lucky/Makefile && test -f package/luci-app-lucky/lucky/Makefile && test ! -e package/lucky"
+check "pulse suite snapshot present with correct dir name" \
+  "test -f package/luci-app-pulse/Makefile && test ! -e package/pulse && test -x package/luci-app-pulse/generate-version.sh && grep -q 'include \$(TOPDIR)/feeds/luci/luci.mk' package/luci-app-pulse/Makefile"
+check "daeuniverse pins mirror package pins" \
+  "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
+check "geodata pins mirror package pins" \
+  "cmp -s pins/rules-dat.mk package/net/v2ray-geodata/pins.mk"
 
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"

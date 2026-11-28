@@ -6,7 +6,7 @@ PKG_SOURCE:=$(DAEU_ASSET_I18N)
 PKG_SOURCE_URL:=$(DAEU_BASE)
 PKG_HASH:=$(DAEU_HASH_I18N)
 PKG_LICENSE:=Apache-2.0
-REPACK_PROBE:=usr/share/luci/i18n/daeuniverse.zh-cn.lmo
+REPACK_PROBE:=usr/lib/lua/luci/i18n/daeuniverse.zh-cn.lmo
 
 define Package/luci-i18n-daeuniverse-zh-cn
   $(call Repack/template,all)
@@ -18,6 +18,10 @@ define Package/luci-i18n-daeuniverse-zh-cn
 endef
 
 include $(INCLUDE_DIR)/package.mk
+
+Build/Prepare = $(call Repack/Prepare)
+Build/Configure = $(call Repack/Configure)
+Build/Compile = $(call Repack/Compile)
 
 define Package/luci-i18n-daeuniverse-zh-cn/install
 	$(call Repack/install,$(1))
