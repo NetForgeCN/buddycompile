@@ -3,7 +3,7 @@ include $(CURDIR)/../repack.mk
 PKG_NAME:=luci-i18n-daeuniverse-zh-cn
 PKG_VERSION:=$(DAEU_VERSION_I18N)
 PKG_SOURCE:=$(DAEU_ASSET_I18N)
-PKG_SOURCE_URL:=$(DAEU_BASE)
+PKG_SOURCE_URL:=$(DAEU_UPSTREAM_BASE)
 PKG_HASH:=$(DAEU_HASH_I18N)
 PKG_LICENSE:=Apache-2.0
 REPACK_PROBE:=usr/lib/lua/luci/i18n/daeuniverse.zh-cn.lmo

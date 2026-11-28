@@ -3,7 +3,7 @@ include $(CURDIR)/../repack.mk
 PKG_NAME:=luci-app-daeuniverse
 PKG_VERSION:=$(DAEU_VERSION_LUCI)
 PKG_SOURCE:=$(DAEU_ASSET_LUCI)
-PKG_SOURCE_URL:=$(DAEU_BASE)
+PKG_SOURCE_URL:=$(DAEU_UPSTREAM_BASE)
 PKG_HASH:=$(DAEU_HASH_LUCI)
 PKG_LICENSE:=Apache-2.0
 REPACK_PROBE:=usr/share/luci/menu.d/luci-app-daeuniverse.json

@@ -1,4 +1,7 @@
-# local config backups & user-supplied build config (never commit)
+# Local config backups & local-only overrides.
+# configs/user.config is intentionally TRACKED (it drives the online Actions
+# build); this ignore rule does NOT untrack an already-added file, it only
+# keeps stray local copies elsewhere from being picked up by `git add -A`.
 configs/user.config
 backup/
 *.local
