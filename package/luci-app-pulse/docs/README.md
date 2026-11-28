@@ -25,11 +25,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
-Install the latest release:
-
-```sh
-uclient-fetch -O /tmp/install-pulse.sh https://raw.githubusercontent.com/w9315273/luci-app-pulse/main/install.sh && sh /tmp/install-pulse.sh
-```
+For an on-device manual install, use the `install.sh` shipped with this self-hosted package snapshot (do not fetch a script from a branch). The installer is fixed to release tag `v1.0.4-2` and verifies every asset against the SHA-256 values pinned in the script. It never queries `releases/latest` or pulls a script from a mutable branch. Because the third-party apks are unsigned, installation additionally requires `PULSE_ALLOW_UNSIGNED=1` after hash verification succeeds.
 
 ![Pulse dashboard](screenshot-en.png)
 

@@ -38,8 +38,10 @@ check "no duplicate scanned package basenames" \
   "test -z \"\$(find package -name Makefile -exec grep -lE 'call (BuildPackage|KernelPackage)' {} \; | xargs -n1 dirname | xargs -n1 basename | sort | uniq -d)\""
 check "lucky frontend dir is luci-app-lucky, core nested inside" \
   "test -f package/luci-app-lucky/Makefile && test -f package/luci-app-lucky/lucky/Makefile && test ! -e package/lucky"
-check "pulse suite snapshot present with correct dir name" \
-  "test -f package/luci-app-pulse/Makefile && test ! -e package/pulse && test -x package/luci-app-pulse/generate-version.sh && grep -q 'include \$(TOPDIR)/feeds/luci/luci.mk' package/luci-app-pulse/Makefile"
+check "pulse self-hosted snapshot present with correct dir name" \
+  "test -f package/luci-app-pulse/Makefile && test ! -e package/pulse && test -x package/luci-app-pulse/generate-version.sh && test -f package/luci-app-pulse/install.sh && grep -q 'include \$(TOPDIR)/feeds/luci/luci.mk' package/luci-app-pulse/Makefile"
+check "pulse snapshot is self-hosted (no live upstream sync)" \
+  "grep -Fq 'package/luci-app-pulse <- self-hosted' manifest/upstream.lock && ! grep -q '\"pulse\"' scripts/pin-sources.py"
 check "daeuniverse i18n follows LuCI language selection" \
   "grep -q 'DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)' package/daeuniverse/i18n/Makefile && grep -q 'SUBMENU:=5. Translations' package/daeuniverse/i18n/Makefile"
 check "daeuniverse ucode compat patch present and applied after extract" \
@@ -53,12 +55,12 @@ check "geodata pins mirror package pins" \
 # duplicate. Each repo must appear as an independent literal.
 for repo in haohaoget/luci-app-open_nexttrace destan19/OpenAppFilter \
             NetForgeCN/luci-app-oxidns NetForgeCN/luci-app-lucky \
-            NetForgeCN/luci-app-hevsocks5 NetForgeCN/openwrt-suite; do
+            NetForgeCN/luci-app-hevsocks5; do
   check "pin-sources covers $repo" \
     "grep -Fq '\"$repo\"' scripts/pin-sources.py"
 done
-check "all six source mappings present in pin-sources" \
-  "test \$(grep -cE '^    \"[a-z0-9]+\": \(' scripts/pin-sources.py) -ge 6"
+check "all five source mappings present in pin-sources" \
+  "test \$(grep -cE '^    \"[a-z0-9]+\": \(' scripts/pin-sources.py) -eq 5"
 # All four dae Makefiles must reference the variable pins actually defines;
 # a stale $(DAEU_BASE) silently disables download when vendor/ is missing.
 check "dae Makefiles use the defined upstream base variable" \
