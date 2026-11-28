@@ -20,7 +20,7 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 
 ## 关键设计
 
-- **config 由你掌握**：本库不内置包选择。本地用 `menuconfig` 或导入自己的 config；在线用 `configs/user.config`（无此文件则跳过编译）。**日常同步/编译脚本**（`sync.sh` / `04-build.sh` / `update-build.sh`）逐字节保护现有 `.config`；例外是 config 类命令本身：`03-config.sh ... menuconfig|from|defconfig` 会按设计重写它，在线 `build.yml` 会把 `configs/user.config` 复制成 `.config` 再 `make defconfig`（会规范化，非逐字节照搬）。
+- **config 由你掌握，但依赖变更会被补齐**：本库不内置包选择。本地用 `menuconfig` 或导入自己的 config；在线用 `configs/user.config`（无此文件则跳过编译）。所有入口（`sync.sh` / `04-build.sh` / `03-config.sh` / `build.yml`）都统一为「保留 `make defconfig` 的结果」：这是唯一能把新依赖（包 Makefile 里 `DEPENDS:=+foo` 生成的 kconfig `select`）写进 `.config` 的机制。差别只在于**是否报告差异**——`sync.sh` / `04-build.sh` 会逐条打印每个被翻转的符号（`scripts/lib-config.sh`），转成 `is not set` 的会额外 WARNING 提示用 `03-config.sh menuconfig` 复核，并把 defconfig 前的副本留在磁盘上；`03-config.sh ... from` 会先把你的文件复制成 `.config` 再 defconfig，因此不会丢符号。历史教训：旧版在这里「逐字节还原」`.config`，把 `luci-app-oxidns` 新增的 `+coreutils-stat` 静默丢掉，产出过没有 `stat` 的固件。
 - **下载字节一律固定 hash**：`pins/` 给二进制固定 tag + SHA-256，防供应链重传；源码已入库的包靠 `manifest/upstream.lock` 的固定 commit。注意区分两个阶段：**刷新阶段**（每日 `pin.yml` / 手动 pin 脚本）会访问上游 API 查最新；**构建阶段**从 `dl/` 或已入库快照取字节，不查 `latest`。`user.config` 里勾选的 nexttrace-core / oxidns-core 在构建期按其固定 hash 下载，不是访问 `latest`；但部分 vendored 包**运行时**（在路由器上）仍有自己的更新逻辑，这不受本库 pins 约束。
 - **可刷新的上游源与自持源分开**：4 组源码包（nexttrace / oxidns / lucky / hevsocks5）由 `pin-sources.py` 同步上游 branch HEAD；pulse 自持在本库、不跟随任何上游；daeuniverse 官方 apk vendored 在 `vendor/`，geodata 规则固定 tag。三类都接在每日 `pin.yml` workflow 上，本地也可 `make pin` 手动跑。
 - **prepare 注入**：`prepare.sh` 删官方 geodata、注入全部包、灌 `vendor/` 进 `dl/`、清包缓存。每次 `feeds update -a` 后都要重跑（sync/build 会自动调）。
@@ -83,7 +83,7 @@ git add -A && git commit && git push
 
 GitHub 上的 **Refresh pins** workflow 每天（北京 10:17）自动做同样的事并 push；手动触发也可。判断更新是否真进本库，以**是否产生新 commit / vendor 文件名是否变化**为准：`pin-sources.py` 输出 `UPDATED`（有更新）或 `SAME`（无更新）；`pin-daeuniverse.py` 对选中的每个资产都会打印 `vendored`（无论新旧，因为每次都重新下载并校验 hash），所以它**不会**打印 `SAME`——要看资产文件名或 `pins/daeuniverse.mk` 是否变了。`pin-geodata.py` 同理固定打印 `pinned ...`。编译机的 `--update` 里 `git pull` 若显示 `Already up to date`，说明 workflow 尚未 push 新 commit。
 
-**同步到编译机**：`sh scripts/sync.sh <openwrt-dir>` —— 它 `git pull` **本 buddycompile 库**、重新注入包、灌 vendor、重建菜单，且逐字节还原 `.config`。注意：workflow 只 push 到 GitHub，**不会推到编译机**，这一步不能省。`<openwrt-dir>` 本身不做 `git pull`：在 `<openwrt-dir>` 里跑 `git pull` 拉的是 OpenWrt 官方源码（与注入的第三方包无关），不是同步本库的命令。
+**同步到编译机**：`sh scripts/sync.sh <openwrt-dir>` —— 它 `git pull` **本 buddycompile 库**、重新注入包、灌 vendor、重建菜单，并对 `.config` 跑一次 `make defconfig` 保留结果（新增/丢失的包选择会逐条打印）。注意：workflow 只 push 到 GitHub，**不会推到编译机**，这一步不能省。`<openwrt-dir>` 本身不做 `git pull`：在 `<openwrt-dir>` 里跑 `git pull` 拉的是 OpenWrt 官方源码（与注入的第三方包无关），不是同步本库的命令。
 
 ## 三、一键同步 + 编译（不改 config）
 
@@ -95,7 +95,7 @@ sh scripts/build.sh --update <openwrt-dir> 8
 # 等价：sh scripts/update-build.sh <openwrt-dir> 8
 ```
 
-它做两件事：`sync.sh`（git pull 本库 → 注入包/灌 vendor → 重建菜单，`.config` 不变）→ `make download` + `make -j8` 出固件。上游更新由每日 workflow push 到 GitHub，编译机这条命令只负责拉取+编译，**不需要写仓库的权限**。
+它做两件事：`sync.sh`（git pull 本库 → 注入包/灌 vendor → 重建菜单 → `make defconfig` 规范化 `.config` 并打印差异）→ `make download` + `make -j8` 出固件。上游更新由每日 workflow push 到 GitHub，编译机这条命令只负责拉取+编译，**不需要写仓库的权限**。
 
 **有写权限的机器**（可选，想让"发现上游更新"也在同一条命令里）：
 
@@ -105,7 +105,7 @@ sh scripts/update-build.sh --refresh <openwrt-dir> 8
 
 多出一步：先跑全部 pin 脚本刷新上游，有变化就 commit + push，再走上面的 sync + build。
 
-两种模式全程**不改包选择**：没有 `.config` 直接报错退出，绝不替你选包；运行前后 `.config` 逐字节比对，被改动就自动还原。日常最省事：等 workflow 日更跑完后，在编译机执行第一条命令即可。
+两种模式全程**不改包选择**：没有 `.config` 直接报错退出，绝不替你选包。`.config` 会按当前包集重新 `defconfig`（唯一能补上新依赖的机制），被翻转的符号全部打印；只有中途被 Ctrl-C/信号打断时才回滚成运行前的副本。日常最省事：等 workflow 日更跑完后，在编译机执行第一条命令即可。
 
 ## 在线编译
 

@@ -16,7 +16,8 @@
 #   ./scripts/build.sh --build <openwrt-dir>
 #       run stage 4 only (after you've finalized .config).
 #   ./scripts/build.sh --update <openwrt-dir> [jobs]
-#       one-shot: sync (pull) -> build, preserving .config byte-for-byte.
+#       one-shot: sync (pull) -> build. .config is reconciled against the
+#       current package set and every flipped symbol is reported.
 #       No git push credentials needed (for the build machine).
 #   ./scripts/update-build.sh --refresh <openwrt-dir> [jobs]
 #       (call update-build.sh directly) to additionally refresh all upstream

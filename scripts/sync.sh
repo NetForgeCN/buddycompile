@@ -4,9 +4,10 @@
 # build machine -- it replaces the manual sequence we used during debugging:
 #   git pull; prepare.sh; rm tmp/info; make defconfig
 #
-# It preserves your .config: any defconfig run here is only to regenerate
-# tmp/.config-package.in after package changes, and your .config is backed up
-# and restored byte-for-byte.
+# It normalizes your .config against the current package set: the defconfig
+# result is kept, because that is what carries `select`s generated from new
+# `DEPENDS:=+foo` lines into the image, and every flipped symbol is printed.
+# Only an interrupted defconfig restores the previous .config.
 #
 # Usage (ON THE BUILD MACHINE):
 #   scripts/sync.sh <openwrt-dir> [kit-dir]
@@ -15,6 +16,8 @@ OWRT_DIR=${1:?usage: sync.sh <openwrt-dir> [kit-dir]}
 KIT_DIR=${2:-$(cd "$(dirname "$0")/.." && pwd)}
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 KIT_DIR=$(cd "$KIT_DIR" && pwd)
+# shellcheck source=scripts/lib-config.sh
+. "$KIT_DIR/scripts/lib-config.sh"
 
 echo "sync: kit=$KIT_DIR openwrt=$OWRT_DIR"
 
@@ -43,24 +46,23 @@ fi
 sh "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
 
 # 3. Regenerate the package menu (tmp/.config-package.in) after package
-#    changes, while preserving the user's .config exactly.
+#    changes. The defconfig result is kept so that dependency `select`s reach
+#    .config; lib-config.sh reports every symbol that flipped.
 cd "$OWRT_DIR"
 if [ -f .config ]; then
-	tmpcfg=$(mktemp)
-	cp .config "$tmpcfg"
-	# Restore on ANY exit (including a signal mid-defconfig), not just the
-	# happy path: an interrupted make can leave .config half-rewritten.
+	cfg_prev=$(config_snapshot)
+	# Restore on a signal mid-defconfig: a half-written .config is worse than
+	# a stale one.
 	restore_config() {
-		if ! cmp -s "$tmpcfg" .config 2>/dev/null; then
-			echo "sync: restoring .config" >&2
-			cp "$tmpcfg" .config
+		if [ -n "$cfg_prev" ] && [ -f "$cfg_prev" ]; then
+			echo "sync: interrupted — restoring .config from $cfg_prev" >&2
+			cp "$cfg_prev" .config 2>/dev/null || true
 		fi
-		rm -f "$tmpcfg"
 	}
-	trap restore_config EXIT HUP INT TERM
+	trap restore_config HUP INT TERM
 	make -j1 defconfig >/dev/null
-	trap - EXIT HUP INT TERM
-	restore_config
+	trap - HUP INT TERM
+	config_reconcile "$cfg_prev" "sync"
 else
 	echo "sync: no .config yet — run 03-config.sh menuconfig next"
 fi
