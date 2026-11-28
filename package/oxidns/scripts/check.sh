@@ -631,7 +631,7 @@ node <<'NODE'
 const fs = require('fs');
 const pins = JSON.parse(fs.readFileSync('root/usr/share/oxidns/runtime-pins.json', 'utf8'));
 const sha = /^[0-9a-f]{64}$/;
-for (const key of ['core', 'rules']) {
+for (const key of ['core', 'rules', 'geoip', 'geosite']) {
   if (!pins[key] || !/^(?:rules-v)?v?[0-9][0-9A-Za-z.\-_]*$/.test(String(pins[key].tag)))
     throw new Error(`${key}.tag missing or invalid`);
   if (!sha.test(pins[key].sha256))
@@ -648,6 +648,20 @@ throw new Error('core.sha256 must match a PKG_HASH pinned in oxidns-core/Makefil
 NODE
 if ! grep -q 'release_pin_required' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "runtime updates must fail closed when no pin is available" >&2
+	exit 1
+fi
+# G1: geo downloads must never fall back to a mutable release path and must
+# reject a missing digest instead of silently trusting the bytes.
+if grep -q '/releases/latest/download/' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "geo defaults must use a pinned release tag, not releases/latest" >&2
+	exit 1
+fi
+if ! grep -q 'has no valid SHA-256 pin' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "geo downloads must fail closed when the SHA-256 pin is missing" >&2
+	exit 1
+fi
+if ! grep -q 'custom GeoIP URL requires' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "custom geo URLs must require an explicit SHA-256 pin" >&2
 	exit 1
 fi
 if ! awk '/^default_api_listen\(\) \{/{f=1} f{print} f&&/^}/{exit}' \

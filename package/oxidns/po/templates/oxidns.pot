@@ -1169,7 +1169,7 @@ msgstr ""
 msgid "GeoSite SHA-256 pin"
 msgstr ""
 
-msgid "Optional 64-hex SHA-256 pins. When set, downloads are verified before they are published; a mismatch aborts the update and keeps the current data."
+msgid "The default release-tag URL is covered by the firmware SHA-256 pin and is always verified. A custom URL requires its own 64-hex SHA-256 pin; a missing or mismatched digest aborts the update and keeps the current data."
 msgstr ""
 
 msgid "The core upload setting is invalid."
