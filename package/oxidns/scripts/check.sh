@@ -119,8 +119,14 @@ test -s root/usr/libexec/oxidns-auth
 sh -n root/usr/libexec/oxidns-auth
 grep -q 'load_api_credentials' root/etc/init.d/oxidns
 grep -q 'load_api_credentials' root/usr/libexec/rpcd/luci.oxidns
-grep -q 'procd_set_param env OXIDNS_API_USER=' root/etc/init.d/oxidns
-grep -q 'procd_set_param env OXIDNS_API_PASS=' root/etc/init.d/oxidns
+# procd_set_param REPLACES the whole env table on each call, so the two
+# credentials must arrive in a single call. Two calls shipped once and made the
+# core start with OXIDNS_API_PASS only (empty OXIDNS_API_USER), which broke the
+# API for the LuCI page.
+test "$(grep -c 'procd_set_param env' root/etc/init.d/oxidns)" = 1
+grep -q 'procd_set_param env "\$@"' root/etc/init.d/oxidns
+grep -q 'OXIDNS_API_USER=\$API_USER' root/etc/init.d/oxidns
+grep -q 'OXIDNS_API_PASS=\$API_PASS' root/etc/init.d/oxidns
 grep -q 'export OXIDNS_API_USER' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'export OXIDNS_API_PASS' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'uci -q delete "$UCI_PACKAGE.$UCI_SECTION.api_pass"' root/usr/libexec/rpcd/luci.oxidns
