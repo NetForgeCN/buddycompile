@@ -25,6 +25,7 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 - **构建期不访问 `latest`**：`pins/` 固定 tag + SHA-256。凡要从外部下载字节的包必须固定 hash（防供应链重传 + 离线可复现）；源码已入库的（pulse、hevsocks5）靠固定 commit 即可。
 - **daeuniverse 二进制 vendored**：GitHub release 资产可在同 tag 下删掉重传（2026-11-27 发生过），只 pin URL+hash 挡不住。故 4 个官方 apk 存进 `vendor/daeuniverse/`，`prepare.sh` 复制进 `dl/`，hash 匹配就跳过下载——编译期完全不碰上游 release。
 - **geodata 替换**：`prepare.sh` 删官方包、注入同名替换包（保留 `PROVIDES:=@v2ray-geodata`，依赖不断）、清缓存。每次 `feeds update -a` 后都要重跑。
+- **oxidns 源码快照**：上游 `NetForgeCN/luci-app-oxidns` 整棵树 vendored 在 `package/oxidns/`，commit 记在 `manifest/upstream.lock`。`pin-oxidns.py` 同步上游 main HEAD（接入日更 workflow）；本库不内置源码编译逻辑，构建期不访问上游。
 
 ## 新机器首次编译：从装依赖到出固件
 
@@ -78,12 +79,12 @@ sh scripts/build.sh --stage build <openwrt-dir> 8
 
 | 步 | 在哪 | 命令 | 成功标志 |
 |---|---|---|---|
-| ① | 有网机器，`<kit-dir>` | `python3 scripts/pin-daeuniverse.py`<br>`sh scripts/check-vendor.sh`<br>`git add -A && git commit && git push` | 输出 `vendored`；产生新 commit 并 push |
+| ① | 有网机器，`<kit-dir>` | `python3 scripts/pin-daeuniverse.py`<br>`python3 scripts/pin-oxidns.py`<br>`sh scripts/check-vendor.sh`<br>`git add -A && git commit && git push` | 脚本输出 `vendored` / `synced ... files`；产生新 commit 并 push |
 | ② | 编译机，`<kit-dir>` | `sh scripts/sync.sh <openwrt-dir>` | `git pull` 拉到新 commit，或 `prepare: vendored ...` 出现新文件名 |
 | ③ | 编译机，`<kit-dir>` | `sh scripts/build.sh --stage config <openwrt-dir> menuconfig` | 新包已勾选；不改包选择可跳过 |
 | ④ | 二选一 | a：`<openwrt-dir>` 里 `make -j$(nproc) download && make -j8 V=s`<br>b：`<kit-dir>` 里 `sh scripts/build.sh --build <openwrt-dir> 8` | `bin/targets/x86/64/` 出现新镜像 |
 
-- **① 只跑 check-vendor 不产生改动**：`check-vendor.sh` 是只读校验，不会改 vendor；只跑它再 `git commit` 会报 `nothing to commit`。要产生改动必须先跑 `python3 scripts/pin-daeuniverse.py`。
+- **① 只跑 check-vendor 不产生改动**：`check-vendor.sh` 是只读校验；只跑它再 `git commit` 会报 `nothing to commit`。要产生改动必须先跑对应 pin 脚本：`pin-daeuniverse.py`（官方 apk）、`pin-oxidns.py`（oxidns 源码快照，同步上游 main HEAD 并更新 `manifest/upstream.lock`）。`pin-geodata.py` 刷规则数据，与这两者无关。
 - **① 何时可省**：`pin.yml` 已成功 commit+push（日更理想态）则免①。它只 push 到 GitHub，**不会推到编译机**——编译机仍必须跑②。定时（北京 10:17）有调度延迟，收到更新先看日志。
 - **② 只拉本库**：`sync.sh` 拉的是 `<kit-dir>`；`<openwrt-dir>` 里 `git pull` 拉的是 OpenWrt 官方源码，不碰注入的包。`Already up to date` = 本库没更新，回头查①。
 - **④ 区别**：a 带 `V=s` 便于排错但须在 `<openwrt-dir>` 跑；b 一键但不透传 `V=s`。
