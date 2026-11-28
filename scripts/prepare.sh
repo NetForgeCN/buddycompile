@@ -20,7 +20,19 @@ echo "prepare: kit=$KIT_DIR openwrt=$OWRT_DIR"
 rm -rf "$OWRT_DIR/feeds/packages/net/v2ray-geodata"
 rm -f "$OWRT_DIR/package/feeds/packages/v2ray-geodata"
 
-# 2. Install this kit's package directories.
+# 2. Remove package dirs this kit USED to inject but no longer ships.
+#    Without this, a renamed package leaves a stale copy in the OpenWrt tree
+#    that reintroduces the exact scan collision we fixed (e.g. old `lucky/`
+#    next to new `luci-app-lucky/`). Keep this list explicit: never blindly
+#    delete package/ dirs we do not own.
+for old in lucky pulse; do
+	if [ ! -e "$KIT_DIR/package/$old" ] && [ -e "$OWRT_DIR/package/$old" ]; then
+		rm -rf "$OWRT_DIR/package/$old"
+		echo "prepare: removed stale injected package/$old"
+	fi
+done
+
+# 3. Install this kit's package directories.
 #    A top-level group may itself contain several package Makefiles
 #    (e.g. luci-app-lucky/lucky, daeuniverse/{dae,honk,i18n,...}).
 #    Copy the whole group so OpenWrt's scan sees every sub-package.
