@@ -52,7 +52,7 @@ cd <kit-dir>
 
 要点：
 
-- **① 何时可省**：若 `pin.yml` 已成功 commit + push（日更理想态），本地免①、直接从②开始。但它只 push 到 GitHub，**不会推到编译机**——编译机仍必须自己跑②。当前 `pin.yml` 从未运行过（scheduled workflow 调度延迟），收到更新先手动①。
+- **① 何时可省**：若 `pin.yml` 已成功 commit + push（日更理想态），本地免①、直接从②开始。但它只 push 到 GitHub，**不会推到编译机**——编译机仍必须自己跑②。定时触发（每天北京 10:17）有调度延迟、不保证及时，收到更新先看日志确认它是否已跑；没跑就手动①。
 - **② 只拉本库**：`sync.sh` 拉的是 `<kit-dir>`，不是 `<openwrt-dir>`（后者 `git pull` 拉的是 OpenWrt 官方源码，不碰注入的包）。它重新注入包、灌 vendor、清缓存、重建菜单，且 `.config` 逐字节还原。`Already up to date` = 本库没更新，回头查①。
 - **③ 不是必须**：但新版若带来新包，必须在 menuconfig 勾选才进固件。②③④(b) 可在 `<kit-dir>` 一条龙执行，不切目录。
 - **④ 区别**：a 透明、带 `V=s` 便于排错，但须在 `<openwrt-dir>` 跑；b 一键（自动 prepare + download + build，失败串行重试），但不透传 `V=s`。**别在 `<kit-dir>` 直接 `make`**——那里只有 verify/pin/check-vendor/prepare 四个包装目标，不会编译固件。
