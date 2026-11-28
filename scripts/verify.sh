@@ -4,7 +4,10 @@ set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 cd "$KIT_DIR"
 fail=0
-check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+# Run each check in a subshell: an `exit 1` inside a check body (e.g. from a
+# shell loop) must mark THAT check failed, not abort verify.sh and hide the
+# remaining results. No eval: pass a command string to `sh -c`.
+check() { if sh -c "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 check "geodata pins are 64-hex" \
   "grep -Eq '^GEOIP_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk && grep -Eq '^GEOSITE_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk"
@@ -45,8 +48,21 @@ check "daeuniverse pins mirror package pins" \
   "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
 check "geodata pins mirror package pins" \
   "cmp -s pins/rules-dat.mk package/net/v2ray-geodata/pins.mk"
-check "all vendored source repos are covered by pin-sources" \
-  "grep -Eq '\"haohaoget/luci-app-open_nexttrace\"|\"destan19/OpenAppFilter\"|\"NetForgeCN/luci-app-oxidns\"|\"NetForgeCN/luci-app-lucky\"|\"NetForgeCN/luci-app-hevsocks5\"|\"NetForgeCN/openwrt-suite\"' scripts/pin-sources.py && test \$(grep -cE '^    \"[a-z0-9]+\": \(' scripts/pin-sources.py) -ge 6"
+# Assert every vendored source repo individually: an OR chain (or a bare
+# "count >= 6") passes even if one real mapping was deleted and replaced by a
+# duplicate. Each repo must appear as an independent literal.
+for repo in haohaoget/luci-app-open_nexttrace destan19/OpenAppFilter \
+            NetForgeCN/luci-app-oxidns NetForgeCN/luci-app-lucky \
+            NetForgeCN/luci-app-hevsocks5 NetForgeCN/openwrt-suite; do
+  check "pin-sources covers $repo" \
+    "grep -Fq '\"$repo\"' scripts/pin-sources.py"
+done
+check "all six source mappings present in pin-sources" \
+  "test \$(grep -cE '^    \"[a-z0-9]+\": \(' scripts/pin-sources.py) -ge 6"
+# All four dae Makefiles must reference the variable pins actually defines;
+# a stale $(DAEU_BASE) silently disables download when vendor/ is missing.
+check "dae Makefiles use the defined upstream base variable" \
+  "test \$(grep -lF 'PKG_SOURCE_URL:=\$(DAEU_UPSTREAM_BASE)' package/daeuniverse/*/Makefile | wc -l) -eq 4 && grep -Fq 'DAEU_UPSTREAM_BASE:=' pins/daeuniverse.mk"
 check "oxidns source snapshot present and pinned" \
   "test -f package/oxidns/Makefile && grep -Eq '^package/oxidns <- NetForgeCN/luci-app-oxidns@[0-9a-f]{40} ' manifest/upstream.lock"
 check "oxidns prewarmer uses dig via bind-dig hard dependency" \
@@ -72,7 +88,7 @@ for spec in \
     cfg_order_ok=0
   fi
 done
-check "config consumers run defconfig first" 'test "$cfg_order_ok" -eq 1'
+check "config consumers run defconfig first" "test '$cfg_order_ok' -eq 1"
 
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"

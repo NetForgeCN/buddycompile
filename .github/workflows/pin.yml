@@ -8,9 +8,16 @@ on:
 permissions:
   contents: write
 
+# Never run two pin jobs at once: both write pins/ and vendor/, and a bare
+# git push from two jobs races into non-fast-forward. Queue instead.
+concurrency:
+  group: pin-refresh
+  cancel-in-progress: false
+
 jobs:
   pin:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Refresh vendored source packages
@@ -18,10 +25,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/pin-sources.py
       - name: Refresh geodata pins
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/pin-geodata.py
       - name: Refresh daeuniverse release apks
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp -a pins/daeuniverse.mk /tmp/dae-pins.before
+          cp -a pins/daeuniverse.mk "$RUNNER_TEMP/dae-pins.before"
           python3 scripts/pin-daeuniverse.py
       - name: Verify vendored binaries match pins
         run: sh scripts/check-vendor.sh
@@ -29,13 +40,15 @@ jobs:
         run: sh scripts/verify.sh
       - name: Commit if changed
         run: |
-          if git diff --quiet && git diff --cached --quiet; then echo "pins unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Stage FIRST, then test the index. Checking `git diff` before add
+          # misses brand-new untracked files (new vendored apks), so those
+          # updates were never committed.
           git add -A
-          if git diff --cached --quiet; then echo "nothing staged"; exit 0; fi
+          if git diff --cached --quiet; then echo "pins unchanged"; exit 0; fi
           # Split commit message by what changed, so the log stays readable.
-          if ! cmp -s /tmp/dae-pins.before pins/daeuniverse.mk; then
+          if ! cmp -s "$RUNNER_TEMP/dae-pins.before" pins/daeuniverse.mk; then
             git commit -m "chore: vendor new daeuniverse release binaries"
           elif ! git diff --cached --quiet -- package manifest/upstream.lock; then
             git commit -m "chore: sync vendored source packages from upstream"

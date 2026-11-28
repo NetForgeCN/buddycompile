@@ -9,6 +9,7 @@ assets. A release rotating mid-build therefore cannot change the data.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import sys
@@ -21,9 +22,26 @@ UA = {"User-Agent": "buddycompile-pin/1.0", "Accept": "application/vnd.github+js
 MAX = 16 * 1024 * 1024
 
 
-def fetch(url: str) -> bytes:
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=90) as resp:
+class _ApiAuthRedirect(urllib.request.HTTPRedirectHandler):
+    """Strip Authorization on redirects to non-API hosts (e.g. codeload)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not newurl.startswith("https://api.github.com/"):
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+_OPENER = urllib.request.build_opener(_ApiAuthRedirect())
+
+
+def fetch(url: str, *, auth: bool = False) -> bytes:
+    headers = dict(UA)
+    if auth and os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    req = urllib.request.Request(url, headers=headers)
+    with _OPENER.open(req, timeout=90) as resp:
         data = resp.read(MAX + 1)
     if len(data) > MAX:
         raise RuntimeError(f"response too large: {url}")
@@ -31,7 +49,7 @@ def fetch(url: str) -> bytes:
 
 
 def main() -> int:
-    rel = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))
+    rel = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest", auth=True))
     tag = rel.get("tag_name", "")
     if not re.fullmatch(r"\d{12}", tag):
         raise RuntimeError(f"unexpected release tag: {tag!r}")

@@ -21,9 +21,9 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 
 ## 关键设计
 
-- **config 由你掌握**：本库不内置包选择。本地用 `menuconfig` 或导入自己的 config；在线用 `configs/user.config`（无此文件则跳过编译）。所有脚本都**逐字节保护** `.config`。
-- **构建期不访问 `latest`**：`pins/` 固定 tag + SHA-256。凡要从外部下载字节的包必须固定 hash（防供应链重传 + 离线可复现）；源码已入库的包靠 `manifest/upstream.lock` 的固定 commit。
-- **上游源全部可刷新**：6 组源码 vendored 包（nexttrace / openappfilter / oxidns / lucky / hevsocks5 / pulse）由 `pin-sources.py` 按 manifest 同步上游 branch HEAD；daeuniverse 官方 apk vendored 在 `vendor/`，geodata 规则固定 tag。三者都接在每日 `pin.yml` workflow 上，本地也可手动跑。
+- **config 由你掌握**：本库不内置包选择。本地用 `menuconfig` 或导入自己的 config；在线用 `configs/user.config`（无此文件则跳过编译）。**日常同步/编译脚本**（`sync.sh` / `04-build.sh` / `update-build.sh`）逐字节保护现有 `.config`；例外是 config 类命令本身：`03-config.sh ... menuconfig|from|defconfig` 会按设计重写它，在线 `build.yml` 会把 `configs/user.config` 复制成 `.config` 再 `make defconfig`（会规范化，非逐字节照搬）。
+- **下载字节一律固定 hash**：`pins/` 给二进制固定 tag + SHA-256，防供应链重传；源码已入库的包靠 `manifest/upstream.lock` 的固定 commit。注意区分两个阶段：**刷新阶段**（每日 `pin.yml` / 手动 pin 脚本）会访问上游 API 查最新；**构建阶段**从 `dl/` 或已入库快照取字节，不查 `latest`。`user.config` 里勾选的 nexttrace-core / oxidns-core 在构建期按其固定 hash 下载，不是访问 `latest`；但部分 vendored 包**运行时**（在路由器上）仍有自己的更新逻辑，这不受本库 pins 约束。
+- **上游源全部可刷新**：6 组源码 vendored 包（nexttrace / openappfilter / oxidns / lucky / hevsocks5 / pulse）由 `pin-sources.py` 同步上游 branch HEAD——分支名写在脚本的 `SOURCES` 表中，`manifest/upstream.lock` 记录同步到的 commit；daeuniverse 官方 apk vendored 在 `vendor/`，geodata 规则固定 tag。三者都接在每日 `pin.yml` workflow 上，本地也可 `make pin` 手动跑。
 - **prepare 注入**：`prepare.sh` 删官方 geodata、注入全部包、灌 `vendor/` 进 `dl/`、清包缓存。每次 `feeds update -a` 后都要重跑（sync/build 会自动调）。
 
 ## 一、新机器首次编译：从装依赖到出固件
@@ -82,9 +82,9 @@ sh scripts/check-vendor.sh
 git add -A && git commit && git push
 ```
 
-GitHub 上的 **Refresh pins** workflow 每天（北京 10:17）自动做同样的事并 push；手动触发也可。判断更新是否真进本库：看 `pin-sources.py` 输出 `UPDATED ...` 或 `pin-daeuniverse.py` 输出 `vendored`，且产生新 commit。全是 `SAME` / `Already up to date` 就是没有更新。
+GitHub 上的 **Refresh pins** workflow 每天（北京 10:17）自动做同样的事并 push；手动触发也可。判断更新是否真进本库，以**是否产生新 commit / vendor 文件名是否变化**为准：`pin-sources.py` 输出 `UPDATED`（有更新）或 `SAME`（无更新）；`pin-daeuniverse.py` 对选中的每个资产都会打印 `vendored`（无论新旧，因为每次都重新下载并校验 hash），所以它**不会**打印 `SAME`——要看资产文件名或 `pins/daeuniverse.mk` 是否变了。`pin-geodata.py` 同理固定打印 `pinned ...`。编译机的 `--update` 里 `git pull` 若显示 `Already up to date`，说明 workflow 尚未 push 新 commit。
 
-**同步到编译机**：`sh scripts/sync.sh <openwrt-dir>` —— 它 `git pull` 本库、重新注入包、灌 vendor、重建菜单，且逐字节还原 `.config`。注意：workflow 只 push 到 GitHub，**不会推到编译机**，这一步不能省。`<openwrt-dir>` 里的 `git pull` 拉的是 OpenWrt 官方源码，不碰我们注入的包。
+**同步到编译机**：`sh scripts/sync.sh <openwrt-dir>` —— 它 `git pull` **本 buddycompile 库**、重新注入包、灌 vendor、重建菜单，且逐字节还原 `.config`。注意：workflow 只 push 到 GitHub，**不会推到编译机**，这一步不能省。`<openwrt-dir>` 本身不做 `git pull`：在 `<openwrt-dir>` 里跑 `git pull` 拉的是 OpenWrt 官方源码（与注入的第三方包无关），不是同步本库的命令。
 
 ## 三、一键同步 + 编译（不改 config）
 

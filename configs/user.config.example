@@ -1,7 +1,9 @@
 # Reference only — NOT used by CI.
 # Copy this to configs/user.config (or pass your own .config path) to enable
-# firmware builds. The build uses whatever is in your config verbatim via
-# `make defconfig`; the kit never injects a package selection of its own.
+# firmware builds. The kit never injects a package selection of its own.
+# NOTE: `make defconfig` runs over this file, so it is NOT applied verbatim --
+# defconfig fills in defaults and normalises symbols for the current package
+# set. Treat it as the authoritative selection, not byte-for-byte input.
 #
 # Adapted for OpenWrt 25.12.6 / x86/64 generic.
 

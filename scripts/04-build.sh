@@ -23,17 +23,23 @@ sh "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
 echo "[4/4] normalizing config against current package set (serial defconfig)"
 _cfg=$(mktemp)
 cp .config "$_cfg"
+# Restore the user's exact .config on any exit or signal, not just the paths
+# that happen to be spelled out below.
+restore_build_cfg() {
+	if ! cmp -s "$_cfg" .config 2>/dev/null; then
+		echo "[4/4] restoring .config" >&2
+		cp "$_cfg" .config
+	fi
+	rm -f "$_cfg"
+}
+trap restore_build_cfg EXIT HUP INT TERM
 if ! make -j1 defconfig >/dev/null; then
 	echo "[4/4] defconfig failed — re-running with V=s to reveal the error" >&2
 	make -j1 V=s defconfig
-	cp "$_cfg" .config
-	rm -f "$_cfg"
 	exit 1
 fi
-if ! cmp -s .config "$_cfg"; then
-	cp "$_cfg" .config
-fi
-rm -f "$_cfg"
+trap - EXIT HUP INT TERM
+restore_build_cfg
 
 echo "[4/4] downloading sources (jobs=$JOBS)"
 if ! make -j"$JOBS" download; then

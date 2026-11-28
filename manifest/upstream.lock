@@ -1,4 +1,5 @@
-# Vendored package provenance. Regenerate with: make sync
+# Vendored package provenance. Updated automatically by scripts/pin-sources.py
+# (run via `make pin` or the daily Refresh pins workflow); do not edit by hand.
 # Format: <local path> <- <repo>@<commit> (<branch>)
 
 package/nexttrace/luci-app-open_nexttrace <- haohaoget/luci-app-open_nexttrace@fcac844b466e22d94da3aef39049cb4ae5ee6f35 (main)
@@ -22,5 +23,8 @@ package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@7114c079880823878919a16d55600
 package/luci-app-pulse <- NetForgeCN/openwrt-suite@628742d1577b09930dfba0adaea076f139f24a1d (main, packages/luci-app-pulse; dir name must be luci-app-pulse so luci.mk emits the right package)
 
 # daeuniverse is NOT vendored as source. Only its official 25.12.6 x86_64
-# release packages are repacked, with hashes in pins/daeuniverse.mk.
-package/daeuniverse <- QiuSimons/luci-app-daeuniverse@d42df6ac519078b08901ec15191c27dc406071b6 (master, release assets only)
+# release packages are repacked, with hashes in pins/daeuniverse.mk (refreshed
+# by pin-daeuniverse.py). The commit below is a historical provenance note,
+# NOT a live pin -- no script reads or updates it; the authoritative pin is
+# pins/daeuniverse.mk.
+package/daeuniverse <- QiuSimons/luci-app-daeuniverse@d42df6ac519078b08901ec15191c27dc406071b6 (master, release assets only; historical)

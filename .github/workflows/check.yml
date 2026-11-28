@@ -2,7 +2,16 @@ name: Static checks
 
 on:
   push:
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened]
+
+# A commit pushed to main and then opened as a PR (or a force-push) previously
+# ran this twice seconds apart. Cancel the superseded run; keep both triggers
+# because PR review and post-merge verification are distinct use cases.
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:

@@ -64,11 +64,15 @@ if [ "$REFRESH" -eq 1 ]; then
 	python3 scripts/pin-geodata.py
 	sh scripts/check-vendor.sh
 
-	# 2. Commit + push if the kit actually changed.
-	if ! git -C "$KIT_DIR" diff --quiet || ! git -C "$KIT_DIR" diff --cached --quiet; then
+	# 2. Commit + push if the pins actually changed -- but ONLY stage the paths
+	#    the pin scripts own. `git add -A` here would sweep unrelated local
+	#    edits (configs, README, half-finished work) into an auto-commit.
+	PIN_PATHS="pins package/daeuniverse/pins.mk package/net/v2ray-geodata/pins.mk manifest/upstream.lock vendor package"
+	if ! git -C "$KIT_DIR" diff --quiet -- $PIN_PATHS || \
+	   ! git -C "$KIT_DIR" diff --cached --quiet -- $PIN_PATHS; then
 		branch=$(git -C "$KIT_DIR" symbolic-ref --quiet --short HEAD || echo "")
 		[ -n "$branch" ] || { echo "update-build: detached HEAD, cannot commit" >&2; exit 1; }
-		git -C "$KIT_DIR" add -A
+		git -C "$KIT_DIR" add -- $PIN_PATHS
 		git -C "$KIT_DIR" commit -m "chore: auto-refresh upstream pins ($(date +%Y%m%d-%H%M))"
 		git -C "$KIT_DIR" remote get-url origin >/dev/null 2>&1 && \
 			git -C "$KIT_DIR" push origin "$branch"
@@ -87,5 +91,8 @@ echo "==> [build] download + make -j$JOBS"
 sh "$KIT_DIR/scripts/04-build.sh" "$OWRT_DIR" "$JOBS"
 
 echo "==> update-build: done. Images in $OWRT_DIR/bin/targets/x86/64/:"
-find "$OWRT_DIR/bin/targets/x86/64" -maxdepth 1 -type f \
-	\( -name '*.img' -o -name '*.img.gz' \) -printf '  %f\n' 2>/dev/null | sort
+# Avoid `find -printf`: it is GNU-only and the README promises macOS support
+# for the orchestration scripts. `basename` is portable POSIX.
+for f in "$OWRT_DIR"/bin/targets/x86/64/*.img "$OWRT_DIR"/bin/targets/x86/64/*.img.gz; do
+	[ -f "$f" ] && echo "  $(basename "$f")"
+done | sort

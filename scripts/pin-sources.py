@@ -38,8 +38,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "manifest" / "upstream.lock"
 MAX = 64 * 1024 * 1024
 UA = {"User-Agent": "buddycompile-pin/2.0", "Accept": "application/vnd.github+json"}
-if os.environ.get("GITHUB_TOKEN"):
-    UA["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+# The token is attached per-request in fetch(auth=True), only to api.github.com,
+# and stripped on cross-host redirects (see _ApiAuthRedirect). Never put it in
+# the global UA: the tarball request must not carry it.
 
 # name -> (repo, branch, [(upstream subdir, local dir), ...], extra top-level names to skip)
 SOURCES: dict[str, tuple[str, str, list[tuple[str, str]], set[str]]] = {
@@ -81,9 +82,34 @@ SOURCES: dict[str, tuple[str, str, list[tuple[str, str]], set[str]]] = {
 ALWAYS_SKIP = {".git", ".github"}
 
 
-def fetch(url: str, *, binary: bool = False):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=180) as resp:
+class _ApiAuthRedirect(urllib.request.HTTPRedirectHandler):
+    """Drop Authorization on cross-host redirects.
+
+    GitHub's tarball endpoint redirects api.github.com -> codeload.github.com.
+    urllib forwards request headers on redirect, which would leak the Bearer
+    token to a different host. Strip it unless the redirect stays on the API.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not newurl.startswith("https://api.github.com/"):
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+_OPENER = urllib.request.build_opener(_ApiAuthRedirect())
+
+
+def fetch(url: str, *, binary: bool = False, auth: bool = False):
+    # Only attach the token to API calls, never to tarball/codeload URLs.
+    headers = dict(UA)
+    if auth and os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    else:
+        headers.pop("Authorization", None)
+    req = urllib.request.Request(url, headers=headers)
+    with _OPENER.open(req, timeout=180) as resp:
         data = resp.read(MAX + 1)
     if len(data) > MAX:
         raise RuntimeError(f"response too large: {url}")
@@ -102,7 +128,7 @@ def pinned_commit(repo: str, text: str) -> str:
 
 
 def branch_head(repo: str, branch: str) -> str:
-    return fetch(f"https://api.github.com/repos/{repo}/commits/{branch}")["sha"]
+    return fetch(f"https://api.github.com/repos/{repo}/commits/{branch}", auth=True)["sha"]
 
 
 def extract_subtree(tarball: bytes, subdir: str, skip: set[str]) -> tuple[int, pathlib.Path]:
@@ -121,6 +147,7 @@ def extract_subtree(tarball: bytes, subdir: str, skip: set[str]) -> tuple[int, p
         prefix += subdir.rstrip("/") + "/"
 
     staging = pathlib.Path(tempfile.mkdtemp(prefix="pinsrc-"))
+    staging_root = staging.resolve()
     count = 0
     for m in members:
         if not m.name.startswith(prefix):
@@ -128,13 +155,25 @@ def extract_subtree(tarball: bytes, subdir: str, skip: set[str]) -> tuple[int, p
         rel = m.name[len(prefix):]
         if not rel:
             continue
+        # Reject absolute members outright: PurePosixPath('/etc/x').parts
+        # starts with '/', and joinpath would then escape the staging dir.
+        if rel.startswith("/"):
+            raise RuntimeError(f"unsafe absolute tar member: {m.name!r}")
         parts = pathlib.PurePosixPath(rel).parts
         if ".." in parts or any(p in skip for p in parts):
             continue
+        # Refuse symlinks/hardlinks/devices: only regular files and dirs are
+        # part of a source snapshot, and links are the classic tar escape.
+        if not (m.isdir() or m.isfile()):
+            raise RuntimeError(f"unsupported tar member type: {m.name!r}")
         target = staging.joinpath(*parts)
+        # Final guard: resolved path must stay under staging even after any
+        # platform-specific normalisation.
+        if not target.resolve().is_relative_to(staging_root):
+            raise RuntimeError(f"tar member escapes staging: {m.name!r}")
         if m.isdir():
             target.mkdir(parents=True, exist_ok=True)
-        elif m.isfile():
+        else:
             src = tf.extractfile(m)
             if src is None:
                 continue

@@ -48,12 +48,19 @@ cd "$OWRT_DIR"
 if [ -f .config ]; then
 	tmpcfg=$(mktemp)
 	cp .config "$tmpcfg"
+	# Restore on ANY exit (including a signal mid-defconfig), not just the
+	# happy path: an interrupted make can leave .config half-rewritten.
+	restore_config() {
+		if ! cmp -s "$tmpcfg" .config 2>/dev/null; then
+			echo "sync: restoring .config" >&2
+			cp "$tmpcfg" .config
+		fi
+		rm -f "$tmpcfg"
+	}
+	trap restore_config EXIT HUP INT TERM
 	make -j1 defconfig >/dev/null
-	if ! cmp -s .config "$tmpcfg"; then
-		echo "sync: restoring .config (defconfig would have changed it)"
-		cp "$tmpcfg" .config
-	fi
-	rm -f "$tmpcfg"
+	trap - EXIT HUP INT TERM
+	restore_config
 else
 	echo "sync: no .config yet — run 03-config.sh menuconfig next"
 fi
