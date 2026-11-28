@@ -1,11 +1,13 @@
 #!/bin/sh
 # Sync this kit's latest code into an existing OpenWrt tree and rebuild the
-# firmware, leaving the user's .config byte-for-byte intact.
+# firmware. Package selection is never chosen here; .config is normalized
+# against the current package set by the callees, which report every symbol
+# they flip (see scripts/lib-config.sh).
 #
 # Two modes:
 #   default  -- for the BUILD MACHINE (pull-only, no git push credentials needed):
 #       1. sync.sh: git pull this kit, re-inject packages/vendor into the
-#          OpenWrt tree, regenerate menus while preserving .config
+#          OpenWrt tree, regenerate menus and reconcile .config
 #       2. 04-build.sh: make download + make -jN
 #      Upstream refreshes reach the build machine via the daily "Refresh pins"
 #      workflow (which pushes to GitHub) and this pull -- the build machine
@@ -40,18 +42,20 @@ echo "==> update-build: kit=$KIT_DIR openwrt=$OWRT_DIR jobs=$JOBS refresh=$REFRE
 	exit 1
 }
 
-# Guard the config across the whole run. sync.sh and 04-build.sh already
-# restore it; this trap catches any other make-driven rewrite too.
+# Interrupt guard only. sync.sh and 04-build.sh reconcile .config against the
+# current package set and REPORT every flipped symbol; restoring the pre-run
+# copy here would silently undo exactly that (and drop dependency `select`s
+# added since the last config write). Only a signal gets the old copy back,
+# because a defconfig killed halfway can leave .config truncated.
 cfg_backup=$(mktemp)
 cp "$OWRT_DIR/.config" "$cfg_backup"
 restore_cfg() {
-	if ! cmp -s "$cfg_backup" "$OWRT_DIR/.config"; then
-		echo "update-build: restoring .config (changed during run)"
-		cp "$cfg_backup" "$OWRT_DIR/.config"
-	fi
+	echo "update-build: interrupted — restoring .config from $cfg_backup" >&2
+	cp "$cfg_backup" "$OWRT_DIR/.config" 2>/dev/null || true
 	rm -f "$cfg_backup"
+	exit 130
 }
-trap restore_cfg EXIT INT TERM
+trap restore_cfg INT HUP TERM
 
 cd "$KIT_DIR"
 
@@ -89,6 +93,9 @@ sh "$KIT_DIR/scripts/sync.sh" "$OWRT_DIR"
 # 4. Download + build.
 echo "==> [build] download + make -j$JOBS"
 sh "$KIT_DIR/scripts/04-build.sh" "$OWRT_DIR" "$JOBS"
+
+trap - INT HUP TERM
+rm -f "$cfg_backup"
 
 echo "==> update-build: done. Images in $OWRT_DIR/bin/targets/x86/64/:"
 # Avoid `find -printf`: it is GNU-only and the README promises macOS support
