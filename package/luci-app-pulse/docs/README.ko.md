@@ -25,11 +25,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
-최신 정식 버전 설치:
-
-```sh
-uclient-fetch -O /tmp/install-pulse.sh https://raw.githubusercontent.com/w9315273/luci-app-pulse/main/install.sh && sh /tmp/install-pulse.sh
-```
+기기에서 수동 설치할 때는 이 자체 호스팅 스냅샷에 포함된 `install.sh`를 사용하세요(브랜치에서 스크립트를 받지 마세요). 설치 스크립트는 release 태그 `v1.0.4-2`에 고정되어 있고 각 애셋을 스크립트에 기록된 SHA-256으로 검증합니다. `releases/latest`를 조회하거나 변경 가능한 브랜치에서 스크립트를 받지 않습니다. 서드파티 apk가 서명되지 않았으므로 해시 검증 후에도 `PULSE_ALLOW_UNSIGNED=1`을 명시해야 설치됩니다.
 
 ![Pulse 대시보드](screenshot-ko.png)
 

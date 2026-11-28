@@ -25,11 +25,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
-安装最新正式版：
-
-```sh
-uclient-fetch -O /tmp/install-pulse.sh https://raw.githubusercontent.com/w9315273/luci-app-pulse/main/install.sh && sh /tmp/install-pulse.sh
-```
+设备上手动安装时，请使用本自持包快照中随附的 `install.sh`（不要从分支拉取脚本）。安装脚本固定到 release tag `v1.0.4-2`，并对每个资产校验脚本内写死的 SHA-256，绝不访问 `releases/latest`，也不会从可变分支拉取脚本。由于第三方 apk 未签名，校验通过后仍需显式设置 `PULSE_ALLOW_UNSIGNED=1` 才会安装。
 
 ![Pulse 仪表盘](screenshot-zh-cn.png)
 

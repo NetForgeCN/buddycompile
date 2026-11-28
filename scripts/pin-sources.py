@@ -2,9 +2,10 @@
 """Sync every vendored SOURCE package from its upstream repo.
 
 Scope (source snapshots only):
-  nexttrace, openappfilter, oxidns, lucky, hevsocks5, pulse.
-NOT covered: daeuniverse (vendored release apks -> pin-daeuniverse.py) and
-geodata (release rules -> pin-geodata.py).
+  nexttrace, openappfilter, oxidns, lucky, hevsocks5.
+NOT covered: daeuniverse (vendored release apks -> pin-daeuniverse.py),
+geodata (release rules -> pin-geodata.py), and pulse (self-hosted snapshot in
+this repository -- see package/luci-app-pulse/ and README).
 
 Each source below records the upstream repo, branch, and an explicit mapping
 of upstream subdirectories to local package/ paths. The pinned commit is read
@@ -71,11 +72,6 @@ SOURCES: dict[str, tuple[str, str, list[tuple[str, str]], set[str]]] = {
         "NetForgeCN/luci-app-hevsocks5", "main",
         [("", "package/hevsocks5")],
         set(),
-    ),
-    "pulse": (
-        "NetForgeCN/openwrt-suite", "main",
-        [("packages/luci-app-pulse", "package/luci-app-pulse")],
-        {"tests"},
     ),
 }
 # Names skipped at every level for all sources (CI metadata / git internals).
