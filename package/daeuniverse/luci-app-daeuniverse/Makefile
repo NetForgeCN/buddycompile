@@ -25,7 +25,17 @@ endef
 
 include $(INCLUDE_DIR)/package.mk
 
-Build/Prepare = $(call Repack/Prepare)
+# Upstream apk ships daeuniverse_api.uc with `export function`, which the
+# pinned 25.12 ucode cannot parse (rpcd then fails to register luci.daeuniverse
+# and every RPC returns -32000). Apply the compat patch after apk extract.
+# Resolve the patch path now: CURDIR is the package dir at parse time, but
+# make changes directory while running recipes.
+UCODE_PATCH := $(CURDIR)/patches/fix-ucode-export-function.sh
+
+define Build/Prepare
+	$(call Repack/Prepare)
+	sh $(UCODE_PATCH) $(PKG_BUILD_DIR)/root
+endef
 Build/Configure = $(call Repack/Configure)
 Build/Compile = $(call Repack/Compile)
 
