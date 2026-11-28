@@ -1,0 +1,5 @@
+# local config backups & user-supplied build config (never commit)
+configs/user.config
+backup/
+*.local
+.DS_Store
