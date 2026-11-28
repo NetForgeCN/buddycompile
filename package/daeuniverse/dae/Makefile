@@ -10,6 +10,8 @@ REPACK_PROBE:=usr/bin/dae
 
 define Package/dae
   $(call Repack/template,x86_64)
+  SECTION:=net
+  CATEGORY:=Network
   TITLE:=dae (kdae) eBPF proxy core (official prebuilt)
   DEPENDS:=@x86_64 +libc +ca-bundle +kmod-sched-core +kmod-sched-bpf \
 	+kmod-veth +v2ray-geoip +v2ray-geosite

@@ -7,9 +7,9 @@ include $(CURDIR)/../pins.mk
 PKG_RELEASE:=1
 HOST_APK:=$(STAGING_DIR_HOST)/bin/apk
 
+# SECTION/CATEGORY/SUBMENU are declared by each package: LuCI frontends must
+# live under LuCI, while the prebuilt cores belong to Network.
 define Repack/template
-  SECTION:=net
-  CATEGORY:=Network
   PKGARCH:=$(1)
   PKG_BUILD_DEPENDS:=apk/host
 endef

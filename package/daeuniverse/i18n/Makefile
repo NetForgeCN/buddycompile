@@ -10,6 +10,9 @@ REPACK_PROBE:=usr/share/luci/i18n/daeuniverse.zh-cn.lmo
 
 define Package/luci-i18n-daeuniverse-zh-cn
   $(call Repack/template,all)
+  SECTION:=luci
+  CATEGORY:=LuCI
+  SUBMENU:=5. Translations
   TITLE:=Chinese translation for luci-app-daeuniverse (official release)
   DEPENDS:=+luci-app-daeuniverse
 endef

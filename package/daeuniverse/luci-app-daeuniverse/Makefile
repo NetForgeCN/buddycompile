@@ -10,6 +10,9 @@ REPACK_PROBE:=usr/share/luci/menu.d/luci-app-daeuniverse.json
 
 define Package/luci-app-daeuniverse
   $(call Repack/template,all)
+  SECTION:=luci
+  CATEGORY:=LuCI
+  SUBMENU:=3. Applications
   TITLE:=LuCI support for DAE Universe (official release)
   DEPENDS:=@x86_64 +luci-base +unzip +honk +dae
 endef

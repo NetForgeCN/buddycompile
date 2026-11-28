@@ -10,6 +10,8 @@ REPACK_PROBE:=usr/bin/honk-core
 
 define Package/honk
   $(call Repack/template,x86_64)
+  SECTION:=net
+  CATEGORY:=Network
   TITLE:=honk eBPF proxy core (official prebuilt)
   DEPENDS:=@x86_64 +libc +ca-bundle +kmod-sched-core +kmod-sched-bpf \
 	+kmod-veth +kmod-nft-queue +v2ray-geoip +v2ray-geosite
