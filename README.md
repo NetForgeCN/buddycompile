@@ -86,9 +86,9 @@ GitHub 上的 **Refresh pins** workflow 每天（北京 10:17）自动做同样�
 
 **同步到编译机**：`sh scripts/sync.sh <openwrt-dir>` —— 它 `git pull` 本库、重新注入包、灌 vendor、重建菜单，且逐字节还原 `.config`。注意：workflow 只 push 到 GitHub，**不会推到编译机**，这一步不能省。`<openwrt-dir>` 里的 `git pull` 拉的是 OpenWrt 官方源码，不碰我们注入的包。
 
-## 三、一键同步上游 + 编译（不改 config）
+## 三、一键同步 + 编译（不改 config）
 
-编译机上有网络、有 git 凭据、已有 `.config` 时，一条命令完成全部：
+**编译机**（只需 pull 权限，无需 push 凭据）：
 
 ```sh
 cd <kit-dir>
@@ -96,9 +96,17 @@ sh scripts/build.sh --update <openwrt-dir> 8
 # 等价：sh scripts/update-build.sh <openwrt-dir> 8
 ```
 
-它依次做：① 跑全部 pin 脚本刷新上游 → ② 有变化就 commit + push 本库 → ③ `sync.sh` 同步到 OpenWrt 树（重建菜单、`.config` 不变）→ ④ `make download` + `make -j8` 出固件。全程**不改包选择**：没有 `.config` 会直接报错退出，绝不替你选包；运行前后 `.config` 逐字节比对，被改动就自动还原。
+它做两件事：`sync.sh`（git pull 本库 → 注入包/灌 vendor → 重建菜单，`.config` 不变）→ `make download` + `make -j8` 出固件。上游更新由每日 workflow push 到 GitHub，编译机这条命令只负责拉取+编译，**不需要写仓库的权限**。
 
-日常最省事的做法：等 workflow 日更完成后，直接跑上面这条命令即可（此时第①步全是 `SAME`，不产生 commit），编译机自动跟上 GitHub 最新源码并出镜像。
+**有写权限的机器**（可选，想让"发现上游更新"也在同一条命令里）：
+
+```sh
+sh scripts/update-build.sh --refresh <openwrt-dir> 8
+```
+
+多出一步：先跑全部 pin 脚本刷新上游，有变化就 commit + push，再走上面的 sync + build。
+
+两种模式全程**不改包选择**：没有 `.config` 直接报错退出，绝不替你选包；运行前后 `.config` 逐字节比对，被改动就自动还原。日常最省事：等 workflow 日更跑完后，在编译机执行第一条命令即可。
 
 ## 在线编译
 

@@ -15,6 +15,20 @@ cd "$OWRT_DIR"
 # so `make download` never needs to contact their mutable upstream release.
 sh "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
 
+# Pre-generate the package-info cache serially. A parallel `make -jN` run
+# straight after prepare.sh can race two writers for the same tmp/info/*.tmp
+# file ("mv: No such file or directory", observed 2026-11-28). One serial
+# defconfig populates the cache; later parallel makes only read it. Restore
+# .config byte-for-byte afterwards so package selection is never changed here.
+echo "[4/4] warming package info cache (serial)"
+_cfg=$(mktemp)
+cp .config "$_cfg"
+make -j1 defconfig >/dev/null 2>&1 || true
+if ! cmp -s .config "$_cfg"; then
+	cp "$_cfg" .config
+fi
+rm -f "$_cfg"
+
 echo "[4/4] downloading sources (jobs=$JOBS)"
 if ! make -j"$JOBS" download; then
 	echo "[4/4] parallel download failed — retrying serially (V=s) to reveal the real error" >&2
