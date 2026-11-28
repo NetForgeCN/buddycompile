@@ -19,9 +19,22 @@ KIT_DIR=$(cd "$KIT_DIR" && pwd)
 echo "sync: kit=$KIT_DIR openwrt=$OWRT_DIR"
 
 # 1. Pull the latest kit code (skip if not a git checkout or no remote).
+#    Do NOT let a bare `git pull` decide the branch: a fresh checkout on the
+#    build machine often has no upstream tracking configured, and `git pull`
+#    then fails under `set -e` (observed 2026-11-28). Resolve the branch
+#    explicitly. Refuse to pull over uncommitted local edits -- those need a
+#    human decision, not a silent fast-forward.
 if [ -d "$KIT_DIR/.git" ] && git -C "$KIT_DIR" remote get-url origin >/dev/null 2>&1; then
-	echo "sync: git pull"
-	git -C "$KIT_DIR" pull --ff-only
+	branch=$(git -C "$KIT_DIR" symbolic-ref --quiet --short HEAD || echo "")
+	if [ -z "$branch" ]; then
+		echo "sync: detached HEAD, skipping pull" >&2
+	elif ! git -C "$KIT_DIR" diff --quiet || ! git -C "$KIT_DIR" diff --cached --quiet; then
+		echo "sync: kit has uncommitted changes; refusing to pull -- commit or stash them first" >&2
+		exit 1
+	else
+		echo "sync: git pull --ff-only origin $branch"
+		git -C "$KIT_DIR" pull --ff-only origin "$branch"
+	fi
 else
 	echo "sync: kit has no git remote, skipping pull"
 fi
