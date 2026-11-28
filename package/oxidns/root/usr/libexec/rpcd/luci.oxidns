@@ -5035,13 +5035,25 @@ credentials_valid_pass() {
 }
 
 credentials_random_secret() {
+	# Fall back through every source instead of locking onto the first tool
+	# that merely exists. A minimal firmware may ship an openssl binary whose
+	# `rand -base64` is unavailable, or no openssl/base64 at all; in both cases
+	# we still need a non-empty secret. `set -eu` is active, so every command
+	# substitution must be guarded with `|| true` before its output is tested.
+	crs=''
 	if command -v openssl >/dev/null 2>&1; then
-		openssl rand -base64 24 2>/dev/null | tr -d '\n'
-	elif command -v base64 >/dev/null 2>&1; then
-		dd if=/dev/urandom bs=24 count=1 2>/dev/null | base64 2>/dev/null | tr -d '\n'
-	else
-		od -An -N24 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' | cut -c1-32
+		crs="$(openssl rand -base64 24 2>/dev/null | tr -d '\n')" || true
+		[ -n "$crs" ] || crs=''
 	fi
+	if [ -z "$crs" ] && command -v base64 >/dev/null 2>&1; then
+		crs="$(dd if=/dev/urandom bs=24 count=1 2>/dev/null | base64 2>/dev/null | tr -d '\n')" || true
+		[ -n "$crs" ] || crs=''
+	fi
+	if [ -z "$crs" ]; then
+		crs="$(od -An -N24 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' | cut -c1-32)" || true
+		[ -n "$crs" ] || crs=''
+	fi
+	printf '%s' "$crs"
 }
 
 credentials_random_user() {
