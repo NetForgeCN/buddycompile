@@ -20,6 +20,8 @@ jobs:
           cp -a pins/daeuniverse.mk /tmp/dae-pins.before
           cp -a package/daeuniverse/pins.mk /tmp/dae-pkg-pins.before
           python3 scripts/pin-daeuniverse.py
+      - name: Refresh oxidns source snapshot
+        run: python3 scripts/pin-oxidns.py
       - name: Verify vendored binaries match pins
         run: sh scripts/check-vendor.sh
       - name: Commit if changed
@@ -27,11 +29,13 @@ jobs:
           if git diff --quiet && git diff --cached --quiet; then echo "pins unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pins package/net/v2ray-geodata/pins.mk package/daeuniverse/pins.mk vendor/daeuniverse
+          git add pins package/net/v2ray-geodata/pins.mk package/daeuniverse/pins.mk vendor/daeuniverse package/oxidns manifest/upstream.lock
           if git diff --cached --quiet; then echo "nothing staged"; exit 0; fi
-          # Split commit message by what changed: a new upstream upload vs metadata.
+          # Split commit message by what changed, so the log stays readable.
           if ! cmp -s /tmp/dae-pins.before pins/daeuniverse.mk; then
             git commit -m "chore: vendor new daeuniverse release binaries"
+          elif ! git diff --cached --quiet -- package/oxidns manifest/upstream.lock; then
+            git commit -m "chore: sync oxidns source snapshot from upstream"
           else
             git commit -m "chore: refresh geodata pins"
           fi

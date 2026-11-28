@@ -43,6 +43,10 @@ check "daeuniverse pins mirror package pins" \
   "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
 check "geodata pins mirror package pins" \
   "cmp -s pins/rules-dat.mk package/net/v2ray-geodata/pins.mk"
+check "oxidns source snapshot present and pinned" \
+  "test -f package/oxidns/Makefile && grep -Eq '^package/oxidns <- NetForgeCN/luci-app-oxidns@[0-9a-f]{40} ' manifest/upstream.lock"
+check "oxidns prewarmer uses dig via bind-dig hard dependency" \
+  "grep -q '+bind-dig' package/oxidns/Makefile && grep -q 'dig +time=' package/oxidns/root/usr/libexec/oxidns-prewarm && ! grep -q 'nslookup' package/oxidns/root/usr/libexec/oxidns-prewarm"
 
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"
