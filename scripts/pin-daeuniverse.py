@@ -36,16 +36,33 @@ def fetch(url: str) -> bytes:
     return data
 
 
+def read_previous() -> dict[str, str]:
+    """Read currently pinned asset names so re-pinning stays stable when the
+    release grows more variants (e.g. several i18n snapshots)."""
+    prev: dict[str, str] = {}
+    path = OUTS[-1]  # package/daeuniverse/pins.mk
+    if not path.exists():
+        return prev
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^DAEU_ASSET_(\w+):=(.+)$", line)
+        if m:
+            prev[m.group(1)] = m.group(2)
+    return prev
+
+
 def main() -> int:
     rel = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))
     tag = rel["tag_name"]
     assets = {a["name"]: a["browser_download_url"] for a in rel["assets"]}
+    previous = read_previous()
     found: dict[str, tuple[str, str, str]] = {}
     for key, pattern in PATTERNS.items():
         matches = [n for n in assets if pattern.match(n)]
-        if len(matches) != 1:
-            raise RuntimeError(f"{key}: expected exactly one asset, got {matches}")
-        name = matches[0]
+        if not matches:
+            raise RuntimeError(f"{key}: no matching asset found")
+        # Keep the already pinned asset if it still exists; only pick the
+        # newest variant when there is no previous pin.
+        name = previous.get(key) if previous.get(key) in matches else sorted(matches)[-1]
         m = pattern.match(name)
         if key in ("HONK", "DAE"):
             version = f"{m.group(1)}~{m.group(2)}-r{m.group(3)}"
