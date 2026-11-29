@@ -70,7 +70,16 @@
 
 1. 按下面的“构建与安装”把插件装进固件或路由器。
 2. 打开 `Services -> OxiDNS -> Configuration -> Settings` 子标签的 `API credentials`，点 `Generate credentials`，立即复制并保存。凭据写入 `/etc/oxidns/api-auth.env`（权限 `0600`），不会写入 UCI。旧版 UCI 密码可用 `Migrate UCI password` 一键迁移并清除。
-3. 在 `Configuration -> YAML 配置` 子标签按需编辑 `config.yaml`，点 `Save & Restart`。配置里使用 `${OXIDNS_API_USER}` / `${OXIDNS_API_PASS}` 引用凭据。
+3. 在 `Configuration -> YAML 配置` 子标签按需编辑 `config.yaml`，点 `Save & Restart`。配置里使用 `${OXIDNS_API_USER}` / `${OXIDNS_API_PASS}` 引用凭据；用户名写法与密码完全一致：
+   ```yaml
+   api:
+     http:
+       auth:
+         type: basic
+         username: "${OXIDNS_API_USER}"
+         password: "${OXIDNS_API_PASS}"
+   ```
+   启动时若凭据文件缺失、权限不安全或只剩账号/密码中的一项，`/etc/init.d/oxidns` 会自动生成一对新凭据再启动核心；随后到 `Settings -> API credentials -> View credentials` 查看。自动生成覆盖 “完全缺失” 和 “半套文件”，但不会覆盖任何完整且权限安全的凭据对。
 4. 打开 `Overview`，启动服务并启用开机自启；页面上的 `Diagnostics` 可直达上游探测和凭据管理。
 5. 打开 `Configuration -> 预热` 子标签，确认目标地址与 `config.yaml` 中的监听一致，点 `Run now` 立即预热。
 6. 打开 `Logs -> Upstream probe`，从 `config.yaml` 读取全部上游并直接查询，查看应答、TTL、耗时与不可探测原因。

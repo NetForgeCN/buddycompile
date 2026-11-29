@@ -20,6 +20,9 @@ export REPO_DIR SERVICE_TEST_DIR
 # loader. Point the fixtures at the repository copy so the tests exercise the
 # same code path as a device instead of silently losing load_api_credentials.
 export OXIDNS_AUTH_LIB="$REPO_DIR/root/usr/libexec/oxidns-auth"
+# The init script now bootstraps a credential pair before procd starts; keep
+# the fixture entirely inside the test dir so no host /etc/oxidns is touched.
+export OXIDNS_AUTH_FILE="$SERVICE_TEST_DIR/api-auth.env"
 mkdir "$SERVICE_TEST_DIR/bin"
 # The init script seeds rule files from the baseline package before starting.
 # Keep that fixture local so the service tests do not need /usr/share writes.
@@ -273,6 +276,7 @@ reset_service_case() {
 	: > "$SERVICE_TEST_DIR/events"
 	: > "$SERVICE_TEST_DIR/audit"
 	: > "$SERVICE_TEST_DIR/procd-args"
+	rm -f "$SERVICE_TEST_DIR/api-auth.env"
 	: > "$SERVICE_TEST_DIR/instance"
 	: > "$SERVICE_TEST_DIR/config.yaml"
 	printf '0\n' > "$SERVICE_TEST_DIR/query-count"
@@ -294,6 +298,11 @@ for log_setting in 0 1; do
 		test "$(cat "$SERVICE_TEST_DIR/events")" = "$(printf 'stop\nquery\nwait\nquery\nwait\nquery\nstart')"
 		grep -qx "stdout $log_setting" "$SERVICE_TEST_DIR/procd-args"
 		grep -qx "stderr $log_setting" "$SERVICE_TEST_DIR/procd-args"
+		# Boot self-heal must have created a safe pair before procd env was
+		# built, and both placeholders must be injectable to the core.
+		[ "$(ls -l "$SERVICE_TEST_DIR/api-auth.env" | cut -c1-10)" = '-rw-------' ]
+		grep -q 'env OXIDNS_API_USER=op_[A-Za-z0-9]\{8\} OXIDNS_API_PASS=[A-Za-z0-9]\{32\}$' \
+			"$SERVICE_TEST_DIR/procd-args"
 	done
 done
 
