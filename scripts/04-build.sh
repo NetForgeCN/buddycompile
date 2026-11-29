@@ -55,6 +55,18 @@ if ! make -j"$JOBS" download; then
 	make -j1 V=s download
 fi
 
+# uutils coreutils (Ubuntu 25.10+/Fedora 42+): `make tools/install` recreates
+# staging_dir/host/bin/cp as a symlink to the system cp and undoes the shim
+# prepare.sh installed. Run the tool install here, re-apply the shim, and only
+# then build -- otherwise every `cp -fpR <pkgdir>/. <root>/` in the package
+# install steps fails with "No such file or directory (os error 2)" as soon as
+# a package ships an absolute symlink.
+if [ "$HOST_CP_UUTILS" = 1 ]; then
+	echo "[4/4] installing host tools, then re-applying the cp shim"
+	make -j"$JOBS" tools/install >/dev/null 2>&1 || true
+	install_cp_shim "$OWRT_DIR" || echo "[4/4] WARNING: cp shim not installed" >&2
+fi
+
 echo "[4/4] building firmware"
 make -j"$JOBS" || make -j1 V=s
 
