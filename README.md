@@ -9,7 +9,7 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 | 组 | 包 | 构建方式 |
 |---|---|---|
 | nexttrace | `luci-app-open_nexttrace`, `open-nexttrace-core` | 前端原样打包；核心用上游预编译 ELF，hash 固定 |
-| daeuniverse | `luci-app-daeuniverse`, `honk`, `dae`, `luci-i18n-daeuniverse-zh-cn` | 只重打包官方 25.12.6 x86_64 apk，不装 Rust/zig/Go/BPF 工具链 |
+| daeuniverse | `luci-app-daeuniverse`, `honk`, `dae`, `luci-i18n-daeuniverse-zh-cn` | 只重打包官方 25.12.6 x86_64 apk，不装 Rust/zig/Go/BPF 工具链；解包后跑 `patches/*.sh` 增量补丁（上游已修则 no-op，不合并上游源码） |
 | oxidns | `luci-app-oxidns`, `oxidns-core`, `oxidns-rules-baseline` | 官方 core + 规则归档，hash 固定 |
 | lucky | `luci-app-lucky`, `lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
