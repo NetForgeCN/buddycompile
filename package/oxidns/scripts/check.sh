@@ -539,6 +539,13 @@ grep -q 'rules-v\${VERSION}' .github/workflows/rules-release.yml || {
 	echo "rules-release.yml must publish rules-v\${VERSION} tags" >&2
 	exit 1
 }
+# Bumping oxidns-rules-baseline/Makefile by hand was the step that got skipped
+# for weeks, leaving the firmware on a stale baseline. The publish workflow has
+# to do it.
+grep -q 'chore(rules): pin bundled baseline' .github/workflows/rules-release.yml || {
+	echo "rules-release.yml must pin oxidns-rules-baseline/Makefile after publishing" >&2
+	exit 1
+}
 
 # [workflow hardening] every action must be pinned to a full 40-hex SHA with a
 # trailing '# vX' comment, every job must declare a timeout, and the default
@@ -841,12 +848,18 @@ node <<'NODE'
 const fs = require('fs');
 const pins = JSON.parse(fs.readFileSync('root/usr/share/oxidns/runtime-pins.json', 'utf8'));
 const sha = /^[0-9a-f]{64}$/;
-for (const key of ['core', 'rules', 'geoip', 'geosite']) {
+for (const key of ['core', 'geoip', 'geosite']) {
   if (!pins[key] || !/^(?:rules-v)?v?[0-9][0-9A-Za-z.\-_]*$/.test(String(pins[key].tag)))
     throw new Error(`${key}.tag missing or invalid`);
   if (!sha.test(pins[key].sha256))
     throw new Error(`${key}.sha256 must be 64 lowercase hex`);
 }
+// Rules are a data channel and must never be pinned to the firmware again: a
+// pinned rules tag makes the Rules page resolve the newest release to the
+// shipped baseline, see no difference and report "no update" until the whole
+// firmware is rebuilt.
+if (pins.rules)
+  throw new Error('runtime-pins.json must not pin rules; the channel follows the newest published release');
 if (!sha.test(pins.core.binary_sha256))
   throw new Error('core.binary_sha256 must be 64 lowercase hex');
 const coreMk = fs.readFileSync('oxidns-core/Makefile', 'utf8');
@@ -856,6 +869,18 @@ for (const [, hash] of coreMk.matchAll(/PKG_HASH:=([0-9a-f]{64})/g)) {
 }
 throw new Error('core.sha256 must match a PKG_HASH pinned in oxidns-core/Makefile');
 NODE
+fi
+# The rules resolver must not consult the pin policy at all. Awk rather than
+# grep so the assertion is scoped to that one function.
+if awk '/^rules_resolve_release\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -q 'runtime_pin_policy'; then
+	echo "rules_resolve_release must not be pinned to the firmware (see README)" >&2
+	exit 1
+fi
+if ! awk '/^rules_resolve_release\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -q 'releases?per_page=100'; then
+	echo "rules_resolve_release must resolve the newest published release" >&2
+	exit 1
 fi
 if ! grep -q 'release_pin_required' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "runtime updates must fail closed when no pin is available" >&2
