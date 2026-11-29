@@ -44,23 +44,25 @@
 
 ### 运行时信任根（runtime-pins.json）
 
-固件的 `/usr/share/oxidns/runtime-pins.json` 是内核与规则更新的**只读信任根**，由打包方随固件分发，不来自网络或 UCI：
+固件的 `/usr/share/oxidns/runtime-pins.json` 是内核与 Geo 数据的**只读信任根**，由打包方随固件分发，不来自网络或 UCI：
 
 | 字段 | 用途 |
 |---|---|
 | `core.tag` / `core.sha256` | 内核更新固定到该 release tag，并要求发布资产 digest 与 pin 一致；不匹配则拒绝 |
 | `core.binary_sha256` | 上传内核安装前校验解包后 ELF 的 SHA-256；不匹配或无 pin 则拒绝（上传=root 执行） |
-| `rules.tag` / `rules.sha256` | 规则更新固定到该 tag，跳过 `releases?per_page=100` 列表；资产 digest 不符则拒绝 |
 | `geoip.tag` / `geoip.sha256` | GeoIP 默认下载地址固定到该 tag，digest 强制校验，缺失/失配即拒绝 |
 | `geosite.tag` / `geosite.sha256` | GeoSite 默认下载地址固定到该 tag，digest 强制校验，缺失/失配即拒绝 |
 
-**默认 fail-closed**：没有有效 pin 时，`Core -> Check Update`、规则更新和内核上传都会拒绝，除非显式设置 `UCI oxidns.main.allow_unpinned_release=1` 选择信任可变的 `releases/latest`。**Geo 数据不适用该 opt-in**：默认 URL 始终要求固件 pin；自定义 URL 必须自带 64-hex digest，否则保存阶段即拒绝。显式 opt-in 时若 core/rules pin 存在仍然强制校验。所有 pin 命中、失配与 opt-in 都写入 syslog（`luci-app-oxidns` tag）。
+**规则订阅刻意不做 pin。** 规则是数据，不是可执行文件：`Data & Updates -> 规则基线` 的检查与更新每次都解析**最新发布的** `rules-v*` release，只校验该 release 资产自带的 SHA-256，然后暂存、内容校验、原子替换并回滚保护。旧版曾把 `rules.tag` 写进固件，结果是页面把“最新”解析成打包时的基线、与已安装版本相同，于是永远显示“无更新”，换一份广告域名列表都得重刷整机——这条 pin 已移除。设备端只会向前更新：已安装版本比线上更新时会拒绝降级。
 
-**更新 pin 的流程**（升级内核或规则基线时必须同步更新）：
+**默认 fail-closed（仅内核与 Geo）**：没有有效 core pin 时，`Core -> Check Update` 和内核上传会被拒绝，除非显式设置 `UCI oxidns.main.allow_unpinned_release=1` 选择信任可变的 `releases/latest`。**Geo 数据不适用该 opt-in**：默认 URL 始终要求固件 pin；自定义 URL 必须自带 64-hex digest，否则保存阶段即拒绝。显式 opt-in 时若 core pin 存在仍然强制校验。所有 pin 命中、失配与 opt-in 都写入 syslog（`luci-app-oxidns` tag）。
+
+**更新 pin 的流程**（升级内核或 Geo 数据时必须同步更新；规则基线不需要手工同步）：
 1. 从 `svenshi/oxidns` 对应 tag 下载 `oxidns-<target>.tar.gz`，`sha256sum` 得到 archive hash → `core.sha256`；
 2. 解包后对 `oxidns` 二进制 `sha256sum` → `core.binary_sha256`；
-3. 从 `NetForgeCN/luci-app-oxidns` 的 `rules-v<version>` release 取资产 digest → `rules.sha256`，tag 写 `rules-v<version>`；
-4. 与 `oxidns-core/Makefile`、`oxidns-rules-baseline/Makefile` 的版本/hash 保持一致后重新打包。
+3. 与 `oxidns-core/Makefile`、`pins/rules-dat.mk` 的版本/hash 保持一致后重新打包。
+
+规则基线由 `.github/workflows/rules-release.yml` 在发布后自动写回 `oxidns-rules-baseline/Makefile`（提交 `chore(rules): pin bundled baseline to <version> [skip ci]`），因此随包分发的基线始终等于最新一次发布；已在用的设备无需等待新固件，直接在 `规则基线` 页点“更新”即可拿到同一份数据。
 
 > API 监听自动探测失败时回退到 `127.0.0.1:9199`，不再回退 `0.0.0.0`，避免把带认证的 API/WebUI 暴露到包括 WAN 在内的所有接口。若需非回环监听，请显式设置 `api.http.listen` 并配置 TLS 与防火墙。
 
