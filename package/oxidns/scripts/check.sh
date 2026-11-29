@@ -146,6 +146,14 @@ grep -q 'OXIDNS_API_USER=\$API_USER' root/etc/init.d/oxidns
 grep -q 'OXIDNS_API_PASS=\$API_PASS' root/etc/init.d/oxidns
 grep -q 'export OXIDNS_API_USER' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'export OXIDNS_API_PASS' root/usr/libexec/rpcd/luci.oxidns
+# Boot self-heal: missing/unsafe/incomplete credential files must be
+# regenerated before procd builds the env, otherwise a fresh firmware with an
+# unresolvable ${OXIDNS_API_USER}/${OXIDNS_API_PASS} leaves the API/WebUI dead.
+grep -q 'ensure_api_credentials()' root/usr/libexec/oxidns-auth
+grep -q 'auth_random_secret()' root/usr/libexec/oxidns-auth
+grep -q 'auth_random_user()' root/usr/libexec/oxidns-auth
+grep -q 'auth_write_file()' root/usr/libexec/oxidns-auth
+grep -q 'ensure_api_credentials' root/etc/init.d/oxidns
 grep -q 'uci -q delete "$UCI_PACKAGE.$UCI_SECTION.api_pass"' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'api-credentials' htdocs/luci-static/resources/view/oxidns/parts/settings.js
 grep -q '"credentials_status"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
@@ -214,6 +222,107 @@ credentials_random_secret")" || CRED_OUT=''
 	exit 1
 }
 rm -rf "$CRED_TMP"
+# [credential boot self-heal] Exercise the real boot path with the real shared
+# library: no file, partial file and unsafe mode must all end in a complete
+# 0600 pair; a complete safe pair must be left byte-for-byte untouched.
+AUTH_ENSURE_FN="$(awk '/^ensure_api_credentials\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/oxidns-auth)"
+for ENSURE_STEP in 'load_api_credentials' 'auth_random_user' 'auth_random_secret' \
+	'auth_valid_user' 'auth_valid_pass' 'auth_write_file'; do
+	printf '%s\n' "$AUTH_ENSURE_FN" | grep -qF "$ENSURE_STEP" || {
+		echo "ensure_api_credentials lost step: $ENSURE_STEP" >&2
+		exit 1
+	}
+done
+ENSURE_TMP="$(mktemp -d)"
+cat > "$ENSURE_TMP/harness.sh" <<'EOF'
+#!/bin/sh
+set -eu
+. "$AUTH_LIB"
+case "$1" in
+	write) ensure_api_credentials ;;
+	read) load_api_credentials ;;
+esac
+printf 'user=%s\npass=%s\npresent=%s\nsafe=%s\n' \
+	"$API_USER" "$API_PASS" "$AUTH_FILE_PRESENT" "$AUTH_FILE_SAFE"
+EOF
+chmod 755 "$ENSURE_TMP/harness.sh"
+ENSURE_LIB="$PWD/root/usr/libexec/oxidns-auth"
+ENSURE_FILE="$ENSURE_TMP/api-auth.env"
+export AUTH_LIB="$ENSURE_LIB" OXIDNS_AUTH_FILE="$ENSURE_FILE"
+ensured="$("$ENSURE_TMP/harness.sh" write)"
+printf '%s\n' "$ensured" | grep -q '^user=op_[A-Za-z0-9]\{8\}$' || {
+	echo "ensure_api_credentials produced bad username: $ensured" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+printf '%s\n' "$ensured" | grep -q '^pass=[A-Za-z0-9]\{32\}$' || {
+	echo "ensure_api_credentials produced bad password length: $ensured" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+printf '%s\n' "$ensured" | grep -q '^safe=1$' || {
+	echo "ensure_api_credentials did not create a safe credential file" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+perms="$(ls -l "$ENSURE_FILE" | cut -c1-10)"
+[ "$perms" = '-rw-------' ] || {
+	echo "ensure_api_credentials wrote mode $perms (want -rw-------)" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+first_content="$(cat "$ENSURE_FILE")"
+again="$("$ENSURE_TMP/harness.sh" write)"
+[ "$(cat "$ENSURE_FILE")" = "$first_content" ] || {
+	echo "ensure_api_credentials rewrote a valid credential pair" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+printf 'OXIDNS_API_USER=%s\n' "$(printf '%s\n' "$first_content" | sed -n "s/^OXIDNS_API_USER='//p" | tr -d "'")" > "$ENSURE_FILE"
+chmod 600 "$ENSURE_FILE"
+partial="$("$ENSURE_TMP/harness.sh" write)"
+printf '%s\n' "$partial" | grep -q '^pass=[A-Za-z0-9]\{32\}$' || {
+	echo "ensure_api_credentials did not repair a partial pair" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+chmod 644 "$ENSURE_FILE"
+loose="$("$ENSURE_TMP/harness.sh" write)"
+printf '%s\n' "$loose" | grep -q '^safe=1$' || {
+	echo "ensure_api_credentials did not repair unsafe file mode" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+[ "$(ls -l "$ENSURE_FILE" | cut -c1-10)" = '-rw-------' ] || {
+	echo "ensure_api_credentials left an unsafe file mode" >&2
+	rm -rf "$ENSURE_TMP"
+	exit 1
+}
+rm -rf "$ENSURE_TMP"
+# The boot helper's random generator must use the same busybox-only fallback
+# as the UI generator: stock 25.12 has no openssl/base64/od applet.
+AUTH_SECRET_FN="$(awk '/^auth_random_secret\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/oxidns-auth)"
+BOOT_SECRET_TMP="$(mktemp -d)"
+mkdir -p "$BOOT_SECRET_TMP/bin"
+printf '%s\n' '#!/bin/sh' \
+	'printf "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"' \
+	> "$BOOT_SECRET_TMP/bin/dd"
+chmod 755 "$BOOT_SECRET_TMP/bin/dd"
+for BOOT_TOOL in tr cut; do
+	BOOT_ABS="$(command -v "$BOOT_TOOL" 2>/dev/null || true)"
+	[ -n "$BOOT_ABS" ] && ln -s "$BOOT_ABS" "$BOOT_SECRET_TMP/bin/$BOOT_TOOL"
+done
+BOOT_SECRET_OUT="$(PATH="$BOOT_SECRET_TMP/bin" /bin/sh -c "$AUTH_SECRET_FN
+auth_random_secret")" || BOOT_SECRET_OUT=''
+[ "${#BOOT_SECRET_OUT}" -eq 32 ] || {
+	echo "auth_random_secret returned '${BOOT_SECRET_OUT}' (len ${#BOOT_SECRET_OUT}) with only dd/tr/cut" >&2
+	rm -rf "$BOOT_SECRET_TMP"
+	exit 1
+}
+rm -rf "$BOOT_SECRET_TMP"
+unset AUTH_LIB OXIDNS_AUTH_FILE
 # [credential file mode] Stock OpenWrt busybox has no stat applet at all, so a
 # stat-only mode check returns empty -> file_safe:false -> generate/reveal fail.
 # The package depends on coreutils-stat so a real stat is present on a normal

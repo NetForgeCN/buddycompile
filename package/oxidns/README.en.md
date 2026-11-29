@@ -46,7 +46,16 @@ Tabs are rendered lazily on first activation, so the YAML editor never measures 
 
 1. Install the package as described in “Build and install”.
 2. Open the `Settings` tab under `Services -> OxiDNS -> Configuration`, click `Generate credentials` in `API credentials`, and copy them immediately. Credentials are written to `/etc/oxidns/api-auth.env` with mode `0600`, never to UCI. Use `Migrate UCI password` to move a legacy UCI password and clear it.
-3. In the `YAML config` tab of `Configuration`, adjust `config.yaml`, then click `Save & Restart`. Reference the credentials with `${OXIDNS_API_USER}` / `${OXIDNS_API_PASS}`.
+3. In the `YAML config` tab of `Configuration`, adjust `config.yaml`, then click `Save & Restart`. Reference the credentials with `${OXIDNS_API_USER}` / `${OXIDNS_API_PASS}`; use the same placeholder form for the username as for the password:
+   ```yaml
+   api:
+     http:
+       auth:
+         type: basic
+         username: "${OXIDNS_API_USER}"
+         password: "${OXIDNS_API_PASS}"
+   ```
+   If the credential file is missing, has unsafe permissions, or contains only one half of the pair, `/etc/init.d/oxidns` generates a fresh pair before starting the core. Read it back with `Settings -> API credentials -> View credentials`. A complete, safely permissioned pair is never overwritten.
 4. Open `Overview`, start the service and enable it at boot. `Diagnostics` links to the upstream probe and credential manager.
 5. Open the `Prewarm` tab under `Configuration`, make sure the target matches the listener in `config.yaml`, then click `Run now`.
 6. Open `Logs -> Upstream probe` to read every forward upstream from `config.yaml` and query it directly, showing answers, TTL, latency and why an upstream cannot be probed.
