@@ -23,6 +23,20 @@ CORE_PROGRESS_LOG="$CORE_PROGRESS_DIR/core-progress.log"
 CORE_LOCK_DIR="$CORE_PROGRESS_DIR/core-operation.lock"
 CORE_LOCK_HELD=0
 AUTH_LIB="${OXIDNS_AUTH_LIB:-/usr/libexec/oxidns-auth}"
+# Fail closed if the shared loader is missing or unreadable: define the
+# variables and a no-op loader first so every credential path degrades to "no
+# credentials" instead of dying on an unbound variable (`set -u`) or on
+# "load_api_credentials: command not found". The library overrides both.
+AUTH_FILE="${OXIDNS_AUTH_FILE:-/etc/oxidns/api-auth.env}"
+AUTH_FILE_PRESENT=0
+AUTH_FILE_SAFE=0
+AUTH_FILE_MODE=''
+API_USER=''
+API_PASS=''
+load_api_credentials() {
+	API_USER=''
+	API_PASS=''
+}
 [ -r "$AUTH_LIB" ] && . "$AUTH_LIB"
 
 # Rule subscriptions. The baseline ships with the oxidns-rules-baseline
