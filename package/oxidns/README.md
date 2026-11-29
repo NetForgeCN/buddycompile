@@ -82,7 +82,7 @@
 | 项目 | 默认值 |
 |---|---|
 | 启用 | 开 |
-| 目标 | `udp://127.0.0.1:5333` |
+| 目标 | `udp://127.0.0.1:5335`（跟随 `config.yaml` 的 `listen`） |
 | 周期 | 3000 秒（约 50 分钟） |
 | 清单 | 包内默认 75 个域名，可在页面增删 |
 | 并发 | 4 |
@@ -91,7 +91,8 @@
 让预热生效只需要三件事：
 
 - `config.yaml` 里有 `cache` 插件，并且它在预热目标入口实际执行的链路上；
-- 预热页里的 IP、端口、协议与 `udp_server` / `tcp_server` 的 `listen` 一致；
+- 预热端口留空时自动跟随 `config.yaml` 里 `udp_server` / `tcp_server` 的 `listen`；
+  只有手动填了别的端口，才会出现"预热目标不是监听口"的提示；
 - 路由器上有 `dig`（由 `bind-dig` 提供，已作为本插件依赖自动安装）。
 
 预热固定使用 `dig` 指定 `@IP -p 端口` 查询，不再使用 BusyBox `nslookup`：不同固件的 `nslookup` 自定义端口写法不一致（`-port` / `-p` / 不支持），可能导致查询落到 53 端口而预热无效。
@@ -103,7 +104,7 @@
 ```sh
 logread -t oxidns-prewarm              # 查看每轮结果
 /usr/libexec/oxidns-prewarm --once     # 手动执行一轮
-dig @127.0.0.1 -p 5333 youtube.com A   # 验证监听口在应答
+dig @127.0.0.1 -p 5335 youtube.com A   # 验证监听口在应答（端口以 config.yaml 为准）
 ```
 
 ## 规则基线

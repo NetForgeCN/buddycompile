@@ -173,6 +173,9 @@ case "$1" in
 	*) exit 1 ;;
 esac
 EOF
+# Fixture for prewarm listener detection: the core config declares its port,
+# prewarm must follow it instead of a hardcoded default.
+printf 'plugins:\n  - type: udp_server\n    args:\n      listen: ":5335"\n' > "$SERVICE_TEST_DIR/listen.yaml"
 printf '#!/bin/sh\nexit 0\n' > "$SERVICE_TEST_DIR/oxidns"
 chmod 755 "$SERVICE_TEST_DIR/init" "$SERVICE_TEST_DIR/oxidns" "$SERVICE_TEST_DIR/bin/"*
 
@@ -188,7 +191,8 @@ RULES_BASELINE_DIR="$SERVICE_TEST_DIR/rules-baseline"
 PREWARM_DIR="$SERVICE_TEST_DIR/prewarm"
 PREWARM_FILE="$PREWARM_DIR/prewarm.txt"
 PREWARM_DEFAULT_FILE="$REPO_DIR/root/usr/share/oxidns/prewarm.default.txt"
-export RULES_DIR RULES_BASELINE_DIR PREWARM_DIR PREWARM_FILE PREWARM_DEFAULT_FILE
+OXIDNS_CONFIG="$SERVICE_TEST_DIR/listen.yaml"
+export RULES_DIR RULES_BASELINE_DIR PREWARM_DIR PREWARM_FILE PREWARM_DEFAULT_FILE OXIDNS_CONFIG
 . "$REPO_DIR/root/usr/libexec/rpcd/luci.oxidns" >/dev/null
 OXIDNS_BIN="$SERVICE_TEST_DIR/oxidns"
 TMP_ROOT="$SERVICE_TEST_DIR"
@@ -335,5 +339,7 @@ assert_result 'v.ok === true'
 test "$(cat "$SERVICE_TEST_DIR/events")" = "$(printf 'stop\nquery\nwait\nquery\nwait\nquery')"
 reset_service_case delayed 0
 printf '' | /bin/sh "$SERVICE_TEST_DIR/drive.sh" prewarm_read > "$SERVICE_TEST_DIR/result" 2> "$SERVICE_TEST_DIR/error"
-assert_result 'v.ok === true && v.protocol === "udp" && v.server === "127.0.0.1" && v.port === "5333" && v.content.includes("github.com") && v.content.includes("chatgpt.com")'
+# The prewarm target must be the port the core config declares (:5335), not the
+# old hardcoded 5333 that pointed at nothing on a stock image.
+assert_result 'v.ok === true && v.protocol === "udp" && v.server === "127.0.0.1" && v.port === "5335" && v.listener_port === "5335" && v.port_mismatch === false && v.content.includes("github.com") && v.content.includes("chatgpt.com")'
 printf 'Service restart and prewarm checks passed\n'

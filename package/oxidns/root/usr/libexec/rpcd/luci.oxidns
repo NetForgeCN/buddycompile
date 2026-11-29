@@ -4103,18 +4103,55 @@ emit_rules_restore_locked() {
 	printf '}\n'
 }
 
+# Port the OxiDNS core actually listens on, read from its own config. The
+# prewarm target must match it; the old fixed default (5333) did not match the
+# config.yaml shipped in the image (listen ":5335") and warmed a closed port.
+detect_listener_port() {
+	LP_CFG="${OXIDNS_CONFIG:-}"
+	[ -n "$LP_CFG" ] || LP_CFG="$(uci -q get oxidns.main.config_path 2>/dev/null || true)"
+	[ -n "$LP_CFG" ] || LP_CFG=/etc/oxidns/config.yaml
+	[ -r "$LP_CFG" ] || return 1
+	awk '
+		/^[[:space:]]*listen:[[:space:]]*/ {
+			v = $2
+			gsub(/"/, "", v)
+			n = split(v, parts, ":")
+			if (parts[n] ~ /^[0-9]+$/ && parts[n] + 0 > 0 && parts[n] + 0 < 65536) {
+				print parts[n] + 0
+				exit
+			}
+		}
+	' "$LP_CFG"
+}
+
 load_prewarm_settings() {
 	PREWARM_ENABLED=1
 	PREWARM_PROTOCOL=udp
 	PREWARM_SERVER=127.0.0.1
-	PREWARM_PORT=5333
+	PREWARM_PORT=5335
+	PREWARM_LISTENER_PORT=""
+	PREWARM_PORT_MISMATCH=0
 	PREWARM_INTERVAL=3000
-	command -v uci >/dev/null 2>&1 || return 0
-	config_load oxidns
+	# Listener detection does not need uci, and must run before the uci guard:
+	# it is the fallback value when the uci port is unset.
+	PREWARM_LISTENER_PORT="$(detect_listener_port 2>/dev/null || true)"
+	if ! command -v uci >/dev/null 2>&1; then
+		if [ -n "$PREWARM_LISTENER_PORT" ] && [ "$PREWARM_PORT" != "$PREWARM_LISTENER_PORT" ]; then
+			PREWARM_PORT_MISMATCH=1
+		fi
+		return 0
+	fi
+	# No config_load here: that is a /lib/functions.sh helper, and an rpcd object
+	# script does not source it. Calling it aborted load_prewarm_settings with
+	# "config_load: not found" under `set -e`, so prewarm_read / prewarm_save
+	# returned an empty reply (HTTP 500 in LuCI) on every device. The uci reads
+	# below are the only consumers; the call added nothing.
 	PREWARM_ENABLED="$(uci -q get oxidns.prewarm.enabled 2>/dev/null || printf '1')"
 	PREWARM_PROTOCOL="$(uci -q get oxidns.prewarm.protocol 2>/dev/null || printf 'udp')"
 	PREWARM_SERVER="$(uci -q get oxidns.prewarm.server 2>/dev/null || printf '127.0.0.1')"
-	PREWARM_PORT="$(uci -q get oxidns.prewarm.port 2>/dev/null || printf '5333')"
+	# An unset port means "follow the listener" (the factory default is empty).
+	PREWARM_PORT="$(uci -q get oxidns.prewarm.port 2>/dev/null || true)"
+	[ -n "$PREWARM_PORT" ] || PREWARM_PORT="${PREWARM_LISTENER_PORT:-5335}"
 	PREWARM_INTERVAL="$(uci -q get oxidns.prewarm.interval 2>/dev/null || printf '3000')"
 	case "$PREWARM_ENABLED" in
 		0|1) ;;
@@ -4136,13 +4173,17 @@ load_prewarm_settings() {
 			;;
 	esac
 	case "$PREWARM_PORT" in
-		''|*[!0-9]*) PREWARM_PORT=5333 ;;
+		''|*[!0-9]*) PREWARM_PORT="${PREWARM_LISTENER_PORT:-5335}" ;;
 		*)
 			if [ "$PREWARM_PORT" -lt 1 ] || [ "$PREWARM_PORT" -gt 65535 ]; then
-				PREWARM_PORT=5333
+				PREWARM_PORT="${PREWARM_LISTENER_PORT:-5335}"
 			fi
 			;;
 	esac
+	[ -n "$PREWARM_PORT" ] || PREWARM_PORT=5335
+	if [ -n "$PREWARM_LISTENER_PORT" ] && [ "$PREWARM_PORT" != "$PREWARM_LISTENER_PORT" ]; then
+		PREWARM_PORT_MISMATCH=1
+	fi
 	case "$PREWARM_INTERVAL" in
 		''|*[!0-9]*) PREWARM_INTERVAL=3000 ;;
 		*)
@@ -4193,6 +4234,12 @@ emit_prewarm_read() {
 	json_string "$(lan_ipv4_address)"
 	printf ',"port":'
 	json_string "$PREWARM_PORT"
+	# The UI warns when the warm target is not the port the core listens on:
+	# that combination warms nothing and used to look successful.
+	printf ',"listener_port":'
+	json_string "$PREWARM_LISTENER_PORT"
+	printf ',"port_mismatch":'
+	json_bool "$PREWARM_PORT_MISMATCH"
 	printf ',"interval":'
 	json_string "$PREWARM_INTERVAL"
 	printf ',"content":'
