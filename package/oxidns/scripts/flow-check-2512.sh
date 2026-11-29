@@ -106,7 +106,10 @@ SET="$(printf '{"username":"%s","password":"%s"}' "$guser" "$gpass" | "$RPC" cal
 echo "$SET"
 if has "$SET" '"configured":true'; then ok "credentials_set reports configured"; else bad "credentials_set did not configure"; fi
 if has "$SET" '"source":"file"'; then ok "source=file"; else bad "source is not file"; fi
-if has "$SET" '"file_mode":"0600"'; then ok "credential file mode 0600"; else bad "credential file mode is not 0600"; fi
+case "$(field "$SET" file_mode)" in
+	600|0600) ok "status reports mode 600" ;;
+	*) bad "status reports mode $(field "$SET" file_mode) (want 600)" ;;
+esac
 if [ -f "$AUTHF" ]; then
 	ok "credential file exists: $(ls -l "$AUTHF")"
 	perms="$(ls -l "$AUTHF" | cut -c1-10)"

@@ -127,11 +127,15 @@ EOF
 cat > "$SERVICE_TEST_DIR/bin/date" <<'EOF'
 #!/bin/sh
 set -eu
+# Only the epoch form is meaningful here: the tested code uses it to compute
+# timeouts. The ISO form is tolerated because host tooling that runs under this
+# PATH (container/sandbox wrappers around rm, for instance) asks for a
+# human-readable timestamp and would otherwise print noise into the results.
 case "$*" in
-	*+%s*) ;;
+	*+%s*) cat "$SERVICE_TEST_DIR/clock" ;;
+	*%Y-%m-%dT%H:%M:%S*) printf '1970-01-01T00:00:00\n' ;;
 	*) echo "unexpected date invocation: $*" >&2; exit 1 ;;
 esac
-cat "$SERVICE_TEST_DIR/clock"
 EOF
 cat > "$SERVICE_TEST_DIR/bin/logger" <<'EOF'
 #!/bin/sh
@@ -173,9 +177,11 @@ case "$1" in
 	*) exit 1 ;;
 esac
 EOF
-# Fixture for prewarm listener detection: the core config declares its port,
-# prewarm must follow it instead of a hardcoded default.
-printf 'plugins:\n  - type: udp_server\n    args:\n      listen: ":5335"\n' > "$SERVICE_TEST_DIR/listen.yaml"
+# Fixture for prewarm listener detection: the api block declares its own
+# listener (":9199") and the DNS plugin declares another, with a quoted type as
+# a real-world config may. prewarm must pick the plugin's port, and neither the
+# api block nor the quotes may fool it.
+printf 'api:\n  listen: ":9199"\nplugins:\n  - tag: udp\n    type: "udp_server"\n    args:\n      listen: "0.0.0.0:5335"\n' > "$SERVICE_TEST_DIR/listen.yaml"
 printf '#!/bin/sh\nexit 0\n' > "$SERVICE_TEST_DIR/oxidns"
 chmod 755 "$SERVICE_TEST_DIR/init" "$SERVICE_TEST_DIR/oxidns" "$SERVICE_TEST_DIR/bin/"*
 

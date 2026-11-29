@@ -22,7 +22,13 @@ if [ -z "$ROOT" ] && [ -n "${OPENWRT_DIR:-}" ]; then
 	done
 fi
 if [ -z "$ROOT" ] && [ -n "${OPENWRT_DIR:-}" ]; then
-	TGZ="$(ls "$OPENWRT_DIR"/bin/targets/*/*/rootfs.tar.gz 2>/dev/null | head -n 1)"
+	# Prefer the container/targz rootfs, then any *rootfs.tar.gz: the packaged
+	# image is exactly what a user flashes, unlike a partially populated build
+	# tree root.
+	for pat in targz-rootfs.tar.gz rootfs.tar.gz; do
+		TGZ="$(ls "$OPENWRT_DIR"/bin/targets/*/*/*"$pat" 2>/dev/null | head -n 1)"
+		if [ -n "$TGZ" ]; then break; fi
+	done
 	if [ -n "$TGZ" ]; then
 		ROOT="$WORK/root"
 		mkdir -p "$ROOT"
