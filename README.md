@@ -36,9 +36,10 @@ git clone https://github.com/NetForgeCN/buddycompile.git && cd buddycompile   # 
 sh scripts/build.sh --stage env                            # 1. 装依赖（幂等，不需要 OpenWrt 目录）
 sh scripts/build.sh --stage sources <openwrt-dir>          # 2. clone OpenWrt+feeds、删官方 geodata、注入全部包
 sh scripts/build.sh --stage config  <openwrt-dir> menuconfig  # 3. 选 Target=x86/64 与包，Save & Exit
-sh scripts/build.sh --stage build   <openwrt-dir> 8        # 4. prepare → make download → make -j8
+sh scripts/build.sh --stage build   <openwrt-dir> 8        # 4. prepare → 内核片段补丁 → make download → make -j8
 ```
 
+- 第 4 步会自动把三项固定内核片段写入 `<openwrt-dir>/target/linux/x86/config-<版本>`：`CONFIG_NETKIT=y`、`# CONFIG_X86_NATIVE_CPU is not set`、`# CONFIG_X86_SGX is not set`。这是内核 `oldconfig` 的非交互补丁：新符号提前写死，构建时不会再停下来问。变更状态写入 `<openwrt-dir>/.buddy-diy-state.env`；`KERNEL_CHANGED=1` 时会先执行 `make target/linux/clean`，确保旧内核缓存不会盖掉新配置。要改清单请改 `scripts/kernel-config.sh` 中的固定 `set --`。
 - 第 1+2 步可合并为 `sh scripts/build.sh --all <openwrt-dir>`（跑完停在 menuconfig 前）。
 - 第 3 步也可导入现成 config：`sh scripts/build.sh --stage config <openwrt-dir> from /path/to/config`。
 - 第 4 步失败会自动串行 `make -j1 V=s` 重试以暴露真实错误。
