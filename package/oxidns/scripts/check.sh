@@ -2,6 +2,22 @@
 
 set -eu
 
+# Assertions below use paths relative to the package root, so anchor on this
+# file rather than on the caller's cwd (buddycompile runs it from the repo
+# root, and the vendored snapshot also gets checked from elsewhere).
+cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+# node carries the JS syntax, JSON, PO and pin assertions. A missing tool must
+# never look like a pass, but it must not stop the shell/grep guards either --
+# the snapshot builds are validated on hosts that only have a minimal sh.
+if command -v node >/dev/null 2>&1; then
+	HAVE_NODE=1
+else
+	HAVE_NODE=0
+	echo "SKIP: node not found, JS/JSON/PO assertions will not run" >&2
+fi
+
+if [ "$HAVE_NODE" = 1 ]; then
 node -e "const fs=require('fs'),d='htdocs/luci-static/resources/view/oxidns'; for (const f of fs.readdirSync(d).filter(x=>x.endsWith('.js')).map(x=>d+'/'+x).concat(fs.readdirSync(d+'/parts').filter(x=>x.endsWith('.js')).map(x=>d+'/parts/'+x))) new Function(fs.readFileSync(f,'utf8'));"
 node -e "for (const f of ['root/usr/share/luci/menu.d/luci-app-oxidns.json','root/usr/share/rpcd/acl.d/luci-app-oxidns.json','root/usr/share/oxidns/targets.json','root/usr/share/oxidns/runtime-pins.json']) JSON.parse(require('fs').readFileSync(f,'utf8'));"
 node <<'NODE'
@@ -95,6 +111,7 @@ done
 node scripts/po2lmo.mjs po/zh_Hans/oxidns.po "${TMPDIR:-/tmp}/oxidns.zh-cn.lmo"
 test -s "${TMPDIR:-/tmp}/oxidns.zh-cn.lmo"
 rm -f "${TMPDIR:-/tmp}/oxidns.zh-cn.lmo"
+fi
 if command -v msgfmt >/dev/null 2>&1; then
 	msgfmt --check po/zh_Hans/oxidns.po -o /dev/null
 fi
@@ -503,6 +520,11 @@ grep -q "rules-v\$(PKG_VERSION)" oxidns-rules-baseline/Makefile || {
 	echo "rules baseline PKG_SOURCE_URL must use rules-v\$(PKG_VERSION)" >&2
 	exit 1
 }
+# These two blocks assert properties of THIS repo's GitHub workflows. The
+# buddycompile snapshot vendors the package with .github/ deliberately stripped
+# (pin-sources.py ALWAYS_SKIP), so the files are absent there by design: skip
+# loudly instead of failing a check that cannot possibly read them.
+if [ -d .github/workflows ]; then
 # The workflow summary prints the values a maintainer must copy into the
 # Makefile; fail if those labels drift.
 grep -q 'PKG_VERSION:=\${VERSION}' .github/workflows/rules-release.yml || {
@@ -537,6 +559,9 @@ for workflow in .github/workflows/*.yml; do
 		exit 1
 	}
 done
+else
+	echo "skip .github workflow assertions (workflows are not vendored here)"
+fi
 
 # [licenses] core carries the upstream license, rules use a valid SPDX
 # expression, and the vendored CodeMirror MIT license ships in metadata.
@@ -555,6 +580,7 @@ grep -q 'oxidns-codemirror/LICENSE' Makefile || {
 
 # [targets] Buildroot mapping and runtime targets.json must not drift; the
 # Makefile's TARGET MAP comment is the cross-check source.
+if [ "$HAVE_NODE" = 1 ]; then
 node <<'NODE'
 const fs = require('fs');
 const mk = fs.readFileSync('oxidns-core/Makefile', 'utf8');
@@ -579,11 +605,13 @@ if (!guard || !/PKG_SOURCE_URL:=/.test(guard[1]))
 if (/^PKG_SOURCE_URL:=/m.test(mk.replace(guard[0], '')))
 	throw new Error('PKG_SOURCE_URL must not be declared outside the OXIDNS_PKG_HASH guard');
 NODE
+fi
 
 # [poll] LuCI poll.start() runs step() immediately on add(). A refresh callback
 # that unregisters itself while detach-checking kills the loop before the view
 # is ever inserted; registration must also wait for the post-mount setTimeout.
 # Tabbed panels must additionally stop polling when their tab becomes inactive.
+if [ "$HAVE_NODE" = 1 ]; then
 node <<'NODE'
 const fs = require('fs');
 const base = 'htdocs/luci-static/resources/view/oxidns';
@@ -690,6 +718,7 @@ catch (e) {
 if (!rejected)
 	throw new Error('poll validator accepted add() outside post-mount setTimeout');
 NODE
+fi
 
 # [build-rules] Negative fixtures for the validators. These must fail on
 # malformed input; a validator that accepts everything is worse than none.
@@ -807,6 +836,7 @@ grep -q 'rollback' root/usr/libexec/rpcd/luci.oxidns || {
 
 # [runtime trust root] pin manifest must be well-formed and self-consistent
 # with the build-time hashes; rpcd must fail closed when no pin is present.
+if [ "$HAVE_NODE" = 1 ]; then
 node <<'NODE'
 const fs = require('fs');
 const pins = JSON.parse(fs.readFileSync('root/usr/share/oxidns/runtime-pins.json', 'utf8'));
@@ -826,6 +856,7 @@ for (const [, hash] of coreMk.matchAll(/PKG_HASH:=([0-9a-f]{64})/g)) {
 }
 throw new Error('core.sha256 must match a PKG_HASH pinned in oxidns-core/Makefile');
 NODE
+fi
 if ! grep -q 'release_pin_required' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "runtime updates must fail closed when no pin is available" >&2
 	exit 1
@@ -848,4 +879,12 @@ if ! awk '/^default_api_listen\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
 	root/usr/libexec/rpcd/luci.oxidns | grep -q '127.0.0.1'; then
 	echo "API listen fallback must be loopback, not 0.0.0.0" >&2
 	exit 1
+fi
+
+# The shell guards above run unconditionally. If node was absent, report that
+# with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a
+# skipped assertion can never be read as a pass.
+if [ "$HAVE_NODE" = 0 ]; then
+	echo "check.sh: node is required for the JS/JSON/PO/pin assertions; install nodejs and re-run" >&2
+	exit 2
 fi
