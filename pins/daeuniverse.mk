@@ -2,17 +2,17 @@
 # Binaries are vendored in vendor/daeuniverse/ (immutable git objects).
 # prepare.sh copies them into OpenWrt's dl/ so builds never hit the
 # mutable upstream release. DAEU_UPSTREAM_* is provenance only.
-DAEU_TAG:=daeuniverse_2.0.0-r2_honk_2026.11.28_912157f_dae_2026.11.28_a2cc108
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.0-r2_honk_2026.11.28_912157f_dae_2026.11.28_a2cc108/
+DAEU_TAG:=daeuniverse_2.0.0-r2_honk_2026.11.29_2906442_dae_2026.11.29_485e30e
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.0-r2_honk_2026.11.29_2906442_dae_2026.11.29_485e30e/
 DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.0-r2-openwrt-25.12.6.apk
 DAEU_VERSION_LUCI:=2.0.0
-DAEU_HASH_LUCI:=ca71842a9e72c57317efbb66cb70dbbcd87d87dd47ed45cee4c3496624980de0
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.333.07035.57949fc-openwrt-25.12.6.apk
-DAEU_VERSION_I18N:=26.333.07035
-DAEU_HASH_I18N:=a8da6d35a6144bced513460300a0c58b67c7650bdbd300a1e9fde23e749b02dd
-DAEU_ASSET_HONK:=honk-2026.11.28.912157f-r1-x86_64-openwrt-25.12.6.apk
-DAEU_VERSION_HONK:=2026.11.28
-DAEU_HASH_HONK:=be034504cd27a5a75645264911cc8ce3c353c9c242a163cdc5affb69938ec3f7
-DAEU_ASSET_DAE:=dae-2026.11.28.a2cc108-r1-x86_64-openwrt-25.12.6.apk
-DAEU_VERSION_DAE:=2026.11.28
-DAEU_HASH_DAE:=7516b81d1c5db501048b9788c0e4bfe8dc4d13f5e1d67d71f13837573be5f469
+DAEU_HASH_LUCI:=5d3d5d5ae358bfc751591b8aaf6b31e2e55ccc284364f7b2c983a9a53fb9da7c
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.333.34418.29906c9-openwrt-25.12.6.apk
+DAEU_VERSION_I18N:=26.333.34418
+DAEU_HASH_I18N:=9fe226378ba7990c359b5e3aa242d308b5375afe658047f1ea051ce78d6aac1f
+DAEU_ASSET_HONK:=honk-2026.11.29.2906442-r1-x86_64-openwrt-25.12.6.apk
+DAEU_VERSION_HONK:=2026.11.29
+DAEU_HASH_HONK:=0298dcde47c7c8f87ca37bca8edb5e9d782ff05b5184a0117da59d2cd028a7ad
+DAEU_ASSET_DAE:=dae-2026.11.29.485e30e-r1-x86_64-openwrt-25.12.6.apk
+DAEU_VERSION_DAE:=2026.11.29
+DAEU_HASH_DAE:=68c1c16e5a0a79c7938be92b1c50bc7eea86802262aed5956e8236dc96500581
