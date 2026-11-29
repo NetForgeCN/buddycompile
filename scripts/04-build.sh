@@ -6,6 +6,8 @@ OWRT_DIR=${1:?usage: 04-build.sh <openwrt-dir>}
 JOBS=${2:-$(nproc)}
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib-host.sh
+. "$KIT_DIR/scripts/lib-host.sh"
 # shellcheck source=scripts/lib-config.sh
 . "$KIT_DIR/scripts/lib-config.sh"
 cd "$OWRT_DIR"

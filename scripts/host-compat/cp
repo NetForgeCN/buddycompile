@@ -1,0 +1,63 @@
+#!/bin/sh
+# cp(1) shim for hosts whose /bin/cp is uutils coreutils (Rust).
+#
+# Ubuntu 25.10/26.04 and Fedora 42+ ship uutils coreutils by default. Its
+# `cp -R` DEREFERENCES symlinks, while GNU cp -R does not. OpenWrt's package
+# install step relies on GNU semantics:
+#
+#     cp -fpR $PKGDIR/. staging_dir/.../root-x86/
+#
+# Packages that ship absolute symlinks (e.g. /usr/bin/oxidns ->
+# /etc/oxidns/core/oxidns) then make uutils stat a path that only exists inside
+# the target root, and the build dies with:
+#
+#     cp: No such file or directory (os error 2)
+#     make[2]: *** [.../stamp/.<pkg>_installed] Error 1
+#
+# Observed on 2026-11-29 with uutils 0.12.0 while building oxidns-core and
+# base-files. Restore GNU behaviour by adding -P whenever a recursive copy is
+# requested and the caller did not ask for a specific link mode.
+#
+# This shim exits immediately (exec of the real cp, no extra work) and is only
+# put on PATH by scripts/lib-host.sh after uutils has been detected.
+
+REAL_CP="${OXIDNS_REAL_CP:-}"
+if [ -z "$REAL_CP" ]; then
+	for candidate in /usr/bin/cp /bin/cp /usr/local/bin/cp; do
+		[ -x "$candidate" ] || continue
+		case "$candidate" in
+			*"/host-compat/cp") continue ;;
+		esac
+		if [ "$candidate" -ef "$0" ] 2>/dev/null; then
+			continue
+		fi
+		REAL_CP="$candidate"
+		break
+	done
+fi
+[ -n "$REAL_CP" ] || { echo "cp-shim: cannot locate the real cp" >&2; exit 127; }
+
+add_no_deref=0
+for arg in "$@"; do
+	case "$arg" in
+		--) break ;;
+		--recursive) add_no_deref=1 ;;
+		--archive|--dereference|--no-dereference) add_no_deref=0 ;;
+		--*) ;;
+		-?*)
+			case "$arg" in
+				*[Rr]*) add_no_deref=1 ;;
+			esac
+			# Explicit link handling wins over the recursive default.
+			case "$arg" in
+				*[PLHad]*) add_no_deref=0 ;;
+			esac
+			;;
+		*) break ;;
+	esac
+done
+
+if [ "$add_no_deref" = 1 ]; then
+	exec "$REAL_CP" -P "$@"
+fi
+exec "$REAL_CP" "$@"
