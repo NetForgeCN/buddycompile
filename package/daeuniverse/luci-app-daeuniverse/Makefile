@@ -31,10 +31,15 @@ include $(INCLUDE_DIR)/package.mk
 # Resolve the patch path now: CURDIR is the package dir at parse time, but
 # make changes directory while running recipes.
 UCODE_PATCH := $(CURDIR)/patches/fix-ucode-export-function.sh
+# Small, idempotent robustness fixes on top of the official apk payload.
+# Each hunk no-ops once upstream carries the same fix. Do not merge upstream
+# files into the repo; see the patch header for the design rule.
+LUCI_PATCH := $(CURDIR)/patches/fix-luci-robustness.sh
 
 define Build/Prepare
 	$(call Repack/Prepare)
 	sh $(UCODE_PATCH) $(PKG_BUILD_DIR)/root
+	sh $(LUCI_PATCH) $(PKG_BUILD_DIR)/root
 endef
 Build/Configure = $(call Repack/Configure)
 Build/Compile = $(call Repack/Compile)
