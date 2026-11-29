@@ -89,4 +89,22 @@ done
 # right after prepare on 2026-11-28). Purge them so the next scan starts clean.
 find "$OWRT_DIR/tmp" -name '*.tmp' -delete 2>/dev/null || true
 
+# 5. Host CP shim for uutils coreutils (Ubuntu 25.10+/Fedora 42+).
+#    OpenWrt installs packages with `cp -fpR <pkgdir>/. <root>/` and its
+#    Makefile puts staging_dir/host/bin FIRST on PATH. uutils cp -R dereferences
+#    symlinks, so an absolute link such as /usr/bin/oxidns ->
+#    /etc/oxidns/core/oxidns makes it stat a host path that does not exist and
+#    the build dies with "cp: No such file or directory (os error 2)".
+#    Installing the shim there (not merely on our own PATH) is what makes it
+#    win inside make, which rewrites PATH from TARGET_PATH.
+if cp --version 2>/dev/null | grep -q uutils; then
+	HOST_BIN="$OWRT_DIR/staging_dir/host/bin"
+	mkdir -p "$HOST_BIN"
+	if ! cmp -s "$KIT_DIR/scripts/host-compat/cp" "$HOST_BIN/cp"; then
+		cp -f "$KIT_DIR/scripts/host-compat/cp" "$HOST_BIN/cp"
+		echo "prepare: installed cp shim for uutils coreutils into staging_dir/host/bin"
+	fi
+	chmod +x "$HOST_BIN/cp"
+fi
+
 echo "prepare: done"
