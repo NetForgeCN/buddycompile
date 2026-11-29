@@ -79,7 +79,9 @@ cfg_order_ok=1
 for spec in \
   'scripts/03-config.sh|make defconfig|make menuconfig' \
   'scripts/04-build.sh|make -j1 defconfig|download' \
-  '.github/workflows/build.yml|make defconfig|download'; do
+  '.github/workflows/build.yml|make defconfig|download' \
+  'scripts/04-build.sh|scripts/kernel-config.sh|download' \
+  '.github/workflows/build.yml|Apply kernel config fragments|Download sources'; do
   file=${spec%%|*}
   rest=${spec#*|}
   producer=${rest%%|*}
@@ -91,6 +93,8 @@ for spec in \
   fi
 done
 check "config consumers run defconfig first" "test '$cfg_order_ok' -eq 1"
+check "kernel config fragment patcher is complete" \
+  "test -x scripts/kernel-config.sh && grep -Fq 'CONFIG_NETKIT=y' scripts/kernel-config.sh && grep -Fq '# CONFIG_X86_NATIVE_CPU is not set' scripts/kernel-config.sh && grep -Fq '# CONFIG_X86_SGX is not set' scripts/kernel-config.sh && grep -Fq 'KERNEL_CHANGED' scripts/kernel-config.sh && grep -Fq 'target/linux/clean' scripts/04-build.sh && grep -Fq 'target/linux/clean' .github/workflows/build.yml"
 
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"

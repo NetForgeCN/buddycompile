@@ -75,6 +75,17 @@ jobs:
           echo "--- config summary ---"
           grep -E '^CONFIG_TARGET_x86|^CONFIG_PACKAGE_luci-app-' openwrt/.config | head -40 || true
 
+      - name: Apply kernel config fragments
+        run: |
+          set -eu
+          ./scripts/kernel-config.sh "$PWD/openwrt"
+          kchanged=$(sed -n 's/^KERNEL_CHANGED=\([01]\)$/\1/p' \
+            openwrt/.buddy-diy-state.env | tail -n 1 || true)
+          if [ "${kchanged:-0}" = 1 ]; then
+            (cd openwrt && make target/linux/clean) || \
+              echo "target/linux/clean failed (fresh tree, can ignore)"
+          fi
+
       - name: Download sources
         working-directory: openwrt
         run: make -j"$(nproc)" download

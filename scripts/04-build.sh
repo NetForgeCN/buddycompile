@@ -49,6 +49,23 @@ fi
 trap - HUP INT TERM
 config_reconcile "$_cfg_prev" "4/4"
 
+# Apply the fixed kernel config fragments before any target/linux oldconfig
+# runs. This is the suite-style non-interactive mechanism: NETKIT and the two
+# x86 options are written explicitly so kernel configuration never prompts.
+echo "[4/4] applying kernel config fragments"
+sh "$KIT_DIR/scripts/kernel-config.sh" "$OWRT_DIR"
+
+KERNEL_CHANGED=0
+if [ -f .buddy-diy-state.env ]; then
+	# Never source build-tree state; read only the whitelisted value.
+	_kchanged=$(sed -n 's/^KERNEL_CHANGED=\([01]\)$/\1/p' .buddy-diy-state.env | tail -n 1 || true)
+	[ -z "$_kchanged" ] || KERNEL_CHANGED=$_kchanged
+fi
+if [ "$KERNEL_CHANGED" = 1 ]; then
+	echo "[4/4] kernel config changed — cleaning kernel build dir"
+	make target/linux/clean || echo "[4/4] WARNING: target/linux/clean failed" >&2
+fi
+
 echo "[4/4] downloading sources (jobs=$JOBS)"
 if ! make -j"$JOBS" download; then
 	echo "[4/4] parallel download failed — retrying serially (V=s) to reveal the real error" >&2
