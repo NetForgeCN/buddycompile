@@ -38,11 +38,16 @@ fi
 [ -n "$REAL_CP" ] || { echo "cp-shim: cannot locate the real cp" >&2; exit 127; }
 
 add_no_deref=0
+has_force=0
+seen_end_of_options=0
 for arg in "$@"; do
+	[ "$seen_end_of_options" = 1 ] && break
 	case "$arg" in
-		--) break ;;
+		--) seen_end_of_options=1 ;;
 		--recursive) add_no_deref=1 ;;
 		--archive|--dereference|--no-dereference) add_no_deref=0 ;;
+		--force) has_force=1 ;;
+		--remove-destination) has_force=0 ;;
 		--*) ;;
 		-?*)
 			case "$arg" in
@@ -52,12 +57,27 @@ for arg in "$@"; do
 			case "$arg" in
 				*[PLHad]*) add_no_deref=0 ;;
 			esac
+			case "$arg" in
+				*f*) has_force=1 ;;
+				*n*) has_force=0 ;;
+			esac
 			;;
 		*) break ;;
 	esac
 done
 
-if [ "$add_no_deref" = 1 ]; then
-	exec "$REAL_CP" -P "$@"
+# uutils parses options LEFT TO RIGHT and a later -f re-enables "open through the
+# destination symlink", so these flags must be APPENDED, never prepended:
+#   cp -P --remove-destination -fpR  -> still fails
+#   cp -P -fpR --remove-destination  -> works
+# `-f` alone is also not enough: when the destination already holds a symlink,
+# uutils opens through it even with -P, and the (not yet existing) target yields
+# ENOENT. --remove-destination unlinks each destination entry first, which is
+# what makes re-installing an already-installed package succeed.
+if [ "$add_no_deref" = 1 ] && [ "$seen_end_of_options" = 0 ]; then
+	if [ "$has_force" = 1 ]; then
+		exec "$REAL_CP" "$@" -P --remove-destination
+	fi
+	exec "$REAL_CP" "$@" -P
 fi
 exec "$REAL_CP" "$@"
