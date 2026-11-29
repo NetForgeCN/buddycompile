@@ -60,7 +60,7 @@ Prewarming walks the domain list and sends A and AAAA queries to the selected Ox
 | Item | Default |
 |---|---|
 | Enabled | yes |
-| Target | `udp://127.0.0.1:5333` |
+| Target | `udp://127.0.0.1:5335` (follows `listen` in `config.yaml`) |
 | Interval | 3000 seconds (~50 minutes) |
 | List | 75 bundled domains, editable in the page |
 | Concurrency | 4 |
@@ -81,7 +81,7 @@ Verify it:
 ```sh
 logread -t oxidns-prewarm              # per-pass results
 /usr/libexec/oxidns-prewarm --once     # run one pass manually
-dig @127.0.0.1 -p 5333 youtube.com A   # confirm the listener responds
+dig @127.0.0.1 -p 5335 youtube.com A   # confirm the listener responds (use the port from config.yaml)
 ```
 
 ## Rule baseline
