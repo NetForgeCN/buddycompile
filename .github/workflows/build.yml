@@ -83,6 +83,15 @@ jobs:
         working-directory: openwrt
         run: make -j"$(nproc)" || make -j1 V=s
 
+      # Run the shipped OxiDNS credential/upload code out of the built rootfs
+      # with only that image's busybox on PATH. This is the only check that
+      # proves the 25.12 paths (no od/base64/openssl) still work after a real
+      # build; it takes seconds and finds the rootfs itself.
+      - name: Runtime check on the built rootfs
+        run: sh package/oxidns/scripts/runtime-check-2512.sh
+        env:
+          OPENWRT_DIR: ${{ github.workspace }}/openwrt
+
       - name: Collect artifacts
         run: |
           set -eu
