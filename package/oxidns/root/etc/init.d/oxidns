@@ -18,6 +18,20 @@ PREWARM_DIR="${PREWARM_DIR:-/etc/oxidns}"
 PREWARM_FILE="$PREWARM_DIR/prewarm.txt"
 PREWARM_DEFAULT_FILE="${PREWARM_DEFAULT_FILE:-/usr/share/oxidns/prewarm.default.txt}"
 AUTH_LIB="${OXIDNS_AUTH_LIB:-/usr/libexec/oxidns-auth}"
+# Same fail-closed defaults as luci.oxidns: a missing loader must leave the
+# service without API credentials (procd then starts it credential-less and
+# system_log/warm paths keep working) rather than aborting start_service on
+# "load_api_credentials: command not found".
+AUTH_FILE="${OXIDNS_AUTH_FILE:-/etc/oxidns/api-auth.env}"
+AUTH_FILE_PRESENT=0
+AUTH_FILE_SAFE=0
+AUTH_FILE_MODE=''
+API_USER=''
+API_PASS=''
+load_api_credentials() {
+	API_USER=''
+	API_PASS=''
+}
 [ -r "$AUTH_LIB" ] && . "$AUTH_LIB"
 # All rule files come from the baseline package / Rules page subscription
 # archive; there are no hand-maintained local policy lists.
