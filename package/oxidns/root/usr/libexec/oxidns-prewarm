@@ -46,12 +46,15 @@ log() {
 # (listen ":5335"), so every warm pass hit a closed port while still exiting 0.
 detect_listener_port() {
 	[ -r "$CONFIG_PATH" ] || return 1
+	# Only a DNS listener counts: the api block has its own `listen:` (":9199").
 	awk '
-		/^[[:space:]]*listen:[[:space:]]*/ {
-			v = $2
+		/type:[[:space:]]/ { t = $NF; gsub(/"/, "", t); next }
+		/listen:[[:space:]]/ {
+			v = $NF
 			gsub(/"/, "", v)
 			n = split(v, parts, ":")
-			if (parts[n] ~ /^[0-9]+$/ && parts[n] + 0 > 0 && parts[n] + 0 < 65536) {
+			if (t ~ /_server$/ && parts[n] ~ /^[0-9]+$/ &&
+			    parts[n] + 0 > 0 && parts[n] + 0 < 65536) {
 				print parts[n] + 0
 				exit
 			}

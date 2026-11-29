@@ -4111,12 +4111,16 @@ detect_listener_port() {
 	[ -n "$LP_CFG" ] || LP_CFG="$(uci -q get oxidns.main.config_path 2>/dev/null || true)"
 	[ -n "$LP_CFG" ] || LP_CFG=/etc/oxidns/config.yaml
 	[ -r "$LP_CFG" ] || return 1
+	# Only a DNS listener counts. The api block also has a `listen:` (default
+	# ":9199"), and taking the first one made prewarm target the HTTP API.
 	awk '
-		/^[[:space:]]*listen:[[:space:]]*/ {
-			v = $2
+		/type:[[:space:]]/ { t = $NF; gsub(/"/, "", t); next }
+		/listen:[[:space:]]/ {
+			v = $NF
 			gsub(/"/, "", v)
 			n = split(v, parts, ":")
-			if (parts[n] ~ /^[0-9]+$/ && parts[n] + 0 > 0 && parts[n] + 0 < 65536) {
+			if (t ~ /_server$/ && parts[n] ~ /^[0-9]+$/ &&
+			    parts[n] + 0 > 0 && parts[n] + 0 < 65536) {
 				print parts[n] + 0
 				exit
 			}
