@@ -2,17 +2,17 @@
 # Binaries are vendored in vendor/daeuniverse/ (immutable git objects).
 # prepare.sh copies them into OpenWrt's dl/ so builds never hit the
 # mutable upstream release. DAEU_UPSTREAM_* is provenance only.
-DAEU_TAG:=daeuniverse_2.0.0-r4_honk_2026.11.29_2906442_dae_2026.11.29_458e278
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.0-r4_honk_2026.11.29_2906442_dae_2026.11.29_458e278/
+DAEU_TAG:=daeuniverse_2.0.0-r4_honk_2026.11.30_01665ff_dae_2026.11.30_401068d
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.0-r4_honk_2026.11.30_01665ff_dae_2026.11.30_401068d/
 DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.0-r4-openwrt-25.12.6.apk
 DAEU_VERSION_LUCI:=2.0.0
-DAEU_HASH_LUCI:=47740b5cb7244abde703c817a8d170ce0501947cfb7d6dcd08698359d43bca67
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.334.27978.ffe1f4d-openwrt-25.12.6.apk
-DAEU_VERSION_I18N:=26.334.27978
-DAEU_HASH_I18N:=a038470d77e1c7e1b09f6eb6f6e415800e9c1021b9d6a9253b512342f416cea4
-DAEU_ASSET_HONK:=honk-2026.11.29.2906442-r1-x86_64-openwrt-25.12.6.apk
-DAEU_VERSION_HONK:=2026.11.29
-DAEU_HASH_HONK:=65d3c65d4c8f6f0b034b232d5e453ae3b216a66eb4f7993d65eae5ac21efdda2
-DAEU_ASSET_DAE:=dae-2026.11.29.458e278-r1-x86_64-openwrt-25.12.6.apk
-DAEU_VERSION_DAE:=2026.11.29
-DAEU_HASH_DAE:=133d4e388c86f2eaf05c121cd84e4354318dc98b7a899b1a7315013f64348ee4
+DAEU_HASH_LUCI:=5de61aca874e434866db88cc37e3f187497f602dfcf13c2052a0dbd93190e5d3
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.334.31112.ce5d5e8-openwrt-25.12.6.apk
+DAEU_VERSION_I18N:=26.334.31112
+DAEU_HASH_I18N:=56b258136e69b13ee7030c9a529e27c09f3b30aa472d66fa58581a1219c37b6e
+DAEU_ASSET_HONK:=honk-2026.11.30.01665ff-r1-x86_64-openwrt-25.12.6.apk
+DAEU_VERSION_HONK:=2026.11.30
+DAEU_HASH_HONK:=3a357bb988239d977ba8ffa9c5fe0379801ef46496963c5baeff23d9d6a08f56
+DAEU_ASSET_DAE:=dae-2026.11.30.401068d-r1-x86_64-openwrt-25.12.6.apk
+DAEU_VERSION_DAE:=2026.11.30
+DAEU_HASH_DAE:=07b25c2e210efac3895238ec810ca6cc09e7542dc3ffd3efcd5e18071ee41903
