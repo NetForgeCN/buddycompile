@@ -122,16 +122,18 @@ python3 scripts/verify-bundle.py     # 静态检查：pin / hash / +lucky / 零�
 python3 scripts/bump-version.py      # 手动检查官网最新版（已是最新则不动）
 ```
 
-前端回归用真实 25.12 LuCI 客户端（jsdom，只伪造 ubus 传输）驱动整页：
+前端回归用真实 25.12 LuCI 客户端（jsdom，只伪造 ubus 传输）驱动整页，47 条断言：
 
 ```bash
 npm install --prefix /tmp/luci-check jsdom
 LUCI_RES=/path/to/openwrt/feeds/luci/modules/luci-base/htdocs/luci-static/resources \
   node scripts/luci-client-check.mjs
-# jsdom 若不在 Node 解析路径里：ln -s /tmp/luci-check/node_modules scripts/node_modules
+# jsdom 若不在 Node 解析路径里：ln -s /tmp/luci-check/node_modules node_modules
 ```
 
-`--sabotage` 会还原「不先停服务就写配置」的旧顺序，用来证明测试不是空转：40/40 变 30/41。
+`--sabotage` 会还原「不先停服务就写配置」的旧顺序，用来证明测试不是空转：47/47 变 37/48。
+
+CI（`.github/workflows/verify.yml`）现在也跑这套：先按 `.github/luci-pin` 里钉住的 commit 浅取目标 LuCI 客户端、装同文件钉住版本的 jsdom，再以 `LUCI_REQUIRE=1` 调 `sh scripts/check.sh`。此前这个 workflow 只做四个语法/契约步骤，`check.sh` 从未在 CI 里执行过，等于静态断言和整页 DOM 断言都只有本地跑。`LUCI_REQUIRE=1` 的作用是把"缺 jsdom / 缺 LuCI 树"（脚本 exit 2）从跳过升级为失败——本地不设它，没有 jsdom 的机器照样能跑；CI 里既然装好了，跳过只可能是环境坏了。升级目标 OpenWrt 版本时改 `.github/luci-pin` 一处即可（与 hevsocks5、oxidns 共用同一个 LuCI commit）。
 
 编译后确认核心真的在固件里：
 
