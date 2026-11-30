@@ -132,7 +132,7 @@ CI 带三级缓存，冷构建之后的 run 会显著变快：
 ## 校验与排错
 
 ```sh
-sh scripts/verify.sh          # 全量校验（含下面三个行为测试），CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（含下面五个行为测试），CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
@@ -146,6 +146,8 @@ sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH
 | `scripts/test-lib-atomic.py` | 事务发布：中途失败后**旧文件内容被恢复**（而不是被删掉）；回滚再失败时 staging 与备份被保留；commit 前不落盘 |
 | `scripts/test-collect.sh` | 产物收集：清单不含自身、上游 `sha256sums` 未被覆盖、篡改的产物会让校验失败、空构建会报错 |
 | `scripts/test-openwrt-pin.sh` | 源码 pin：tag 被重发到别的 commit 时**必须失败**，短 sha / 缺失 pin 文件也必须失败 |
+| `scripts/test-sync-restore.sh` | `sync.sh` 的 `.config`：defconfig 中途失败时**截断的配置被旧内容换回**；成功时**保留 defconfig 结果**（否则依赖 `select` 会丢）、并把差异打出来 |
+| `scripts/test-cp-shim.sh` | 宿主 `cp` 垫片：装不上时 **`prepare.sh` 必须失败并指出是宿主工具链**；能装上时替换掉 `staging_dir/host/bin/cp` 且重复执行幂等；**非 uutils 主机（不需要垫片）不能被误判为失败** |
 
 Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.is_relative_to`），版本不符时会在 import 阶段直接报错说明，而不是抛出难以定位的 `AttributeError`。
 

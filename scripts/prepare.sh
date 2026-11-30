@@ -96,6 +96,16 @@ find "$OWRT_DIR/tmp" -name '*.tmp' -delete 2>/dev/null || true
 #    See scripts/lib-host.sh for why the shim replaces staging_dir/host/bin/cp
 #    instead of merely sitting on our own PATH. 04-build.sh re-runs the
 #    installer after `make tools/install`, which restores the system symlink.
-install_cp_shim "$OWRT_DIR" || echo "prepare: WARNING: cp shim not installed" >&2
+#
+#    This used to print a warning and carry on -- the same swallow as the old
+#    `tools/install ... || true`. It is not cosmetic: without the shim the
+#    first package shipping an absolute symlink dies with
+#    "cp: No such file or directory (os error 2)", a message that points at
+#    the package, not at the host toolchain, and only after the build has
+#    spent an hour getting there. Fail here instead.
+install_cp_shim "$OWRT_DIR" || {
+	echo "prepare: ERROR: uutils cp detected but the shim could not be installed in $OWRT_DIR/staging_dir/host/bin" >&2
+	exit 1
+}
 
 echo "prepare: done"

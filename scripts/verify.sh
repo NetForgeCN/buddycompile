@@ -171,6 +171,8 @@ check "no step checksums its own output in place" \
 # --- build scripts do not swallow failures --------------------------------
 check "tools/install failures are surfaced" \
   "! grep -q 'tools/install >/dev/null 2>&1 || true' scripts/04-build.sh && ! grep -q 'tools/install) || true' .github/workflows/build.yml"
+check "the cp shim cannot be skipped silently" \
+  "! grep -qE 'install_cp_shim[^|]*\|\|[[:space:]]*echo' scripts/prepare.sh scripts/04-build.sh && grep -q 'prepare: ERROR: uutils cp detected' scripts/prepare.sh"
 check "both defconfig call sites restore the previous config" \
   "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh"
 
@@ -194,6 +196,10 @@ check "artifact collection hashes itself out (test-collect.sh)" \
   "sh scripts/test-collect.sh"
 check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh)" \
   "sh scripts/test-openwrt-pin.sh"
+check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
+  "sh scripts/test-sync-restore.sh"
+check "the host cp shim fails loudly, and only where it is needed (test-cp-shim.sh)" \
+  "sh scripts/test-cp-shim.sh"
 check "python helper declares its interpreter requirement" \
   "grep -q 'sys.version_info < (3, 9)' scripts/lib_atomic.py"
 
