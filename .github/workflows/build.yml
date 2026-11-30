@@ -4,6 +4,18 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    # A cold run costs ~2h of runner time, so only changes that can alter the
+    # image (packages, pins, config, build scripts) are worth queuing one.
+    # Documentation and unrelated CI edits used to start a full build too.
+    paths:
+      - 'configs/**'
+      - 'package/**'
+      - 'pins/**'
+      - 'vendor/**'
+      - 'manifest/**'
+      - 'scripts/**'
+      - 'Makefile'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
@@ -12,28 +24,46 @@ concurrency:
   group: buddycompile-x86_64-${{ github.ref }}
   cancel-in-progress: false
 
+# Third-party actions are pinned to a commit, not a moving tag: a tag like v4
+# can be re-pointed at any time and would then run code nobody reviewed. The
+# comment records the release the commit belongs to; renovate.json keeps the
+# pins current.
 jobs:
   # The authoritative OpenWrt .config must be supplied by the user at
   # configs/user.config. No config -> no firmware build; components are still
   # prepared in the repo and static checks still run.
   check-config:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       has_config: ${{ steps.check.outputs.has_config }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           persist-credentials: false
       - id: check
         run: |
-          if [ -s configs/user.config ]; then
-            echo "has_config=true" >> "$GITHUB_OUTPUT"
-            echo "Found configs/user.config ($(wc -l < configs/user.config) lines) - firmware build enabled"
-          else
+          set -eu
+          cfg=configs/user.config
+          if [ ! -s "$cfg" ]; then
             echo "has_config=false" >> "$GITHUB_OUTPUT"
             echo "configs/user.config not found or empty - firmware build skipped"
             echo "To build, put your OpenWrt .config at configs/user.config and push."
+            exit 0
           fi
+          # "not empty" is not "usable": a placeholder or a truncated file
+          # passed this gate before and burned a four-hour runner on a tree
+          # that cannot produce an x86_64 image.
+          if ! grep -qx 'CONFIG_TARGET_x86_64=y' "$cfg"; then
+            echo "::error file=$cfg::no CONFIG_TARGET_x86_64=y - this workflow only builds x86/64"
+            exit 1
+          fi
+          if grep -q 'Reference only' "$cfg"; then
+            echo "::error file=$cfg::this is the example file; write a real config"
+            exit 1
+          fi
+          echo "has_config=true" >> "$GITHUB_OUTPUT"
+          echo "Found $cfg ($(wc -l < "$cfg") lines, TARGET_x86_64) - firmware build enabled"
 
   build:
     needs: check-config
@@ -42,7 +72,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: Checkout buddycompile
-        uses: actions/checkout@v4
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           persist-credentials: false
 
@@ -56,8 +86,20 @@ jobs:
             python3-setuptools rsync zlib1g-dev file wget ccache
           # build-essential already pulls gcc/g++; no need to list them twice.
 
-      - name: Clone OpenWrt v25.12.6
-        run: git clone --depth 1 --branch v25.12.6 https://github.com/openwrt/openwrt.git openwrt
+      # The commit -- not the tag string -- is what every cache key below is
+      # built from, so a re-tagged release can never reuse a stale toolchain.
+      - name: Read the pinned OpenWrt revision
+        id: pin
+        run: |
+          set -eu
+          . scripts/lib-pins.sh
+          pins_load "$PWD"
+          echo "tag=$OPENWRT_TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$OPENWRT_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "OpenWrt $OPENWRT_TAG -> $OPENWRT_COMMIT"
+
+      - name: Fetch the pinned OpenWrt tree
+        run: sh scripts/openwrt-source.sh "$PWD/openwrt"
 
       # Cache keys must include the runner image version: staging_dir holds host
       # tools linked against that image's glibc, and a key without it would
@@ -71,40 +113,42 @@ jobs:
       # Download cache only. OpenWrt re-verifies every file in dl/ against
       # PKG_HASH, so a stale or tampered entry is rejected rather than trusted.
       - name: Restore download cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: openwrt/dl
-          key: dl-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-${{ hashFiles('configs/user.config', 'pins/*.mk') }}
+          key: dl-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config', 'pins/*.mk') }}
           restore-keys: |
-            dl-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-
-            dl-${{ runner.os }}-
+            dl-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-
+            dl-${{ runner.os }}-${{ steps.os.outputs.version }}-
 
       # Toolchain + host tools: the biggest single win (hours on a cold run).
       # The key carries the config hash so a target/package change starts a new
-      # entry; restore-keys still reuses an older entry, whose host side OpenWrt
-      # can use as-is and whose target side it rebuilds when it must.
+      # entry; restore-keys still reuses an older entry of the SAME OpenWrt
+      # commit, whose host side OpenWrt can use as-is and whose target side it
+      # rebuilds when it must.
       - name: Restore staging_dir cache
         id: staging
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: openwrt/staging_dir
-          key: staging-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-${{ hashFiles('configs/user.config') }}
+          key: staging-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config') }}
           restore-keys: |
-            staging-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-
-            staging-${{ runner.os }}-${{ steps.os.outputs.version }}-
+            staging-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-
 
       # run_id makes every run save a fresh snapshot while restore-keys falls
       # back to the newest earlier one -- a rolling ccache without the
-      # "cache key already exists, cannot save" dead end.
+      # "cache key already exists, cannot save" dead end. The fallback stays
+      # inside this OpenWrt commit and this config, so an unrelated entry can
+      # never be picked up just because it is newer.
       - name: Restore ccache
         id: ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: openwrt/.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('configs/user.config') }}-${{ github.run_id }}
+          key: ccache-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config') }}-${{ github.run_id }}
           restore-keys: |
-            ccache-${{ runner.os }}-${{ hashFiles('configs/user.config') }}-
-            ccache-${{ runner.os }}-
+            ccache-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config') }}-
+            ccache-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-
 
       - name: Prepare feeds and packages
         run: |
@@ -163,15 +207,22 @@ jobs:
       # `make tools/install` recreates staging_dir/host/bin/cp as a symlink to
       # the system cp -- so re-apply it right before the build, exactly as
       # scripts/04-build.sh does on the build machine.
+      #
+      # This used to run with `|| true`, which postponed a genuine failure to
+      # the first package install ("cp: No such file or directory"). A retry is
+      # the only concession; if the serial run fails too, the step fails.
       - name: Re-apply host cp shim after tools/install
         run: |
           set -eu
-          if cp --version 2>/dev/null | grep -q uutils; then
-            (cd openwrt && make -j"$(nproc)" tools/install) || true
-            sh scripts/prepare.sh "$PWD/openwrt"
-          else
+          if ! cp --version 2>/dev/null | grep -q uutils; then
             echo "system cp is GNU coreutils; no shim needed"
+            exit 0
           fi
+          if ! (cd openwrt && make -j"$(nproc)" tools/install); then
+            echo "::warning::parallel tools/install failed; retrying serially"
+            (cd openwrt && make -j1 V=s tools/install)
+          fi
+          sh scripts/prepare.sh "$PWD/openwrt"
 
       - name: Build firmware
         working-directory: openwrt
@@ -186,27 +237,14 @@ jobs:
         env:
           OPENWRT_DIR: ${{ github.workspace }}/openwrt
 
+      # Lives in scripts/ so the checklist runs in the test suite too; the
+      # inline version hashed its own output file.
       - name: Collect artifacts
-        run: |
-          set -eu
-          mkdir -p artifacts/packages
-          cp -a openwrt/bin/packages/. artifacts/packages/
-          found=0
-          for f in openwrt/bin/targets/x86/64/*; do
-            case "$f" in
-              *.img|*.img.gz|*kernel.bin|*rootfs.tar.gz|*manifest|*buildinfo|sha256sums|profiles.json) \
-                cp -a "$f" artifacts/; found=1 ;;
-            esac
-          done
-          [ "$found" -eq 1 ] || { echo "::error::no firmware image produced"; exit 1; }
-          # Upstream's own checksums are more authoritative than ours; keep
-          # both. SHA256SUMS covers every artifact we upload.
-          (cd artifacts && find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-          ls -lh artifacts
+        run: sh scripts/collect-artifacts.sh "$PWD/openwrt" "$PWD/artifacts"
 
       - name: Upload build log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: buddycompile-build-log
           path: |
@@ -216,7 +254,7 @@ jobs:
           retention-days: 7
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: buddycompile-x86_64-firmware
           path: artifacts/
@@ -230,7 +268,7 @@ jobs:
       - name: Save ccache
         if: always() && steps.ccache.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: openwrt/.ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
@@ -238,7 +276,7 @@ jobs:
       - name: Save staging_dir
         if: always() && steps.staging.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: openwrt/staging_dir
           key: ${{ steps.staging.outputs.cache-primary-key }}

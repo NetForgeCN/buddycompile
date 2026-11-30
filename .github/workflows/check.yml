@@ -17,7 +17,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Pinned to a commit: a moving tag would let an upstream change run
+      # unreviewed code with this repository's token.
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
       - run: sh scripts/verify.sh
       # verify.sh only asserts packaging/pinning. The OxiDNS 25.12 busybox
       # guards (postinst apk guard, no od/base64 in the credential path, cmp

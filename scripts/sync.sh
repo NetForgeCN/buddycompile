@@ -60,7 +60,15 @@ if [ -f .config ]; then
 		fi
 	}
 	trap restore_config HUP INT TERM
-	make -j1 defconfig >/dev/null
+	# A failed defconfig leaves .config truncated, and the old code just exited
+	# (`set -e`) with that file on disk: the next build then read a broken
+	# config. 04-build.sh always restored; this does the same now.
+	if ! make -j1 defconfig >/dev/null; then
+		echo "sync: defconfig failed — re-running with V=s to reveal the error" >&2
+		make -j1 V=s defconfig || true
+		restore_config
+		exit 1
+	fi
 	trap - HUP INT TERM
 	config_reconcile "$cfg_prev" "sync"
 else

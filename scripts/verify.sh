@@ -7,7 +7,18 @@ fail=0
 # Run each check in a subshell: an `exit 1` inside a check body (e.g. from a
 # shell loop) must mark THAT check failed, not abort verify.sh and hide the
 # remaining results. No eval: pass a command string to `sh -c`.
-check() { if sh -c "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+#
+# Output is captured and only shown for failures: the behavioural checks run
+# test suites, and a failure is useless without their last lines.
+check() {
+	if _out=$(sh -c "$2" 2>&1); then
+		echo "ok   $1"
+	else
+		echo "FAIL $1"
+		printf '%s\n' "$_out" | tail -n 15 | sed 's/^/     /'
+		fail=1
+	fi
+}
 
 check "geodata pins are 64-hex" \
   "grep -Eq '^GEOIP_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk && grep -Eq '^GEOSITE_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk"
@@ -108,6 +119,77 @@ check "reproducible build env wired into 04-build.sh and CI" \
 # --- CI caching ------------------------------------------------------------
 check "CI caches dl, staging_dir and ccache" \
   "grep -q 'path: openwrt/dl' .github/workflows/build.yml && grep -q 'path: openwrt/staging_dir' .github/workflows/build.yml && grep -q 'path: openwrt/.ccache' .github/workflows/build.yml && test \$(grep -c 'actions/cache' .github/workflows/build.yml) -ge 5"
+
+# Cache keys used to be scoped by the tag string, so bumping the pin to a new
+# commit could still restore the previous toolchain, and ccache fell back to
+# "whatever is newest" regardless of source tree or config.
+check "every cache key is bound to the pinned commit" \
+  "test \$(grep -c 'steps.pin.outputs.commit' .github/workflows/build.yml) -ge 6"
+check "staging and ccache fallbacks stay inside the same commit" \
+  "python3 - <<'EOF'
+import pathlib
+bad = [l.rstrip() for l in pathlib.Path('.github/workflows/build.yml').read_text().splitlines()
+       if l.strip().split('-')[0] in ('staging', 'ccache')
+       and 'commit' not in l and 'restore-keys' not in l]
+raise SystemExit(1 if bad else 0)
+EOF"
+
+# --- workflows ------------------------------------------------------------
+# A tag like v4 can be re-pointed; a commit cannot. Anything not pinned to a
+# 40-char sha executes whatever upstream publishes next, with this repo's token.
+check "workflow actions are pinned to commit shas" \
+  "! grep -hE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'"
+check "a firmware build is only queued for build inputs" \
+  "grep -q '^    paths:' .github/workflows/build.yml && grep -qF -e \"- 'package/**'\" .github/workflows/build.yml && grep -qF -e \"- 'configs/**'\" .github/workflows/build.yml"
+check "the config gate checks the config, not just its size" \
+  "grep -q \"grep -qx 'CONFIG_TARGET_x86_64=y'\" .github/workflows/build.yml && grep -q 'Reference only' .github/workflows/build.yml"
+check "pin refresh stages only the paths it owns" \
+  "grep -q 'git add -A -- pins vendor package manifest/upstream.lock' .github/workflows/pin.yml && ! grep -qx ' *git add -A' .github/workflows/pin.yml"
+check "pin refresh rebases instead of dropping a rejected push" \
+  "grep -q 'pull --rebase' .github/workflows/pin.yml"
+
+# --- OpenWrt source pin ---------------------------------------------------
+check "OpenWrt is pinned to a tag plus a 40-hex commit" \
+  "grep -Eq '^OPENWRT_TAG:=v[0-9]+\.[0-9]+\.[0-9]+$' pins/openwrt.mk && grep -Eq '^OPENWRT_COMMIT:=[0-9a-f]{40}$' pins/openwrt.mk"
+check "nothing clones OpenWrt by tag alone" \
+  "! grep -rn 'git clone --depth 1 --branch' scripts .github/workflows | grep -v 'scripts/openwrt-source.sh' | grep -q ."
+check "CI and 02-sources.sh both go through the pin helper" \
+  "grep -q 'scripts/openwrt-source.sh' scripts/02-sources.sh && grep -q 'scripts/openwrt-source.sh' .github/workflows/build.yml"
+
+# --- artifact collection --------------------------------------------------
+check "CI collects artifacts through the tested helper" \
+  "grep -q 'scripts/collect-artifacts.sh' .github/workflows/build.yml"
+check "no step checksums its own output in place" \
+  "! grep -q 'sha256sum > SHA256SUMS' .github/workflows/build.yml"
+
+# --- build scripts do not swallow failures --------------------------------
+check "tools/install failures are surfaced" \
+  "! grep -q 'tools/install >/dev/null 2>&1 || true' scripts/04-build.sh && ! grep -q 'tools/install) || true' .github/workflows/build.yml"
+check "both defconfig call sites restore the previous config" \
+  "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh"
+
+# --- config decisions that are easy to "clean up" by mistake ---------------
+check "user config serves LuCI over HTTPS" \
+  "grep -qx 'CONFIG_PACKAGE_luci-ssl-openssl=y' configs/user.config"
+check "user config disables the legacy OpenSSL ciphers" \
+  "for o in IDEA MDC2 SEED WHIRLPOOL; do grep -qx \"# CONFIG_OPENSSL_WITH_\$o is not set\" configs/user.config || exit 1; done"
+check "config keeps the options the build depends on (DEVEL gates ccache, BTF is for dae)" \
+  "grep -qx 'CONFIG_DEVEL=y' configs/user.config && grep -qx 'CONFIG_CCACHE=y' configs/user.config && grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' configs/user.config"
+check "example config keeps the same HTTPS decision" \
+  "grep -qx 'CONFIG_PACKAGE_luci-ssl-openssl=y' configs/user.config.example"
+
+# --- behaviour, not string matching ---------------------------------------
+# Everything above reads files. These run the code: a rollback that deletes the
+# old pin file, a checksum list that hashes itself, or a commit check that
+# never fires all pass a grep and fail these.
+check "pin transactions restore previous contents (test-lib-atomic.py)" \
+  "python3 scripts/test-lib-atomic.py"
+check "artifact collection hashes itself out (test-collect.sh)" \
+  "sh scripts/test-collect.sh"
+check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh)" \
+  "sh scripts/test-openwrt-pin.sh"
+check "python helper declares its interpreter requirement" \
+  "grep -q 'sys.version_info < (3, 9)' scripts/lib_atomic.py"
 
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"

@@ -49,7 +49,10 @@ restore_build_cfg() {
 trap restore_build_cfg HUP INT TERM
 if ! make -j1 defconfig >/dev/null; then
 	echo "[4/4] defconfig failed — re-running with V=s to reveal the error" >&2
-	make -j1 V=s defconfig
+	# `|| true`: under `set -e` a failing verbose run would exit here and skip
+	# the restore, leaving exactly the half-written .config this guard exists
+	# to prevent.
+	make -j1 V=s defconfig || true
 	restore_build_cfg
 	exit 1
 fi
@@ -87,8 +90,18 @@ fi
 # a package ships an absolute symlink.
 if [ "$HOST_CP_UUTILS" = 1 ]; then
 	echo "[4/4] installing host tools, then re-applying the cp shim"
-	make -j"$JOBS" tools/install >/dev/null 2>&1 || true
-	install_cp_shim "$OWRT_DIR" || echo "[4/4] WARNING: cp shim not installed" >&2
+	# This used to be `|| true`. A failure here is not cosmetic: without host
+	# tools the build dies much later, and without the shim the first package
+	# shipping an absolute symlink fails with "cp: No such file or directory".
+	# Retry serially once to rule out a parallel-make race, then stop.
+	if ! make -j"$JOBS" tools/install >/dev/null 2>&1; then
+		echo "[4/4] tools/install failed — retrying serially (V=s) to reveal the error" >&2
+		make -j1 V=s tools/install
+	fi
+	install_cp_shim "$OWRT_DIR" || {
+		echo "[4/4] ERROR: could not install the cp shim; the build would fail on a symlinked package" >&2
+		exit 1
+	}
 fi
 
 echo "[4/4] building firmware"
