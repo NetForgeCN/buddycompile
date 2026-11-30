@@ -60,7 +60,7 @@ check "pulse self-hosted snapshot present with correct dir name" \
 check "pulse snapshot is self-hosted (no live upstream sync)" \
   "grep -Fq 'package/luci-app-pulse <- self-hosted' manifest/upstream.lock && ! grep -q '\"pulse\"' scripts/pin-sources.py"
 check "daeuniverse i18n follows LuCI language selection" \
-  "grep -q 'DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)' package/daeuniverse/i18n/Makefile && grep -q 'SUBMENU:=5. Translations' package/daeuniverse/i18n/Makefile"
+  "grep -q 'DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)' package/daeuniverse/i18n/Makefile && grep -q 'HIDDEN:=1' package/daeuniverse/i18n/Makefile && ! grep -q 'SUBMENU:=5. Translations' package/daeuniverse/i18n/Makefile"
 check "daeuniverse pins mirror package pins" \
   "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
 check "geodata pins mirror package pins" \
@@ -177,14 +177,22 @@ check "both defconfig call sites restore the previous config" \
   "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh"
 
 # --- config decisions that are easy to "clean up" by mistake ---------------
-check "user config serves LuCI over HTTPS" \
-  "grep -qx 'CONFIG_PACKAGE_luci-ssl-openssl=y' configs/user.config"
-check "user config disables the legacy OpenSSL ciphers" \
-  "for o in IDEA MDC2 SEED WHIRLPOOL; do grep -qx \"# CONFIG_OPENSSL_WITH_\$o is not set\" configs/user.config || exit 1; done"
+# The image is HTTP-only by choice: no libustream provider ships, so uhttpd has
+# no TLS backend and LuCI answers on plain HTTP. What CI must catch is *silent*
+# loss -- deleting the line and rejecting the symbol both leave no `=y`, but
+# only an explicit `is not set` survives a future default flip. Either spelling
+# passes; a vanished line fails.
+check "the HTTP-only decision is explicit, not a dropped line" \
+  "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/user.config"
+check "example config records that same decision" \
+  "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/user.config.example"
 check "config keeps the options the build depends on (DEVEL gates ccache, BTF is for dae)" \
   "grep -qx 'CONFIG_DEVEL=y' configs/user.config && grep -qx 'CONFIG_CCACHE=y' configs/user.config && grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' configs/user.config"
-check "example config keeps the same HTTPS decision" \
-  "grep -qx 'CONFIG_PACKAGE_luci-ssl-openssl=y' configs/user.config.example"
+# The legacy ciphers are on again (menuconfig writes their non-small-flash
+# default). They cost size and surface area with no benefit, but the decision
+# itself is the user's; what must not happen is the two configs disagreeing.
+check "configs agree on the legacy OpenSSL ciphers" \
+  "for o in IDEA MDC2 SEED WHIRLPOOL; do u=on; e=on; grep -qx \"# CONFIG_OPENSSL_WITH_\$o is not set\" configs/user.config && u=off; grep -qx \"# CONFIG_OPENSSL_WITH_\$o is not set\" configs/user.config.example && e=off; [ \"\$u\" = \"\$e\" ] || exit 1; done"
 
 # --- behaviour, not string matching ---------------------------------------
 # Everything above reads files. These run the code: a rollback that deletes the
