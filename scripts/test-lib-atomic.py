@@ -12,6 +12,8 @@ Run: python3 scripts/test-lib-atomic.py [-v]
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import pathlib
 import shutil
@@ -97,7 +99,11 @@ class StageTest(unittest.TestCase):
             return real_replace(src, dst)
 
         stage = Stage(self.root)
-        with mock.patch.object(lib_atomic.os, "replace", flaky):
+        # The failure path is supposed to shout; keep it out of the test log but
+        # assert it actually says where the surviving copy is.
+        noise = io.StringIO()
+        with mock.patch.object(lib_atomic.os, "replace", flaky), \
+                contextlib.redirect_stderr(noise):
             stage.write_file(pin, b"NEW-PIN\n")
             stage.write_file(other, b"OTHER\n")
             with self.assertRaises(OSError):
@@ -111,6 +117,7 @@ class StageTest(unittest.TestCase):
             backups = [p for p in staging.iterdir() if p.name.startswith("backup-")]
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].read_bytes(), b"OLD-PIN\n")
+        self.assertIn("staging kept for manual recovery", noise.getvalue())
 
     def test_abort_cleans_up_after_successful_rollback(self) -> None:
         pin = self.root / "pins" / "daemon.mk"
@@ -152,4 +159,17 @@ class StageTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2 if "-v" in sys.argv else 1)
+    loader = unittest.TestLoader()
+    suite = loader.loadTestsFromModule(sys.modules[__name__])
+    runner = unittest.TextTestRunner(
+        verbosity=2 if "-v" in sys.argv else 0,
+        stream=sys.stderr,
+    )
+    result = runner.run(suite)
+    # verify.sh prints the last line of a passing suite, so make it a count
+    # rather than unittest's bare "OK".
+    print(
+        f"test-lib-atomic: {result.testsRun} tests, "
+        f"{len(result.failures)} failures, {len(result.errors)} errors"
+    )
+    sys.exit(0 if result.wasSuccessful() else 1)
