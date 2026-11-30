@@ -143,8 +143,10 @@ EOF"
 # --- workflows ------------------------------------------------------------
 # A tag like v4 can be re-pointed; a commit cannot. Anything not pinned to a
 # 40-char sha executes whatever upstream publishes next, with this repo's token.
+# `uses: ./...` is a reusable workflow in this repository, not an upstream
+# action: there is no tag or commit to pin, the caller commit is the pin.
 check "workflow actions are pinned to commit shas" \
-  "! grep -hE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'"
+  "! grep -hE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/*.yml | grep -vF 'uses: ./' | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'"
 check "a firmware build is only queued for build inputs" \
   "grep -q '^    paths:' .github/workflows/build.yml && grep -qF -e \"- 'package/**'\" .github/workflows/build.yml && grep -qF -e \"- 'configs/**'\" .github/workflows/build.yml"
 check "the config gate checks the config, not just its size" \
@@ -153,6 +155,24 @@ check "pin refresh stages only the paths it owns" \
   "grep -q 'git add -A -- pins vendor package manifest/upstream.lock' .github/workflows/pin.yml && ! grep -qx ' *git add -A' .github/workflows/pin.yml"
 check "pin refresh rebases instead of dropping a rejected push" \
   "grep -q 'pull --rebase' .github/workflows/pin.yml"
+
+# --- release publishing ---------------------------------------------------
+# Publishing is opt-in and happens in a job that does nothing but upload. If
+# the build job ever grew `contents: write`, every step of every push-to-main
+# run -- third-party actions included -- would hold a token that can rewrite
+# the repository.
+check "a v* tag publishes through the build workflow" \
+  "test -f .github/workflows/release.yml && grep -Fq \"tags: ['v*']\" .github/workflows/release.yml && grep -Fq 'uses: ./.github/workflows/build.yml' .github/workflows/release.yml && grep -Fq 'publish: true' .github/workflows/release.yml"
+check "build workflow takes publish and tag inputs from both entry points" \
+  "test \$(grep -cx '      publish:' .github/workflows/build.yml) -eq 2 && test \$(grep -cx '      tag:' .github/workflows/build.yml) -eq 2 && grep -q '^  workflow_call:' .github/workflows/build.yml"
+check "only the publish job can write to the repository" \
+  "test \$(grep -cx '      contents: write' .github/workflows/build.yml) -eq 1 && awk '/^  publish:/{f=1} f&&/^      contents: write/{found=1} END{exit !found}' .github/workflows/build.yml"
+check "publishing needs an explicit opt-in, not every push" \
+  "grep -Fq 'if: inputs.publish && needs.check-config.outputs.has_config' .github/workflows/build.yml"
+check "release assets are pruned and re-checksummed, not the raw artifact" \
+  "test -x scripts/release-assets.sh && grep -Fq 'scripts/release-assets.sh' .github/workflows/build.yml && grep -Fq 'SHA256SUMS.release' scripts/release-assets.sh && grep -Fq '[ -f \"\$f\" ] || continue' scripts/release-assets.sh"
+check "the release tag reaches the shell through the environment" \
+  "grep -Fq 'REQUESTED_TAG: ' .github/workflows/build.yml && grep -Fq 'tag=\${REQUESTED_TAG' .github/workflows/build.yml"
 
 # --- OpenWrt source pin ---------------------------------------------------
 check "OpenWrt is pinned to a tag plus a 40-hex commit" \
@@ -202,6 +222,8 @@ check "pin transactions restore previous contents (test-lib-atomic.py)" \
   "python3 scripts/test-lib-atomic.py"
 check "artifact collection hashes itself out (test-collect.sh)" \
   "sh scripts/test-collect.sh"
+check "release file set is pruned and re-checksummed (test-release-assets.sh)" \
+  "sh scripts/test-release-assets.sh"
 check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh)" \
   "sh scripts/test-openwrt-pin.sh"
 check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \

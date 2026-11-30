@@ -37,7 +37,7 @@ found=0
 for f in "$OWRT_DIR"/bin/targets/x86/64/*; do
 	[ -e "$f" ] || continue
 	case "$f" in
-		*.img | *.img.gz | *kernel.bin | *rootfs.tar.gz | *manifest | *buildinfo | *sha256sums | profiles.json)
+		*.img | *.img.gz | *kernel.bin | *rootfs.tar.gz | *manifest | *buildinfo | *sha256sums | *profiles.json)
 			cp -a "$f" "$OUT_DIR/"
 			found=1
 			;;

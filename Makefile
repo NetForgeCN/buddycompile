@@ -12,6 +12,7 @@ verify:
 test:
 	python3 scripts/test-lib-atomic.py
 	sh scripts/test-collect.sh
+	sh scripts/test-release-assets.sh
 	sh scripts/test-openwrt-pin.sh
 	sh scripts/test-sync-restore.sh
 	sh scripts/test-cp-shim.sh

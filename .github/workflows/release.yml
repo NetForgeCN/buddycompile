@@ -1,0 +1,43 @@
+name: Release firmware
+
+# A tag push cannot be filtered by `paths:` (GitHub compares a tag against no
+# tree), so the release trigger lives in its own workflow and calls the build
+# workflow directly. Keeping it separate also means the artifact-only build on
+# main never needs write access.
+#
+# Tag anything to publish:
+#   git tag v2026.11.30 && git push origin v2026.11.30
+#
+# Manual runs publish the current main HEAD under the given tag (or an
+# auto-generated v<date>-<short sha> when left empty).
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (default: v<UTC date>-<short sha>)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+# Never cancel a release halfway: a partially uploaded asset set is worse than
+# a queued one.
+concurrency:
+  group: buddycompile-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The called workflow declares `contents: write` on its publish job; this
+    # is the caller-side ceiling that allows it.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build.yml
+    with:
+      publish: true
+      tag: ${{ inputs.tag || '' }}
