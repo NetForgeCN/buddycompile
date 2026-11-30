@@ -12,12 +12,22 @@ define Package/luci-i18n-daeuniverse-zh-cn
   $(call Repack/template,all)
   SECTION:=luci
   CATEGORY:=LuCI
-  SUBMENU:=5. Translations
+  # HIDDEN is what makes this behave like a luci.mk translation package.
+  # With a TITLE (and especially with SUBMENU) the generated Kconfig gets a
+  # prompt, so it appears as "LuCI -> 5. Translations ->
+  # luci-i18n-daeuniverse-zh-cn" and has to be ticked by hand -- which is
+  # exactly what a translation package must not require. scripts/
+  # package-metadata.pl clears the title for hidden packages
+  # (`$pkg->{hidden} and $title = ""`) and only then emits the promptless
+  # `tristate` that all 200+ luci-i18n-* packages use.
+  HIDDEN:=1
   TITLE:=Chinese translation for luci-app-daeuniverse (official release)
   DEPENDS:=+luci-app-daeuniverse
-  # Match luci.mk's LuciTranslation: selecting Chinese in
-  # LuCI -> Translations (LUCI_LANG_zh_Hans) pulls this in automatically,
-  # instead of requiring a separate manual tick.
+  # DEFAULT is mandatory for a hidden package: metadata.pl skips the
+  # `m if ALL` fallback for hidden ones (`unless ($pkg->{hidden})`), so without
+  # it the package would never be selected by anything. Mirrors luci.mk's
+  # LuciTranslation: choosing Chinese in LuCI -> Translations
+  # (LUCI_LANG_zh_Hans) pulls this in automatically.
   DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)
 endef
 
