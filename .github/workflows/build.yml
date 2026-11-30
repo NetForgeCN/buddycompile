@@ -71,7 +71,7 @@ jobs:
       # Download cache only. OpenWrt re-verifies every file in dl/ against
       # PKG_HASH, so a stale or tampered entry is rejected rather than trusted.
       - name: Restore download cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: openwrt/dl
           key: dl-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-${{ hashFiles('configs/user.config', 'pins/*.mk') }}
@@ -85,7 +85,7 @@ jobs:
       # can use as-is and whose target side it rebuilds when it must.
       - name: Restore staging_dir cache
         id: staging
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: openwrt/staging_dir
           key: staging-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-${{ hashFiles('configs/user.config') }}
@@ -98,7 +98,7 @@ jobs:
       # "cache key already exists, cannot save" dead end.
       - name: Restore ccache
         id: ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: openwrt/.ccache
           key: ccache-${{ runner.os }}-${{ hashFiles('configs/user.config') }}-${{ github.run_id }}
@@ -230,7 +230,7 @@ jobs:
       - name: Save ccache
         if: always() && steps.ccache.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: openwrt/.ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
@@ -238,7 +238,7 @@ jobs:
       - name: Save staging_dir
         if: always() && steps.staging.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: openwrt/staging_dir
           key: ${{ steps.staging.outputs.cache-primary-key }}
