@@ -96,9 +96,22 @@ if [ -n "${LUCI_RES:-}" ] && command -v node >/dev/null 2>&1; then
 	rc=$?
 	case "$rc" in
 		0) pass 'luci-client-check.mjs' ;;
-		2) printf 'SKIP luci-client-check: jsdom or LUCI_RES missing\n' >&2 ;;
+		2)
+			# Exit 2 = jsdom or the LuCI tree is missing. Fine on a developer
+			# machine, never fine in CI (LUCI_REQUIRE=1), where the workflow
+			# installed both and a skip would only hide a broken harness.
+			if [ "${LUCI_REQUIRE:-0}" = 1 ]; then
+				bad 'luci-client-check.mjs (skipped, but LUCI_REQUIRE=1)'
+			else
+				printf 'SKIP luci-client-check: jsdom or LUCI_RES missing\n' >&2
+			fi
+			;;
 		*) bad 'luci-client-check.mjs' ;;
 	esac
+elif [ "${LUCI_REQUIRE:-0}" = 1 ]; then
+	bad 'luci-client-check.mjs (LUCI_RES unset or node missing, but LUCI_REQUIRE=1)'
+else
+	printf 'SKIP luci-client-check: LUCI_RES unset (export it to run the DOM assertions)\n' >&2
 fi
 
 printf '\n%s\n' "$([ "$fail" -eq 0 ] && echo 'all static checks passed' || echo 'static checks FAILED')"
