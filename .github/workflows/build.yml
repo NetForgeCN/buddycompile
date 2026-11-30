@@ -38,7 +38,7 @@ jobs:
     outputs:
       has_config: ${{ steps.check.outputs.has_config }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: check
@@ -72,7 +72,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: Checkout buddycompile
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -113,7 +113,7 @@ jobs:
       # Download cache only. OpenWrt re-verifies every file in dl/ against
       # PKG_HASH, so a stale or tampered entry is rejected rather than trusted.
       - name: Restore download cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openwrt/dl
           key: dl-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config', 'pins/*.mk') }}
@@ -128,7 +128,7 @@ jobs:
       # rebuilds when it must.
       - name: Restore staging_dir cache
         id: staging
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openwrt/staging_dir
           key: staging-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config') }}
@@ -142,7 +142,7 @@ jobs:
       # never be picked up just because it is newer.
       - name: Restore ccache
         id: ccache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openwrt/.ccache
           key: ccache-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config') }}-${{ github.run_id }}
@@ -244,7 +244,7 @@ jobs:
 
       - name: Upload build log on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: buddycompile-build-log
           path: |
@@ -254,7 +254,7 @@ jobs:
           retention-days: 7
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: buddycompile-x86_64-firmware
           path: artifacts/
@@ -268,7 +268,7 @@ jobs:
       - name: Save ccache
         if: always() && steps.ccache.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openwrt/.ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
@@ -276,7 +276,7 @@ jobs:
       - name: Save staging_dir
         if: always() && steps.staging.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openwrt/staging_dir
           key: ${{ steps.staging.outputs.cache-primary-key }}
