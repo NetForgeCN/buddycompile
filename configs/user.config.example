@@ -5,11 +5,34 @@
 # defconfig fills in defaults and normalises symbols for the current package
 # set. Treat it as the authoritative selection, not byte-for-byte input.
 #
+# This is a MINIMAL subset, not a copy of configs/user.config (which is the
+# authoritative selection and additionally enables banip, chrony, cloudflared,
+# collectd/rrdtool, curl, irqbalance, nlbwmon, openlist, vnstat2, wireguard and
+# their LuCI pages). It is kept aligned on the decisions that are easy to get
+# wrong, so copying it does not quietly reopen them:
+#
+#   * HTTPS: luci-ssl-openssl pulls libustream-openssl + openssl-util. Without
+#     a libustream provider uhttpd only serves plain HTTP.
+#   * Legacy OpenSSL ciphers (IDEA/MDC2/SEED/WHIRLPOOL) are off. They default
+#     to y on non-small-flash targets and are only reachable through the
+#     optional libopenssl-legacy package, so they are pure surface area.
+#     Disable with `# CONFIG_OPENSSL_WITH_IDEA is not set` and friends.
+#   * CONFIG_DEVEL=y is deliberate, not leftover debug: OpenWrt gates the
+#     ccache option behind it (`config CCACHE ... if DEVEL`), so dropping DEVEL
+#     silently turns CONFIG_CCACHE=y into an unused symbol.
+#   * CONFIG_KERNEL_DEBUG_INFO_BTF=y is deliberate: dae's eBPF programs are
+#     CO-RE and need the kernel's BTF (`/sys/kernel/btf/vmlinux`).
+#
 # Adapted for OpenWrt 25.12.6 / x86/64 generic.
 
 CONFIG_TARGET_x86=y
 CONFIG_TARGET_x86_64=y
 CONFIG_TARGET_x86_64_DEVICE_generic=y
+
+CONFIG_DEVEL=y
+CONFIG_CCACHE=y
+CONFIG_KERNEL_DEBUG_INFO=y
+CONFIG_KERNEL_DEBUG_INFO_BTF=y
 
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-ssl-openssl=y
@@ -17,7 +40,6 @@ CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 
 CONFIG_PACKAGE_luci-app-open_nexttrace=y
 CONFIG_PACKAGE_open-nexttrace-core=y
-
 
 CONFIG_PACKAGE_luci-app-oxidns=y
 CONFIG_PACKAGE_oxidns-core=y

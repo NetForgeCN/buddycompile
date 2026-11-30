@@ -25,7 +25,8 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 - **可刷新的上游源与自持源分开**：4 组源码包（nexttrace / oxidns / lucky / hevsocks5）由 `pin-sources.py` 同步上游 branch HEAD；pulse 自持在本库、不跟随任何上游；daeuniverse 官方 apk vendored 在 `vendor/`，geodata 规则固定 tag。三类都接在每日 `pin.yml` workflow 上，本地也可 `make pin` 手动跑。
 - **prepare 注入**：`prepare.sh` 删官方 geodata、注入全部包、灌 `vendor/` 进 `dl/`、清包缓存。每次 `feeds update -a` 后都要重跑（sync/build 会自动调）。
 - **可复现构建**：`SOURCE_DATE_EPOCH` 取本库当前提交时间、`GZIP=-n` 去掉归档里的时间戳与文件名，因此**同一提交重复构建的镜像字节一致**。`scripts/04-build.sh` 与 CI 共用 `scripts/lib-repro.sh`（CI 经 `scripts/repro-env.sh` 写进 `$GITHUB_ENV`）。要复验旧镜像，显式传 `SOURCE_DATE_EPOCH=<当时的提交时间>` 即可。
-- **pin 刷新是事务式的**：三个 `pin-*.py` 都先把产物落到 `.pin-staging-*`（与目标同文件系统），全部下载 + 校验通过后才用 `os.replace` 原子发布（`scripts/lib_atomic.py`）。任一资产失败则整批回滚，不会出现「新二进制配旧哈希」或「包树是 commit B、manifest 写 commit A」。删除多余旧 apk 放在提交之后——宁可留个无害的旧文件，也不冒误删的风险。
+- **OpenWrt 源码按 commit 固定**：`pins/openwrt.mk` 记录 `OPENWRT_TAG` 与 `OPENWRT_COMMIT`，CI（`build.yml`）和本地（`02-sources.sh`）都只经 `scripts/openwrt-source.sh` 取源码：它 clone 该 tag，再比对 `HEAD` 与 pin 的 commit，不一致就硬失败并提示去复核。上游出现「同 tag 重发」时，构建会停下来，而不是悄悄编译另一份源码。
+- **pin 刷新是事务式的**：三个 `pin-*.py` 都先把产物落到 `.pin-staging-*`（与目标同文件系统），全部下载 + 校验通过后才用 `os.replace` 原子发布（`scripts/lib_atomic.py`）。任一资产失败则整批回滚：**被替换的旧内容会先备份到 staging，回滚时原样搬回**，不会出现「新二进制配旧哈希」、「包树是 commit B、manifest 写 commit A」，也不会出现「回滚把旧 pin 文件直接删掉」。如果连回滚都失败（磁盘满、权限），staging 目录会被**保留**并打印路径——那里面是旧内容的唯一副本，删掉就把可恢复的故障变成数据丢失。删除多余旧 apk 放在提交之后——宁可留个无害的旧文件，也不冒误删的风险。
 
 ## 一、新机器首次编译：从装依赖到出固件
 
@@ -114,24 +115,52 @@ sh scripts/update-build.sh --refresh <openwrt-dir> 8
 
 把 config 放到 `configs/user.config` 并 push → Actions 运行 **Build x86_64 firmware** → 产物在 artifact `buddycompile-x86_64-firmware`。`configs/user.config.example` 只是样例，不会被 CI 使用。
 
+只有可能改变产物的 push 才会排队构建（`configs/`、`package/`、`pins/`、`vendor/`、`manifest/`、`scripts/`、`Makefile`、`build.yml` 本身）；文档或无关 CI 改动不再白白占用两小时的 runner。进门还要过一道实质校验：`user.config` 必须含 `CONFIG_TARGET_x86_64=y`、且不是示例文件——「文件非空」不等于「能编出 x86_64 镜像」。
+
 CI 带三级缓存，冷构建之后的 run 会显著变快：
 
 | 缓存 | 内容 | key 绑定 |
 |---|---|---|
-| `dl` | 下载的源码包（OpenWrt 会按 `PKG_HASH` 逐个复核，旧条目不会被盲信） | `user.config` + `pins/*.mk` 的 hash |
-| `staging_dir` | 工具链与宿主工具（冷构建最耗时的部分） | `user.config` hash + runner 镜像版本 |
-| `ccache` | 编译对象缓存，上限 1G，`run_id` 滚动 | `user.config` hash |
+| `dl` | 下载的源码包（OpenWrt 会按 `PKG_HASH` 逐个复核，旧条目不会被盲信） | OpenWrt commit + `user.config`/`pins/*.mk` 的 hash |
+| `staging_dir` | 工具链与宿主工具（冷构建最耗时的部分） | OpenWrt commit + `user.config` hash + runner 镜像版本 |
+| `ccache` | 编译对象缓存，上限 1G，`run_id` 滚动 | OpenWrt commit + `user.config` hash + runner 镜像版本 |
 
-runner 镜像版本进 key 是必须的：`staging_dir` 里的宿主工具链接的是该镜像的 glibc，镜像一升级，旧工具链就跑不起来。构建失败时缓存仍会保存，下一次 run 从断点继续。
+绑定的是 **commit 而不是 tag 字符串**：tag 被重发时不会误用上一份源码的工具链。runner 镜像版本进 key 也是必须的：`staging_dir` 里的宿主工具链接的是该镜像的 glibc，镜像一升级，旧工具链就跑不起来。`ccache` 的回退键同样落在同一 commit / 同一 config 内，不会因为「别的缓存更新」就捡错。构建失败时缓存仍会保存，下一次 run 从断点继续。
+
+产物由 `scripts/collect-artifacts.sh` 收集：它把校验清单写到目录**外面**再搬进去（旧写法先创建空文件，`find` 又把该文件计入，于是清单里出现一条自我引用且哈希为空文件的值），并命名为 `SHA256SUMS.all`——OpenWrt 自己已经生成小写 `sha256sums`，在大小写不敏感的文件系统（macOS）上两者本来是同一个路径，会互相覆盖。写完还会自校验一遍才上传。
 
 ## 校验与排错
 
 ```sh
-sh scripts/verify.sh          # 静态校验：pin 格式、无重复包 basename、lucky/pulse 目录名、dae i18n、上游覆盖等
+sh scripts/verify.sh          # 全量校验（含下面三个行为测试），CI 的 Static checks 跑的就是它
+make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
 sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH / GZIP
 ```
+
+`verify.sh` 里既有静态断言，也有**真正执行代码**的测试——grep 只能证明字符串还在，证明不了行为：
+
+| 测试 | 证明什么 |
+|---|---|
+| `scripts/test-lib-atomic.py` | 事务发布：中途失败后**旧文件内容被恢复**（而不是被删掉）；回滚再失败时 staging 与备份被保留；commit 前不落盘 |
+| `scripts/test-collect.sh` | 产物收集：清单不含自身、上游 `sha256sums` 未被覆盖、篡改的产物会让校验失败、空构建会报错 |
+| `scripts/test-openwrt-pin.sh` | 源码 pin：tag 被重发到别的 commit 时**必须失败**，短 sha / 缺失 pin 文件也必须失败 |
+
+Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.is_relative_to`），版本不符时会在 import 阶段直接报错说明，而不是抛出难以定位的 `AttributeError`。
+
+## config 里几个「看着像残留、其实不能删」的选项
+
+`configs/user.config` 里这几项是有意为之，动手前先看理由：
+
+| 选项 | 为什么保留 |
+|---|---|
+| `CONFIG_DEVEL=y` | OpenWrt 把 ccache 开关挂在它下面（`config CCACHE ... if DEVEL`）。删掉 `DEVEL` 后 `CONFIG_CCACHE=y` 会变成无效符号，缓存静默失效 |
+| `CONFIG_KERNEL_DEBUG_INFO_BTF=y` | dae 的 eBPF 程序是 CO-RE，需要内核 BTF（`/sys/kernel/btf/vmlinux`）。关掉后 dae 的 BPF 模式起不来 |
+| `CONFIG_PACKAGE_luci-ssl-openssl=y` | 没有 libustream provider 时 uhttpd 只监听明文 HTTP，LuCI 无法用 TLS 访问 |
+| `CONFIG_OPENSSL_WITH_{IDEA,MDC2,SEED,WHIRLPOOL}` | 已显式关闭。它们在非 small-flash 目标上默认开启，但只有装了可选的 `libopenssl-legacy` 才能用，属于纯攻击面 |
+
+`CONFIG_OPENSSL_WITH_DEPRECATED=y` 与 `CONFIG_OPENSSL_ENGINE=y` 一起保留：`OPENSSL_ENGINE` 会 `select` 前者，关掉会与 kconfig 冲突。
 
 - `prosody` 依赖警告、`weechat recursive dependency` 是 OpenWrt 官方 feed 自身问题，与本库无关，不影响编译。
 - macOS 建议用 Linux 容器/虚拟机跑（OpenWrt 依赖大小写敏感文件系统和 GNU 工具）。

@@ -10,12 +10,12 @@ KIT_DIR=$(cd "$KIT_DIR" && pwd)
 
 echo "[2/4] sources: openwrt=$OWRT_DIR kit=$KIT_DIR"
 
-# 2a. Clone the pinned OpenWrt branch if not present.
-if [ ! -d "$OWRT_DIR/.git" ]; then
-	git clone --depth 1 --branch v25.12.6 https://github.com/openwrt/openwrt.git "$OWRT_DIR"
-else
-	echo "  openwrt tree exists, skipping clone"
-fi
+# 2a. Fetch or verify the pinned OpenWrt tree. The helper is shared with CI
+#     (build.yml calls the same script), so both paths compile the same commit:
+#     it clones OPENWRT_TAG and then compares HEAD with OPENWRT_COMMIT from
+#     pins/openwrt.mk. A tree that drifted, or a re-cut upstream release, fails
+#     here instead of silently building sources nobody pinned.
+sh "$KIT_DIR/scripts/openwrt-source.sh" "$OWRT_DIR"
 
 cd "$OWRT_DIR"
 
