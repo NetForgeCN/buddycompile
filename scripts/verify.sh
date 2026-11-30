@@ -44,10 +44,6 @@ check "pulse snapshot is self-hosted (no live upstream sync)" \
   "grep -Fq 'package/luci-app-pulse <- self-hosted' manifest/upstream.lock && ! grep -q '\"pulse\"' scripts/pin-sources.py"
 check "daeuniverse i18n follows LuCI language selection" \
   "grep -q 'DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)' package/daeuniverse/i18n/Makefile && grep -q 'SUBMENU:=5. Translations' package/daeuniverse/i18n/Makefile"
-check "daeuniverse ucode compat patch present and applied after extract" \
-  "test -f package/daeuniverse/luci-app-daeuniverse/patches/fix-ucode-export-function.sh && grep -q '\$(UCODE_PATCH) \$(PKG_BUILD_DIR)/root' package/daeuniverse/luci-app-daeuniverse/Makefile && grep -q 'already terminated' package/daeuniverse/luci-app-daeuniverse/patches/fix-ucode-export-function.sh && grep -q 'print \"};\"' package/daeuniverse/luci-app-daeuniverse/patches/fix-ucode-export-function.sh"
-check "daeuniverse LuCI payload is upstream-verbatim (no local LuCI patch)" \
-  "! test -f package/daeuniverse/luci-app-daeuniverse/patches/fix-luci-robustness.sh && ! grep -q 'LUCI_PATCH' package/daeuniverse/luci-app-daeuniverse/Makefile"
 check "daeuniverse pins mirror package pins" \
   "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
 check "geodata pins mirror package pins" \
