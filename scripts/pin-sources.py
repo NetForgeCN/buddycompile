@@ -29,11 +29,12 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import sys
 import tarfile
-import tempfile
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from lib_atomic import Stage  # noqa: E402  (local helper module)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "manifest" / "upstream.lock"
@@ -120,8 +121,14 @@ def branch_head(repo: str, branch: str) -> str:
     return fetch(f"https://api.github.com/repos/{repo}/commits/{branch}", auth=True)["sha"]
 
 
-def extract_subtree(tarball: bytes, subdir: str, skip: set[str]) -> tuple[int, pathlib.Path]:
-    """Extract one upstream subtree into a staging dir. Returns (file count, staging)."""
+def extract_subtree(tarball: bytes, subdir: str, skip: set[str], into: pathlib.Path) -> int:
+    """Extract one upstream subtree into ``into``. Returns the file count.
+
+    ``into`` is created by the caller inside the Stage, i.e. on the same
+    filesystem as package/. Staging under /tmp instead (the previous behaviour)
+    made publication a cross-device copy-then-delete: not atomic, and slow for
+    packages that carry binaries.
+    """
     tf = tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz")
     members = tf.getmembers()
     tops = {
@@ -135,8 +142,7 @@ def extract_subtree(tarball: bytes, subdir: str, skip: set[str]) -> tuple[int, p
     if subdir:
         prefix += subdir.rstrip("/") + "/"
 
-    staging = pathlib.Path(tempfile.mkdtemp(prefix="pinsrc-"))
-    staging_root = staging.resolve()
+    staging_root = into.resolve()
     count = 0
     for m in members:
         if not m.name.startswith(prefix):
@@ -155,7 +161,7 @@ def extract_subtree(tarball: bytes, subdir: str, skip: set[str]) -> tuple[int, p
         # part of a source snapshot, and links are the classic tar escape.
         if not (m.isdir() or m.isfile()):
             raise RuntimeError(f"unsupported tar member type: {m.name!r}")
-        target = staging.joinpath(*parts)
+        target = into.joinpath(*parts)
         # Final guard: resolved path must stay under staging even after any
         # platform-specific normalisation.
         if not target.resolve().is_relative_to(staging_root):
@@ -172,47 +178,44 @@ def extract_subtree(tarball: bytes, subdir: str, skip: set[str]) -> tuple[int, p
                 target.chmod(m.mode & 0o777)
             count += 1
     tf.close()
-    return count, staging
+    return count
 
 
-def sync_one(name: str, *, check: bool, text: str) -> tuple[str, str]:
+def sync_one(name: str, *, check: bool, text: str, stage: Stage) -> tuple[str, str]:
+    """Bring one source up to date. Returns (message, manifest text after).
+
+    Nothing is written to the repository here. Package trees go into ``stage``
+    and the rewritten manifest text is handed back, so main() can publish every
+    source in a single transaction: if source #4 fails, aborting the stage
+    leaves sources #1..#3 untouched instead of half-applied.
+    """
     repo, branch, maps, extra_skip = SOURCES[name]
     old = pinned_commit(repo, text)
     head = branch_head(repo, branch)
     if old == head:
-        return name, f"SAME    {repo} @ {old[:12]}"
+        return f"SAME    {repo} @ {old[:12]}", text
     if check:
-        return name, f"MOVED   {repo} {old[:12]} -> {head[:12]}"
+        return f"MOVED   {repo} {old[:12]} -> {head[:12]}", text
 
     tarball = fetch(f"https://api.github.com/repos/{repo}/tarball/{head}", binary=True)
     my_skip = ALWAYS_SKIP | extra_skip
-    staged: list[tuple[pathlib.Path, pathlib.Path]] = []
-    try:
-        for upstream_sub, local_rel in maps:
-            count, staging = extract_subtree(tarball, upstream_sub, my_skip)
-            if not count:
-                raise RuntimeError(f"{name}: no files extracted for {upstream_sub!r}")
-            staged.append((staging, ROOT / local_rel))
-        # All extractions succeeded -- now replace local dirs atomically-ish.
-        for staging, dest in staged:
-            if dest.exists():
-                shutil.rmtree(dest)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(staging), str(dest))
-        # Rewrite every manifest line pointing at this repo.
-        new_text, n = re.subn(
-            rf"(<-\s+{re.escape(repo)}@)[0-9a-f]{{40}}",
-            lambda m: m.group(1) + head,
-            MANIFEST.read_text(encoding="utf-8"),
-        )
-        if n < 1:
-            raise RuntimeError(f"failed to rewrite manifest for {repo}")
-        MANIFEST.write_text(new_text, encoding="utf-8")
-    finally:
-        for staging, _ in staged:
-            if staging.exists():
-                shutil.rmtree(staging)
-    return name, f"UPDATED {repo} {old[:12]} -> {head[:12]} ({len(maps)} path group(s))"
+    for upstream_sub, local_rel in maps:
+        staging = stage.new_dir(name)
+        count = extract_subtree(tarball, upstream_sub, my_skip, staging)
+        if not count:
+            raise RuntimeError(f"{name}: no files extracted for {upstream_sub!r}")
+        stage.publish_dir(staging, ROOT / local_rel)
+    new_text, n = re.subn(
+        rf"(<-\s+{re.escape(repo)}@)[0-9a-f]{{40}}",
+        lambda m: m.group(1) + head,
+        text,
+    )
+    if n < 1:
+        raise RuntimeError(f"failed to rewrite manifest for {repo}")
+    return (
+        f"UPDATED {repo} {old[:12]} -> {head[:12]} ({len(maps)} path group(s))",
+        new_text,
+    )
 
 
 def main() -> int:
@@ -229,11 +232,18 @@ def main() -> int:
     names = [only] if only else sorted(SOURCES)
     text = manifest_text()
     moved = 0
-    for name in names:
-        _, msg = sync_one(name, check=check, text=text)
-        print(msg)
-        if msg.startswith(("MOVED", "UPDATED")):
-            moved += 1
+    with Stage(ROOT) as stage:
+        for name in names:
+            msg, text = sync_one(name, check=check, text=text, stage=stage)
+            print(msg)
+            if msg.startswith(("MOVED", "UPDATED")):
+                moved += 1
+        if not check and moved:
+            # One manifest write for the whole run, published after every
+            # package tree is in place: a reader that sees the new pin also
+            # sees the matching snapshots.
+            stage.write_file(MANIFEST, text.encode("utf-8"))
+            stage.commit()
     if check and moved:
         print(f"pin-sources: {moved} source(s) behind upstream")
         return 1

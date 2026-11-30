@@ -24,6 +24,8 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 - **下载字节一律固定 hash**：`pins/` 给二进制固定 tag + SHA-256，防供应链重传；源码已入库的包靠 `manifest/upstream.lock` 的固定 commit。注意区分两个阶段：**刷新阶段**（每日 `pin.yml` / 手动 pin 脚本）会访问上游 API 查最新；**构建阶段**从 `dl/` 或已入库快照取字节，不查 `latest`。`user.config` 里勾选的 nexttrace-core / oxidns-core 在构建期按其固定 hash 下载，不是访问 `latest`；但部分 vendored 包**运行时**（在路由器上）仍有自己的更新逻辑，这不受本库 pins 约束。
 - **可刷新的上游源与自持源分开**：4 组源码包（nexttrace / oxidns / lucky / hevsocks5）由 `pin-sources.py` 同步上游 branch HEAD；pulse 自持在本库、不跟随任何上游；daeuniverse 官方 apk vendored 在 `vendor/`，geodata 规则固定 tag。三类都接在每日 `pin.yml` workflow 上，本地也可 `make pin` 手动跑。
 - **prepare 注入**：`prepare.sh` 删官方 geodata、注入全部包、灌 `vendor/` 进 `dl/`、清包缓存。每次 `feeds update -a` 后都要重跑（sync/build 会自动调）。
+- **可复现构建**：`SOURCE_DATE_EPOCH` 取本库当前提交时间、`GZIP=-n` 去掉归档里的时间戳与文件名，因此**同一提交重复构建的镜像字节一致**。`scripts/04-build.sh` 与 CI 共用 `scripts/lib-repro.sh`（CI 经 `scripts/repro-env.sh` 写进 `$GITHUB_ENV`）。要复验旧镜像，显式传 `SOURCE_DATE_EPOCH=<当时的提交时间>` 即可。
+- **pin 刷新是事务式的**：三个 `pin-*.py` 都先把产物落到 `.pin-staging-*`（与目标同文件系统），全部下载 + 校验通过后才用 `os.replace` 原子发布（`scripts/lib_atomic.py`）。任一资产失败则整批回滚，不会出现「新二进制配旧哈希」或「包树是 commit B、manifest 写 commit A」。删除多余旧 apk 放在提交之后——宁可留个无害的旧文件，也不冒误删的风险。
 
 ## 一、新机器首次编译：从装依赖到出固件
 
@@ -112,12 +114,23 @@ sh scripts/update-build.sh --refresh <openwrt-dir> 8
 
 把 config 放到 `configs/user.config` 并 push → Actions 运行 **Build x86_64 firmware** → 产物在 artifact `buddycompile-x86_64-firmware`。`configs/user.config.example` 只是样例，不会被 CI 使用。
 
+CI 带三级缓存，冷构建之后的 run 会显著变快：
+
+| 缓存 | 内容 | key 绑定 |
+|---|---|---|
+| `dl` | 下载的源码包（OpenWrt 会按 `PKG_HASH` 逐个复核，旧条目不会被盲信） | `user.config` + `pins/*.mk` 的 hash |
+| `staging_dir` | 工具链与宿主工具（冷构建最耗时的部分） | `user.config` hash + runner 镜像版本 |
+| `ccache` | 编译对象缓存，上限 1G，`run_id` 滚动 | `user.config` hash |
+
+runner 镜像版本进 key 是必须的：`staging_dir` 里的宿主工具链接的是该镜像的 glibc，镜像一升级，旧工具链就跑不起来。构建失败时缓存仍会保存，下一次 run 从断点继续。
+
 ## 校验与排错
 
 ```sh
 sh scripts/verify.sh          # 静态校验：pin 格式、无重复包 basename、lucky/pulse 目录名、dae i18n、上游覆盖等
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
+sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH / GZIP
 ```
 
 - `prosody` 依赖警告、`weechat recursive dependency` 是 OpenWrt 官方 feed 自身问题，与本库无关，不影响编译。

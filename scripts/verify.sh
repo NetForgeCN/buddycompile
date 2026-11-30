@@ -94,5 +94,20 @@ check "config consumers run defconfig first" "test '$cfg_order_ok' -eq 1"
 check "kernel config fragment patcher is complete" \
   "test -x scripts/kernel-config.sh && grep -Fq 'CONFIG_NETKIT=y' scripts/kernel-config.sh && grep -Fq '# CONFIG_X86_NATIVE_CPU is not set' scripts/kernel-config.sh && grep -Fq '# CONFIG_X86_SGX is not set' scripts/kernel-config.sh && grep -Fq 'KERNEL_CHANGED' scripts/kernel-config.sh && grep -Fq 'target/linux/clean' scripts/04-build.sh && grep -Fq 'target/linux/clean' .github/workflows/build.yml"
 
+# --- pin scripts publish atomically ---------------------------------------
+# Every pin script must stage, then commit: a refresh that dies halfway used to
+# leave a new binary next to an old hash, or a package tree from commit B beside
+# a manifest claiming commit A.
+check "pin scripts publish through the atomic staging helper" \
+  "test -f scripts/lib_atomic.py && for s in scripts/pin-sources.py scripts/pin-daeuniverse.py scripts/pin-geodata.py; do grep -q 'from lib_atomic import Stage' \"\$s\" || exit 1; grep -q 'stage.commit()' \"\$s\" || exit 1; done"
+
+# --- reproducible builds ---------------------------------------------------
+check "reproducible build env wired into 04-build.sh and CI" \
+  "test -f scripts/lib-repro.sh && test -x scripts/repro-env.sh && grep -q 'lib-repro.sh' scripts/04-build.sh && grep -q 'repro_init' scripts/04-build.sh && grep -q 'repro-env.sh' .github/workflows/build.yml && grep -q 'SOURCE_DATE_EPOCH' scripts/lib-repro.sh && grep -q 'GZIP' scripts/lib-repro.sh"
+
+# --- CI caching ------------------------------------------------------------
+check "CI caches dl, staging_dir and ccache" \
+  "grep -q 'path: openwrt/dl' .github/workflows/build.yml && grep -q 'path: openwrt/staging_dir' .github/workflows/build.yml && grep -q 'path: openwrt/.ccache' .github/workflows/build.yml && test \$(grep -c 'actions/cache' .github/workflows/build.yml) -ge 5"
+
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"

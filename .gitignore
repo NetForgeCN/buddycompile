@@ -10,3 +10,7 @@ backup/
 # python bytecode
 __pycache__/
 *.pyc
+
+# Transactional staging area used by the pin scripts (scripts/lib_atomic.py).
+# Removed on exit; the rule only guards against a hard kill leaving it behind.
+.pin-staging-*/

@@ -14,6 +14,12 @@ The upstream release is only consulted by this script, which is run manually
 (or by the scheduled pin workflow) to refresh the vendored copies. No build
 step ever contacts the upstream release.
 
+Nothing is published until every asset has been downloaded and the release tag
+has been checked against them: the bytes and both pin files go through
+lib_atomic.Stage, which renames them into place only after all four downloads
+succeed. A 429 on the last asset therefore leaves the previous pins intact
+instead of pairing a new binary with an old hash.
+
 No Rust / zig / Go / BPF toolchain is ever installed or invoked: the apk is
 only unpacked as a container by OpenWrt's host apk-tools.
 """
@@ -26,6 +32,9 @@ import pathlib
 import re
 import sys
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from lib_atomic import Stage  # noqa: E402  (local helper module)
 
 REPO = "QiuSimons/luci-app-daeuniverse"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -97,72 +106,77 @@ def main() -> int:
     rel = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest", auth=True))
     tag = rel["tag_name"]
     assets = {a["name"]: a["browser_download_url"] for a in rel["assets"]}
-    VENDOR.mkdir(parents=True, exist_ok=True)
 
-    found: dict[str, tuple[str, str, str]] = {}
-    for key, pattern in PATTERNS.items():
-        matches = [n for n in assets if pattern.match(n)]
-        if not matches:
-            raise RuntimeError(f"{key}: no matching asset found in release {tag}")
-        # Always take the newest matching variant by semantic order.
-        name = sorted(matches, key=lambda n: semantic_key(key, n))[-1]
-        m = pattern.match(name)
-        if key in ("HONK", "DAE"):
-            # apk (apk-tools 3.x) versions must be dot-separated NUMERIC
-            # segments followed by exactly one -rN. A git hash ("57f67ba"),
-            # a '~', or a second -rN (OpenWrt appends PKG_RELEASE itself)
-            # makes apk mkpkg reject the version as invalid. Keep ONLY the
-            # numeric date; the full hash + release stay in the asset name
-            # (DAEU_ASSET_*) and provenance comment for traceability.
-            version = m.group(1)
-        else:
-            # e.g. "2.0.0-r1" or "26.331.43691.d42df6a". Drop a trailing
-            # "-rN" (OpenWrt appends PKG_RELEASE) and non-numeric dot
-            # segments (apk requires numeric-only version segments).
-            raw = m.group(1)
-            core = re.sub(r"-r\d+$", "", raw)
-            numeric = [seg for seg in core.split(".") if seg.isdigit()]
-            version = ".".join(numeric) or "0"
+    with Stage(ROOT) as stage:
+        found: dict[str, tuple[str, str, str]] = {}
+        for key, pattern in PATTERNS.items():
+            matches = [n for n in assets if pattern.match(n)]
+            if not matches:
+                raise RuntimeError(f"{key}: no matching asset found in release {tag}")
+            # Always take the newest matching variant by semantic order.
+            name = sorted(matches, key=lambda n: semantic_key(key, n))[-1]
+            m = pattern.match(name)
+            if key in ("HONK", "DAE"):
+                # apk (apk-tools 3.x) versions must be dot-separated NUMERIC
+                # segments followed by exactly one -rN. A git hash ("57f67ba"),
+                # a '~', or a second -rN (OpenWrt appends PKG_RELEASE itself)
+                # makes apk mkpkg reject the version as invalid. Keep ONLY the
+                # numeric date; the full hash + release stay in the asset name
+                # (DAEU_ASSET_*) and provenance comment for traceability.
+                version = m.group(1)
+            else:
+                # e.g. "2.0.0-r1" or "26.331.43691.d42df6a". Drop a trailing
+                # "-rN" (OpenWrt appends PKG_RELEASE) and non-numeric dot
+                # segments (apk requires numeric-only version segments).
+                raw = m.group(1)
+                core = re.sub(r"-r\d+$", "", raw)
+                numeric = [seg for seg in core.split(".") if seg.isdigit()]
+                version = ".".join(numeric) or "0"
 
-        blob = fetch(assets[name])
-        digest = hashlib.sha256(blob).hexdigest()
-        (VENDOR / name).write_bytes(blob)
-        found[key] = (name, version, digest)
-        print(f"{key}: {name} {digest[:12]} (vendored)")
+            blob = fetch(assets[name])
+            digest = hashlib.sha256(blob).hexdigest()
+            # Staged, not written: a later failure must not leave this binary
+            # on disk while the pin file still describes the previous one.
+            stage.write_file(VENDOR / name, blob)
+            found[key] = (name, version, digest)
+            print(f"{key}: {name} {digest[:12]} (staged)")
 
-    # Provenance guard: tag must describe the assets we just vendored.
-    check_tag_consistency(tag, found)
+        # Provenance guard: tag must describe the assets we just downloaded.
+        # Runs before commit, so a lying tag aborts with zero changes on disk.
+        check_tag_consistency(tag, found)
 
-    lines = [
-        "# Generated by scripts/pin-daeuniverse.py -- DO NOT EDIT BY HAND",
-        "# Binaries are vendored in vendor/daeuniverse/ (immutable git objects).",
-        "# prepare.sh copies them into OpenWrt's dl/ so builds never hit the",
-        "# mutable upstream release. DAEU_UPSTREAM_* is provenance only.",
-        f"DAEU_TAG:={tag}",
-        f"DAEU_UPSTREAM_BASE:=https://github.com/{REPO}/releases/download/{tag}/",
-    ]
-    for key in ("LUCI", "I18N", "HONK", "DAE"):
-        name, version, digest = found[key]
-        lines += [
-            f"DAEU_ASSET_{key}:={name}",
-            f"DAEU_VERSION_{key}:={version}",
-            f"DAEU_HASH_{key}:={digest}",
+        lines = [
+            "# Generated by scripts/pin-daeuniverse.py -- DO NOT EDIT BY HAND",
+            "# Binaries are vendored in vendor/daeuniverse/ (immutable git objects).",
+            "# prepare.sh copies them into OpenWrt's dl/ so builds never hit the",
+            "# mutable upstream release. DAEU_UPSTREAM_* is provenance only.",
+            f"DAEU_TAG:={tag}",
+            f"DAEU_UPSTREAM_BASE:=https://github.com/{REPO}/releases/download/{tag}/",
         ]
-    content = "\n".join(lines) + "\n"
-    for out in OUTS:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(content, encoding="utf-8")
+        for key in ("LUCI", "I18N", "HONK", "DAE"):
+            name, version, digest = found[key]
+            lines += [
+                f"DAEU_ASSET_{key}:={name}",
+                f"DAEU_VERSION_{key}:={version}",
+                f"DAEU_HASH_{key}:={digest}",
+            ]
+        content = "\n".join(lines) + "\n"
+        for out in OUTS:
+            stage.write_file(out, content.encode("utf-8"))
+        stage.commit()
 
-    # Drop vendored apks that are no longer pinned. Without this, every
-    # upstream release leaves the previous 4 binaries behind (~28 MB each
-    # round), and prepare.sh copies all of them into dl/, cluttering the
-    # build tree. Only remove files that look like our apk assets; never
-    # touch unrelated files a user may have placed here.
+    # Only after the new pins are in place: drop vendored apks that are no
+    # longer pinned. Without this, every upstream release leaves the previous
+    # 4 binaries behind (~28 MB each round), and prepare.sh copies all of them
+    # into dl/, cluttering the build tree. Deleting is deliberately NOT part
+    # of the transaction -- a stale extra file is harmless, an over-eager
+    # delete is not. Only touch files that look like our apk assets.
     keep = {name for name, _, _ in found.values()}
     for path in VENDOR.glob("*.apk"):
         if path.name not in keep:
             path.unlink()
             print(f"{path.name}: removed stale vendored asset")
+    print(f"published {tag}: {len(found)} asset(s) + {len(OUTS)} pin file(s)")
     return 0
 
 

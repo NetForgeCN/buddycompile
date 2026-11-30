@@ -59,6 +59,53 @@ jobs:
       - name: Clone OpenWrt v25.12.6
         run: git clone --depth 1 --branch v25.12.6 https://github.com/openwrt/openwrt.git openwrt
 
+      # Cache keys must include the runner image version: staging_dir holds host
+      # tools linked against that image's glibc, and a key without it would
+      # restore a toolchain that cannot execute after a runner upgrade.
+      - name: Detect runner image
+        id: os
+        run: |
+          . /etc/os-release
+          echo "version=${VERSION_ID:-unknown}" >> "$GITHUB_OUTPUT"
+
+      # Download cache only. OpenWrt re-verifies every file in dl/ against
+      # PKG_HASH, so a stale or tampered entry is rejected rather than trusted.
+      - name: Restore download cache
+        uses: actions/cache@v4
+        with:
+          path: openwrt/dl
+          key: dl-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-${{ hashFiles('configs/user.config', 'pins/*.mk') }}
+          restore-keys: |
+            dl-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-
+            dl-${{ runner.os }}-
+
+      # Toolchain + host tools: the biggest single win (hours on a cold run).
+      # The key carries the config hash so a target/package change starts a new
+      # entry; restore-keys still reuses an older entry, whose host side OpenWrt
+      # can use as-is and whose target side it rebuilds when it must.
+      - name: Restore staging_dir cache
+        id: staging
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/staging_dir
+          key: staging-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-${{ hashFiles('configs/user.config') }}
+          restore-keys: |
+            staging-${{ runner.os }}-${{ steps.os.outputs.version }}-v25.12.6-
+            staging-${{ runner.os }}-${{ steps.os.outputs.version }}-
+
+      # run_id makes every run save a fresh snapshot while restore-keys falls
+      # back to the newest earlier one -- a rolling ccache without the
+      # "cache key already exists, cannot save" dead end.
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/.ccache
+          key: ccache-${{ runner.os }}-${{ hashFiles('configs/user.config') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ hashFiles('configs/user.config') }}-
+            ccache-${{ runner.os }}-
+
       - name: Prepare feeds and packages
         run: |
           set -eu
@@ -66,6 +113,11 @@ jobs:
           ./scripts/prepare.sh "$PWD/openwrt"
           (cd openwrt && ./scripts/feeds install -a)
           ./scripts/prepare.sh "$PWD/openwrt"
+
+      # Fix the build clock before make reads include/version.mk, so rebuilding
+      # this commit yields the same bytes. Same helper 04-build.sh sources.
+      - name: Reproducible build environment
+        run: sh scripts/repro-env.sh >> "$GITHUB_ENV"
 
       - name: Apply user config
         run: |
@@ -89,6 +141,37 @@ jobs:
       - name: Download sources
         working-directory: openwrt
         run: make -j"$(nproc)" download
+
+      # Keep ccache inside the workspace so the save step can find it; OpenWrt
+      # already defaults to $(TOPDIR)/.ccache, this pins the value even if that
+      # default changes.
+      - name: Configure ccache
+        run: |
+          set -eu
+          if grep -q '^CONFIG_CCACHE=y' openwrt/.config; then
+            mkdir -p openwrt/.ccache
+            echo "CCACHE_DIR=$PWD/openwrt/.ccache" >> "$GITHUB_ENV"
+            ccache -M 1G
+            ccache -z
+          else
+            echo "CONFIG_CCACHE is off in this config; ccache stays unused"
+          fi
+
+      # ubuntu 25.10+/26.04 ship uutils coreutils, whose `cp -R` dereferences
+      # symlinks and breaks `cp -fpR <pkgdir>/. <root>/` for any package that
+      # ships an absolute symlink. prepare.sh installs a shim, but
+      # `make tools/install` recreates staging_dir/host/bin/cp as a symlink to
+      # the system cp -- so re-apply it right before the build, exactly as
+      # scripts/04-build.sh does on the build machine.
+      - name: Re-apply host cp shim after tools/install
+        run: |
+          set -eu
+          if cp --version 2>/dev/null | grep -q uutils; then
+            (cd openwrt && make -j"$(nproc)" tools/install) || true
+            sh scripts/prepare.sh "$PWD/openwrt"
+          else
+            echo "system cp is GNU coreutils; no shim needed"
+          fi
 
       - name: Build firmware
         working-directory: openwrt
@@ -139,3 +222,23 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 30
+
+      # Save even when the build failed: a run that died at 90% still has a
+      # complete toolchain, and discarding it makes the next run pay the same
+      # hours again. continue-on-error stops a full cache quota from failing
+      # an otherwise successful build.
+      - name: Save ccache
+        if: always() && steps.ccache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/.ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - name: Save staging_dir
+        if: always() && steps.staging.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/staging_dir
+          key: ${{ steps.staging.outputs.cache-primary-key }}
