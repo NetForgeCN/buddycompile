@@ -31,16 +31,15 @@ include $(INCLUDE_DIR)/package.mk
 # Resolve the patch path now: CURDIR is the package dir at parse time, but
 # make changes directory while running recipes.
 UCODE_PATCH := $(CURDIR)/patches/fix-ucode-export-function.sh
-# Small, idempotent security fixes on top of the official apk payload:
-# dashboard SSRF guard + ACL narrowing. Log handling (clear_log body and the
-# common.js get_log expect declaration) is deliberately left upstream-verbatim;
-# see the patch header for why those hunks were retired.
-LUCI_PATCH := $(CURDIR)/patches/fix-luci-robustness.sh
+
+# The LuCI payload (ucode + JS + ACL) is kept upstream-verbatim. The former
+# robustness patch (clear_log, get_log expect, dashboard SSRF guard, ACL
+# narrowing) was retired on purpose; do not re-add local LuCI edits without a
+# new task and a concrete upstream bug reference.
 
 define Build/Prepare
 	$(call Repack/Prepare)
 	sh $(UCODE_PATCH) $(PKG_BUILD_DIR)/root
-	sh $(LUCI_PATCH) $(PKG_BUILD_DIR)/root
 endef
 Build/Configure = $(call Repack/Configure)
 Build/Compile = $(call Repack/Compile)
