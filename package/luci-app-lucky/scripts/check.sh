@@ -19,6 +19,11 @@ has() {
 hasnt() {
 	if grep -q -- "$2" "$3"; then bad "$1"; else pass "$1"; fi
 }
+# Literal match: patterns containing regex metacharacters ([, ], *, .) would
+# otherwise match something else entirely under BRE.
+haslit() {
+	if grep -qF -- "$2" "$3"; then pass "$1"; else bad "$1"; fi
+}
 
 # 25.12 removed ucitrack completely; the old uci-defaults wrote into a
 # non-existent config and logged "Entry not found" on every boot.
@@ -44,6 +49,9 @@ hasnt 'ACL never exposes the seed command' 'lucky-gate seed' "$ACL"
 has 'view exposes first-login flag' 'FirstLoginRequired' "$VIEW"
 has 'view generates a password client-side' 'randomPassword()' "$VIEW"
 has 'view has an eye toggle' 'eyeToggle(' "$VIEW"
+# LuCI 的密码控件把显示按钮紧贴输入框；Random 之类的附加动作必须排在它后面。
+haslit 'eye toggle sits between the input and the generate button' \
+	'[pwInput, eyeToggle(pwInput), genPasswordBtn]' "$VIEW"
 has 'view uses an aligned credential grid' 'lucky-cred-grid' "$VIEW"
 has 'view stops the service before writing' "return serviceAction('stop')" "$VIEW"
 has 'view waits for the config-dir lock' "\['wait-idle'" "$VIEW"

@@ -267,7 +267,14 @@ if (modal) {
 
 	const btns = modal.querySelectorAll('.lucky-cred-control button');
 	check('random + eye buttons rendered', btns.length === 4, String(btns.length));
-	const genAccount = btns[0], genPw = btns[1], eye = btns[2], confirmEye = btns[3];
+	/* DOM order follows the rows: account, then the password row whose eye
+	 * toggle is the sibling right after the input, then the confirm row. */
+	const genAccount = btns[0], eye = btns[1], genPw = btns[2], confirmEye = btns[3];
+
+	check('eye toggle sits right after the password input', pwInput.nextElementSibling === eye,
+		pwInput.nextElementSibling && pwInput.nextElementSibling.tagName);
+	check('confirm eye sits right after its input', confirmInput.nextElementSibling === confirmEye,
+		confirmInput.nextElementSibling && confirmInput.nextElementSibling.tagName);
 
 	genAccount.click();
 	check('random account is generated', /^adm[a-z0-9]{10}$/.test(accountInput.value), accountInput.value);

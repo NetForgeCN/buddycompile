@@ -641,8 +641,10 @@ return view.extend({
 			var grid = E('div', { 'class': 'lucky-cred-grid' }, [
 				E('div', { 'class': 'lucky-cred-label' }, _('Account')),
 				E('div', { 'class': 'lucky-cred-control' }, [accountInput, genAccountBtn]),
+				/* 显示按钮紧贴输入框，和 LuCI 自带密码控件（输入框后跟 ∗）一致；
+				 * Random 这类附加动作排在它之后，不能插在框和按钮之间。 */
 				E('div', { 'class': 'lucky-cred-label' }, _('New password')),
-				E('div', { 'class': 'lucky-cred-control' }, [pwInput, genPasswordBtn, eyeToggle(pwInput)]),
+				E('div', { 'class': 'lucky-cred-control' }, [pwInput, eyeToggle(pwInput), genPasswordBtn]),
 				E('div', { 'class': 'lucky-cred-label' }, _('Confirm password')),
 				E('div', { 'class': 'lucky-cred-control' }, [pwConfirmInput, eyeToggle(pwConfirmInput)])
 			]);
