@@ -14,6 +14,13 @@ cd "$OWRT_DIR"
 
 [ -f .config ] || { echo "no .config — run 03-config.sh first" >&2; exit 1; }
 
+# Fix the build clock before anything writes a timestamp, so rebuilding the
+# same commit yields the same bytes. Must happen before `make` reads
+# include/version.mk or scripts/get_source_date_epoch.sh.
+# shellcheck source=scripts/lib-repro.sh
+. "$KIT_DIR/scripts/lib-repro.sh"
+repro_init || exit 1
+
 # Re-seed dl/ from the repo's vendored binaries. Idempotent; guarantees the
 # daeuniverse apks are present with the pinned hash before any download runs,
 # so `make download` never needs to contact their mutable upstream release.

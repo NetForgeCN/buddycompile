@@ -15,6 +15,9 @@ import re
 import sys
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from lib_atomic import Stage  # noqa: E402  (local helper module)
+
 REPO = "NetForgeCN/v2ray-rules-dat"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUTS = (ROOT / "pins" / "rules-dat.mk", ROOT / "package" / "net" / "v2ray-geodata" / "pins.mk")
@@ -67,9 +70,13 @@ def main() -> int:
         f"GEOIP_SHA256:={hashes['geoip.dat']}\n"
         f"GEOSITE_SHA256:={hashes['geosite.dat']}\n"
     )
-    for out in OUTS:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(content, encoding="utf-8")
+    # Both pin files are published through the same transaction: a build that
+    # reads pins/rules-dat.mk and one that reads the vendored copy in
+    # package/net/v2ray-geodata/ must never disagree about the tag/hashes.
+    with Stage(ROOT) as stage:
+        for out in OUTS:
+            stage.write_file(out, content.encode("utf-8"))
+        stage.commit()
     print(f"pinned {tag}: geoip={hashes['geoip.dat'][:12]} geosite={hashes['geosite.dat'][:12]}")
     return 0
 
