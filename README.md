@@ -129,10 +129,43 @@ CI 带三级缓存，冷构建之后的 run 会显著变快：
 
 产物由 `scripts/collect-artifacts.sh` 收集：它把校验清单写到目录**外面**再搬进去（旧写法先创建空文件，`find` 又把该文件计入，于是清单里出现一条自我引用且哈希为空文件的值），并命名为 `SHA256SUMS.all`——OpenWrt 自己已经生成小写 `sha256sums`，在大小写不敏感的文件系统（macOS）上两者本来是同一个路径，会互相覆盖。写完还会自校验一遍才上传。
 
+## 发布固件（Release）
+
+artifact 只保留 30 天，想长期留存或按 tag 取固件就发 Release。**不重新编译**：发布任务直接取当次 build 上传的 artifact。
+
+两种触发方式：
+
+```sh
+git tag v2026.11.30 && git push origin v2026.11.30   # 打 tag 即发布
+```
+
+或在 Actions 里手动跑 **Release firmware**（`tag` 留空则自动生成 `v<UTC 日期>-<短 sha>`）。发布当前 `main` 的 HEAD 时用这个入口，tag 会建在该 commit 上。
+
+发布内容与 artifact 不同，由 `scripts/release-assets.sh` 裁剪：
+
+| 发布 | 不发布 |
+|---|---|
+| `*combined-efi.img.gz`、`*kernel.bin`、`*rootfs.tar.gz`、`*.manifest`、`*.buildinfo`、`profiles.json`、上游 `sha256sums` | `packages/`（整条 apk feed，几百 MB、上千个文件） |
+| `SHA256SUMS.release`（**只覆盖上面这些文件**，重新计算并自校验） | artifact 里的 `SHA256SUMS.all`（它列了 `packages/` 下的文件，跟着发布就会让每次正确下载都 `sha256sum -c` 失败） |
+
+下载后核验：
+
+```sh
+sha256sum -c SHA256SUMS.release
+```
+
+权限模型：`build` job 保持 `contents: read`，只有 `publish` job 拿 `contents: write`，且它只做下载与上传、不跑构建代码。这不是洁癖——`build` 在每次 push `main` 时都会跑，若它也持有写权限，每个 step（包括第三方 action）都拿到了能改写仓库的 token。`verify.sh` 会断言「全仓库只有一处 `contents: write`」。
+
+同名 tag 再发一次会**替换**该 release 的资产（`--clobber`）并更新说明，不会失败退出。
+
+打 tag 但仓库里没有 `configs/user.config` 时，构建本身会被跳过，Release 也不会产生——发布任务依赖构建产物，不会拿旧 asset 凑数。
+
+Release 说明里自动写入 commit、OpenWrt tag、config 的 sha256，以及复现方式：用 `SOURCE_DATE_EPOCH=<该提交时间>` 重编同一 commit 得到相同字节。
+
 ## 校验与排错
 
 ```sh
-sh scripts/verify.sh          # 全量校验（含下面五个行为测试），CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（含下面六个行为测试），CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
@@ -144,7 +177,8 @@ sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH
 | 测试 | 证明什么 |
 |---|---|
 | `scripts/test-lib-atomic.py` | 事务发布：中途失败后**旧文件内容被恢复**（而不是被删掉）；回滚再失败时 staging 与备份被保留；commit 前不落盘 |
-| `scripts/test-collect.sh` | 产物收集：清单不含自身、上游 `sha256sums` 未被覆盖、篡改的产物会让校验失败、空构建会报错 |
+| `scripts/test-collect.sh` | 产物收集：清单不含自身、上游 `sha256sums` 未被覆盖、`profiles.json` 不会被漏掉、篡改的产物会让校验失败、空构建会报错 |
+| `scripts/test-release-assets.sh` | 发布裁剪：`packages/` 与 artifact 的 `SHA256SUMS.all` 不进 Release、发布清单只包含实际上传的文件且能校验、无镜像时硬失败、拒绝 `OUT == SRC` 与 `/` 这类会删错目录的入参 |
 | `scripts/test-openwrt-pin.sh` | 源码 pin：tag 被重发到别的 commit 时**必须失败**，短 sha / 缺失 pin 文件也必须失败 |
 | `scripts/test-sync-restore.sh` | `sync.sh` 的 `.config`：defconfig 中途失败时**截断的配置被旧内容换回**；成功时**保留 defconfig 结果**（否则依赖 `select` 会丢）、并把差异打出来 |
 | `scripts/test-cp-shim.sh` | 宿主 `cp` 垫片：装不上时 **`prepare.sh` 必须失败并指出是宿主工具链**；能装上时替换掉 `staging_dir/host/bin/cp` 且重复执行幂等；**非 uutils 主机（不需要垫片）不能被误判为失败** |

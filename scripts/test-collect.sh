@@ -33,6 +33,9 @@ make_tree() { # $1=openwrt dir
 	printf 'manifest\n' > "$1/bin/targets/x86/64/openwrt-x86-64-generic.manifest"
 	printf 'not-an-artifact\n' > "$1/bin/targets/x86/64/leftover.o"
 	printf 'checksums\n' > "$1/bin/targets/x86/64/sha256sums"
+	# The case patterns match the full path, so a bare `profiles.json` pattern
+	# never matched and this file was silently dropped from every artifact.
+	printf '{"profiles":[]}\n' > "$1/bin/targets/x86/64/profiles.json"
 }
 
 make_tree "$work/openwrt"
@@ -54,6 +57,11 @@ if [ -f "$out/openwrt-x86-64-generic.manifest" ] && [ -f "$out/sha256sums" ]; th
 	ok "manifest and upstream checksums copied"
 else
 	bad "manifest/upstream checksums missing"
+fi
+if [ -f "$out/profiles.json" ]; then
+	ok "profiles.json copied"
+else
+	bad "profiles.json missing (image metadata dropped from the artifact)"
 fi
 if [ -f "$out/packages/x86_64/base/dae-1.0.apk" ]; then
 	ok "package feed copied"
@@ -100,8 +108,8 @@ fi
 sh "$KIT_DIR/scripts/collect-artifacts.sh" "$work/openwrt" "$out" > "$work/log2" 2>&1 ||
 	bad "second run failed"
 lines_before=$(wc -l < "$out/SHA256SUMS.all")
-if [ "$lines_before" -eq 4 ] && ! grep -q 'SHA256SUMS' "$out/SHA256SUMS.all"; then
-	ok "re-running produces the same four entries"
+if [ "$lines_before" -eq 5 ] && ! grep -q 'SHA256SUMS' "$out/SHA256SUMS.all"; then
+	ok "re-running produces the same five entries"
 else
 	bad "second run produced $lines_before entries"
 fi

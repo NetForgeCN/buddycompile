@@ -2,6 +2,29 @@ name: Build x86_64 firmware
 
 on:
   workflow_dispatch:
+    # Publishing is opt-in: a push to main only produces an artifact. Set
+    # publish to also create/replace a GitHub Release from the same build.
+    inputs:
+      publish:
+        description: 'Publish the result as a GitHub Release'
+        type: boolean
+        default: false
+      tag:
+        description: 'Release tag (default: v<UTC date>-<short sha>); ignored unless publish is true'
+        type: string
+        default: ''
+  # release.yml calls this workflow on a v* tag. Kept as workflow_call instead
+  # of `push: tags:` because `paths:` cannot be evaluated for a tag push.
+  workflow_call:
+    inputs:
+      publish:
+        description: 'Publish the result as a GitHub Release'
+        type: boolean
+        default: false
+      tag:
+        description: 'Release tag to create or update'
+        type: string
+        default: ''
   push:
     branches: [main]
     # A cold run costs ~2h of runner time, so only changes that can alter the
@@ -280,3 +303,95 @@ jobs:
         with:
           path: openwrt/staging_dir
           key: ${{ steps.staging.outputs.cache-primary-key }}
+
+  # Publishing is deliberately a separate job. The build job also runs on a
+  # plain push to main; giving it `contents: write` would hand a
+  # repository-rewriting token to every step, third-party actions included.
+  # Only this job gets the write permission, and it runs no build code.
+  publish:
+    needs: [check-config, build]
+    if: inputs.publish && needs.check-config.outputs.has_config == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      # Needed for pins/openwrt.mk and the commit timestamp in the notes. The
+      # assets themselves come from the build job's artifact, never from here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: buddycompile-x86_64-firmware
+          path: artifacts
+
+      # The artifact also carries bin/packages/; a release must not. The
+      # checksum list is recomputed over exactly what is uploaded, otherwise
+      # `sha256sum -c` fails for every correct download (see the script).
+      - name: Narrow the artifact to the release file set
+        run: sh scripts/release-assets.sh "$PWD/artifacts" "$PWD/release"
+
+      - name: Resolve the release tag
+        id: tag
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          # Read through the environment, never interpolated into the script:
+          # a workflow input is user-controlled text, not shell code.
+          tag=${REQUESTED_TAG:-}
+          if [ -z "$tag" ] && [ "$REF_TYPE" = tag ]; then
+            tag=$REF_NAME
+          fi
+          if [ -z "$tag" ]; then
+            tag="v$(date -u +%Y.%m.%d)-$(printf '%s' "$SHA" | cut -c1-7)"
+            echo "no tag requested; using $tag"
+          fi
+          case "$tag" in
+            '' | -* | *[!A-Za-z0-9._-]*)
+              echo "::error::invalid release tag '$tag' (allowed: A-Za-z0-9._-)"
+              exit 1
+              ;;
+          esac
+          echo "value=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          set -eu
+          epoch=$(git show -s --format=%ct HEAD)
+          {
+            echo "buddycompile x86_64 firmware"
+            echo
+            echo "- commit: \`$GITHUB_SHA\`"
+            echo "- OpenWrt: $(sed -n 's/^OPENWRT_TAG:=//p' pins/openwrt.mk)"
+            echo "- config: \`configs/user.config\`, sha256 $(sha256sum configs/user.config | cut -d' ' -f1)"
+            echo
+            echo "Every published file other than the list itself verifies with:"
+            echo
+            echo '```'
+            echo "sha256sum -c SHA256SUMS.release"
+            echo '```'
+            echo
+            echo "Reproducible: rebuilding commit \`$GITHUB_SHA\` with"
+            echo "\`SOURCE_DATE_EPOCH=$epoch\` produces the same image bytes."
+          } > "$RUNNER_TEMP/notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists; replacing its assets"
+            gh release upload "$TAG" release/* --clobber
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" release/* \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release view "$TAG" --json url --jq '"published " + .url'
