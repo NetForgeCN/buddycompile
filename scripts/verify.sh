@@ -13,6 +13,12 @@ fail=0
 check() {
 	if _out=$(sh -c "$2" 2>&1); then
 		echo "ok   $1"
+		# Test suites print a one-line summary; show it so the CI log proves
+		# the suite actually executed instead of passing vacuously. Static
+		# checks print nothing and stay quiet.
+		if [ -n "$_out" ]; then
+			printf '%s\n' "$_out" | grep -v '^[[:space:]]*$' | tail -n 1 | sed 's/^/     /'
+		fi
 	else
 		echo "FAIL $1"
 		printf '%s\n' "$_out" | tail -n 15 | sed 's/^/     /'
