@@ -11,7 +11,7 @@ package/oxidns <- NetForgeCN/luci-app-oxidns@65525becfc398a80874f457025a469ede29
 # the basename "lucky", and OpenWrt scan.awk deduplicates them by basename --
 # the core then never appears in menuconfig. Verified on v25.12.6 (2026-11-28).
 package/luci-app-lucky <- NetForgeCN/luci-app-lucky@02d247dc9a81e168f30352eeee92410e6de83c45 (main)
-package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@0ae9c66413046085e33f6918c20606af11c9fff5 (main)
+package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@9bbe2a703983fb7d25ab34412ba52aaf33f326d7 (main)
 
 # pulse is SELF-HOSTED in this repository (no upstream sync). It was
 # originally vendored from w9315273/luci-app-pulse via NetForgeCN/openwrt-suite
