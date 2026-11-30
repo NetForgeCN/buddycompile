@@ -40,6 +40,9 @@ has 'gate seeds random credentials' 'cmd_seed()' "$GATE"
 has 'gate clears the first-login marker' 'cmd_ack_first_login()' "$GATE"
 has 'gate tracks credential strength' 'state_strong()' "$GATE"
 has 'gate reports FirstLoginRequired' 'FirstLoginRequired' "$GATE"
+# 播种出来的明文密码只在用户换成自己的密码之前有意义，之后必须从 flash 上消失。
+haslit 'gate drops the seeded plaintext password once a real one is set' \
+	'rm -f "$INITIAL_CRED_FILE"' "$GATE"
 has 'gate surfaces the core error text' 'configuration directory is already in use' "$GATE"
 hasnt 'gate never calls od (absent in 25.12 busybox)' ' od ' "$GATE"
 has 'uci-defaults seeds credentials at first boot' 'lucky-gate seed' "$DEFAULTS"
@@ -48,10 +51,18 @@ has 'ACL allows ack-first-login' 'lucky-gate ack-first-login' "$ACL"
 hasnt 'ACL never exposes the seed command' 'lucky-gate seed' "$ACL"
 has 'view exposes first-login flag' 'FirstLoginRequired' "$VIEW"
 has 'view generates a password client-side' 'randomPassword()' "$VIEW"
-has 'view has an eye toggle' 'eyeToggle(' "$VIEW"
-# LuCI 的密码控件把显示按钮紧贴输入框；Random 之类的附加动作必须排在它后面。
-haslit 'eye toggle sits between the input and the generate button' \
-	'[pwInput, eyeToggle(pwInput), genPasswordBtn]' "$VIEW"
+# 密码行必须复用 LuCI 自带密码控件的结构：输入框 cbi-input-password 与显示按钮
+# 同处 .control-group（主题据此把按钮贴到框右边缘），附加动作 Random 排在后面。
+haslit 'password row wraps the input and reveal button in a control-group' \
+	"E('div', { 'class': 'control-group' }, [ input, reveal ]" "$VIEW"
+haslit 'password inputs use the stock cbi-input-password class' \
+	"'type': 'password', 'class': 'cbi-input-password'" "$VIEW"
+haslit 'reveal button keeps a fixed label and only flips aria-pressed' \
+	"'aria-pressed': 'false'," "$VIEW"
+haslit 'Random follows the reveal button in the password row' \
+	'passwordControlGroup(pwInput, [genPasswordBtn])' "$VIEW"
+hasnt 'view no longer ships its own eye icons' 'EYE_OPEN' "$VIEW"
+hasnt 'view no longer swaps the reveal label' "'Hide password'" "$VIEW"
 has 'view uses an aligned credential grid' 'lucky-cred-grid' "$VIEW"
 has 'view stops the service before writing' "return serviceAction('stop')" "$VIEW"
 has 'view waits for the config-dir lock' "\['wait-idle'" "$VIEW"
