@@ -159,8 +159,8 @@ Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.
 |---|---|
 | `CONFIG_DEVEL=y` | OpenWrt 把 ccache 开关挂在它下面（`config CCACHE ... if DEVEL`）。删掉 `DEVEL` 后 `CONFIG_CCACHE=y` 会变成无效符号，缓存静默失效 |
 | `CONFIG_KERNEL_DEBUG_INFO_BTF=y` | dae 的 eBPF 程序是 CO-RE，需要内核 BTF（`/sys/kernel/btf/vmlinux`）。关掉后 dae 的 BPF 模式起不来 |
-| `CONFIG_PACKAGE_luci-ssl-openssl=y` | 没有 libustream provider 时 uhttpd 只监听明文 HTTP，LuCI 无法用 TLS 访问 |
-| `CONFIG_OPENSSL_WITH_{IDEA,MDC2,SEED,WHIRLPOOL}` | 已显式关闭。它们在非 small-flash 目标上默认开启，但只有装了可选的 `libopenssl-legacy` 才能用，属于纯攻击面 |
+| `# CONFIG_PACKAGE_luci-ssl-openssl is not set` | **有意走明文 HTTP**：不装 libustream provider，uhttpd 就没有 TLS 后端，LuCI 只能用 `http://` 访问。写成 `is not set` 而不是把整行删掉，是为了让将来的默认值不会把它悄悄打开（删掉的行和主动拒绝的符号在 diff 里长得一样） |
+| `CONFIG_OPENSSL_WITH_{IDEA,MDC2,SEED,WHIRLPOOL}=y` | 当前开着（`menuconfig` 在非 small-flash 目标上写出的默认值）。它们只在安装了可选的 `libopenssl-legacy` 后才可用，属纯攻击面；想关就改成 `# ... is not set`，`verify.sh` 只强制两份 config 的取值一致，不强制某一种 |
 
 `CONFIG_OPENSSL_WITH_DEPRECATED=y` 与 `CONFIG_OPENSSL_ENGINE=y` 一起保留：`OPENSSL_ENGINE` 会 `select` 前者，关掉会与 kconfig 冲突。
 

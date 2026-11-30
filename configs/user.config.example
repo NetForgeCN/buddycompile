@@ -11,12 +11,15 @@
 # their LuCI pages). It is kept aligned on the decisions that are easy to get
 # wrong, so copying it does not quietly reopen them:
 #
-#   * HTTPS: luci-ssl-openssl pulls libustream-openssl + openssl-util. Without
-#     a libustream provider uhttpd only serves plain HTTP.
-#   * Legacy OpenSSL ciphers (IDEA/MDC2/SEED/WHIRLPOOL) are off. They default
-#     to y on non-small-flash targets and are only reachable through the
-#     optional libopenssl-legacy package, so they are pure surface area.
-#     Disable with `# CONFIG_OPENSSL_WITH_IDEA is not set` and friends.
+#   * HTTPS is OFF on purpose: luci-ssl-openssl would pull libustream-openssl +
+#     openssl-util. Without a libustream provider uhttpd serves plain HTTP only.
+#     The symbol is written as `# ... is not set` instead of being dropped, so a
+#     future default cannot quietly turn it back on.
+#   * Legacy OpenSSL ciphers (IDEA/MDC2/SEED/WHIRLPOOL) stay at their default,
+#     which is on for non-small-flash targets. They are only reachable through
+#     the optional libopenssl-legacy package, so they add size and surface area
+#     without benefit; `# CONFIG_OPENSSL_WITH_IDEA is not set` and friends turn
+#     them off if you prefer that.
 #   * CONFIG_DEVEL=y is deliberate, not leftover debug: OpenWrt gates the
 #     ccache option behind it (`config CCACHE ... if DEVEL`), so dropping DEVEL
 #     silently turns CONFIG_CCACHE=y into an unused symbol.
@@ -35,7 +38,7 @@ CONFIG_KERNEL_DEBUG_INFO=y
 CONFIG_KERNEL_DEBUG_INFO_BTF=y
 
 CONFIG_PACKAGE_luci=y
-CONFIG_PACKAGE_luci-ssl-openssl=y
+# CONFIG_PACKAGE_luci-ssl-openssl is not set
 CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 
 CONFIG_PACKAGE_luci-app-open_nexttrace=y
