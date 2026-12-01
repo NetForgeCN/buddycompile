@@ -17,6 +17,13 @@ echo "[2/4] sources: openwrt=$OWRT_DIR kit=$KIT_DIR"
 #     here instead of silently building sources nobody pinned.
 sh "$KIT_DIR/scripts/openwrt-source.sh" "$OWRT_DIR"
 
+# The tree exists now, so make the path absolute before anything else. Line 8
+# can only canonicalize a path that already exists; a relative one (the README
+# passes a bare `openwrt`) would stay relative and then be re-resolved from
+# inside the tree by the prepare.sh calls below -- which fail, because there is
+# no openwrt/openwrt.
+OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
+
 cd "$OWRT_DIR"
 
 # 2b. Feeds: local package dirs are copied directly by prepare.sh, so no
