@@ -1,5 +1,11 @@
 include $(CURDIR)/../repack.mk
 
+# Bumped whenever the packaging metadata changes (conffiles, deps): the payload
+# is byte-identical, so without a release bump apk considers the installed
+# package current and keeps the old metadata -- and the new conffiles never
+# reach the router.
+PKG_RELEASE:=2
+
 PKG_NAME:=luci-app-daeuniverse
 PKG_VERSION:=$(DAEU_VERSION_LUCI)
 PKG_SOURCE:=$(DAEU_ASSET_LUCI)
@@ -20,7 +26,18 @@ endef
 define Package/luci-app-daeuniverse/conffiles
 /etc/config/daeuniverse
 /etc/daeuniverse/honk/config.dae
+/etc/daeuniverse/honk/config.d/api.dae
+/etc/daeuniverse/honk/config.d/dns.dae
+/etc/daeuniverse/honk/config.d/node.dae
+/etc/daeuniverse/honk/config.d/route.dae
 /etc/daeuniverse/dae/config.dae
+/etc/daeuniverse/dae/api.dae
+/etc/daeuniverse/dae/config.d/global.dae
+/etc/daeuniverse/dae/config.d/dns.dae
+/etc/daeuniverse/dae/config.d/node.dae
+/etc/daeuniverse/dae/config.d/subscription.dae
+/etc/daeuniverse/dae/config.d/group.dae
+/etc/daeuniverse/dae/config.d/routing.dae
 endef
 
 include $(INCLUDE_DIR)/package.mk
