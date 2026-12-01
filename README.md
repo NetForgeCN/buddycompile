@@ -18,7 +18,7 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 文档分两块：**第一部分是介绍**（定位、包清单、设计约束），**第二部分是操作**（怎么编、怎么刷上游、
 怎么发布），最后是附录（config 陷阱、已知噪音）。
 
-**路径约定**：`<kit-dir>` = 本仓库目录；`<openwrt-dir>` = OpenWrt 源码树。脚本均以参数接收路径，不含机器特定绝对地址。
+**路径约定**：`<kit-dir>` = 本仓库目录（你 clone 出来的名字，下文示例用 `buddycompile`）；`openwrt` = OpenWrt 源码树，本地默认就叫这个名字。所有命令都在 `<kit-dir>` 里执行，脚本收到路径后会先 `cd` 进去转成绝对路径，所以相对路径按你**当前所在目录**解析——源码不在本库内时写 `../openwrt` 或 `~/openwrt` 即可。全库脚本只接收路径参数，不含机器特定绝对地址。
 
 ---
 
@@ -29,7 +29,7 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 OpenWrt 官方源码树 + 本库的包与固定 pin，构成一个可复现的固件。本库**不是** OpenWrt fork，也不自带
 内核补丁大礼包，它只做三件事：
 
-1. **注入包**：把 `package/` 下的 LuCI 应用与核心程序塞进 `<openwrt-dir>/package/`；
+1. **注入包**：把 `package/` 下的 LuCI 应用与核心程序塞进 `openwrt/package/`；
 2. **固定字节**：每个二进制要么来自入仓的源码快照，要么来自 `vendor/` 里的上游 apk，要么按
    `pins/*.mk` 的 tag + SHA-256 下载，构建期不查 `latest`；
 3. **规范化 config**：保留 `make defconfig` 的结果，让新增的依赖 `select` 能落进 `.config`。
@@ -79,24 +79,25 @@ OpenAppFilter 已移除：上游为第三方库且两处 root 命令注入未修
 
 ### 一、新机器首次编译：从装依赖到出固件
 
-前置：Ubuntu 24.04 / x86_64，≥16G 内存、≥60G 磁盘、有网络。以下命令全部在编译机的 `<kit-dir>` 执行，脚本内部自动切到 `<openwrt-dir>`。
+前置：Ubuntu 24.04 / x86_64，≥16G 内存、≥60G 磁盘、有网络。以下命令全部在编译机的 `<kit-dir>` 执行，源码树默认就放在本库目录下的 `openwrt/`（不存在时第 2 步会自己 clone 出来）。
 
 ```sh
-cd <kit-dir>
 git clone https://github.com/NetForgeCN/buddycompile.git && cd buddycompile   # 若还没有本库
 
-sh scripts/build.sh --stage env                            # 1. 装依赖（幂等，不需要 OpenWrt 目录）
-sh scripts/build.sh --stage sources <openwrt-dir>          # 2. clone OpenWrt+feeds、删官方 geodata、注入全部包
-sh scripts/build.sh --stage config  <openwrt-dir> menuconfig  # 3. 选 Target=x86/64 与包，Save & Exit
-sh scripts/build.sh --stage build   <openwrt-dir> 8        # 4. prepare → 内核片段补丁 → make download → make -j8
+sh scripts/build.sh --stage env                       # 1. 装依赖（幂等，不需要 OpenWrt 目录）
+sh scripts/build.sh --stage sources openwrt           # 2. clone OpenWrt+feeds、删官方 geodata、注入全部包
+sh scripts/build.sh --stage config  openwrt menuconfig  # 3. 选 Target=x86/64 与包，Save & Exit
+sh scripts/build.sh --stage build   openwrt 8         # 4. prepare → 内核片段补丁 → make download → make -j8
 ```
 
-- 第 4 步会自动把三项固定内核片段写入 `<openwrt-dir>/target/linux/x86/config-<版本>`：`CONFIG_NETKIT=y`、`# CONFIG_X86_NATIVE_CPU is not set`、`# CONFIG_X86_SGX is not set`。这是内核 `oldconfig` 的非交互补丁：新符号提前写死，构建时不会再停下来问。变更状态写入 `<openwrt-dir>/.buddy-diy-state.env`；`KERNEL_CHANGED=1` 时会先执行 `make target/linux/clean`，确保旧内核缓存不会盖掉新配置。要改清单请改 `scripts/kernel-config.sh` 中的固定 `set --`。
-- 第 1+2 步可合并为 `sh scripts/build.sh --all <openwrt-dir>`（跑完停在 menuconfig 前）。
-- 第 3 步也可导入现成 config：`sh scripts/build.sh --stage config <openwrt-dir> from /path/to/config`。
+- 路径参数写 `openwrt` 表示「本库目录下的 openwrt/」；源码在别处（如 `~/openwrt`）就把这四处一起换掉，脚本不认环境变量、也不猜位置。
+- 源码树落在本库内时已被 `.gitignore` 忽略，不会污染 `git status`；但**别对本库跑 `git clean -xdf`**——它会把 `openwrt/`（连同 `.config`、已编好的 `bin/`）一起删掉。
+- 第 4 步会自动把三项固定内核片段写入 `openwrt/target/linux/x86/config-<版本>`：`CONFIG_NETKIT=y`、`# CONFIG_X86_NATIVE_CPU is not set`、`# CONFIG_X86_SGX is not set`。这是内核 `oldconfig` 的非交互补丁：新符号提前写死，构建时不会再停下来问。变更状态写入 `openwrt/.buddy-diy-state.env`；`KERNEL_CHANGED=1` 时会先执行 `make target/linux/clean`，确保旧内核缓存不会盖掉新配置。要改清单请改 `scripts/kernel-config.sh` 中的固定 `set --`。
+- 第 1+2 步可合并为 `sh scripts/build.sh --all openwrt`（跑完停在 menuconfig 前）。
+- 第 3 步也可导入现成 config：`sh scripts/build.sh --stage config openwrt from /path/to/config`。
 - 第 4 步失败会自动串行 `make -j1 V=s` 重试以暴露真实错误。
 
-**产出目录**（`<openwrt-dir>/bin/targets/x86/64/`）：
+**产出目录**（`openwrt/bin/targets/x86/64/`）：
 
 ```
 bin/targets/x86/64/
@@ -111,8 +112,8 @@ bin/targets/x86/64/
 
 单个 apk 包在 `bin/packages/x86_64/<feed>/`（如 `base/`、`packages/`）。
 
-> 只重编（config 和源码都现成）：`sh scripts/build.sh --build <openwrt-dir> 8`。
-> 想看详细日志：进 `<openwrt-dir>` 先 `make defconfig` 再 `make -j8 V=s`（**别在 `<kit-dir>` 跑 `make`**，那里只有包装目标，不会编译固件）。`defconfig` 不能省：注入包后包菜单会变，先用它把现有 `.config` 按当前包集规范化，否则失效符号会残留、新包的依赖也可能漏解。
+> 只重编（config 和源码都现成）：`sh scripts/build.sh --build openwrt 8`。
+> 想看详细日志：进 `openwrt` 先 `make defconfig` 再 `make -j8 V=s`（**别在 `<kit-dir>` 跑 `make`**，那里只有包装目标，不会编译固件）。`defconfig` 不能省：注入包后包菜单会变，先用它把现有 `.config` 按当前包集规范化，否则失效符号会残留、新包的依赖也可能漏解。
 
 ### 二、上游有提交更新：本地同步到最新
 
@@ -136,16 +137,16 @@ git add -A && git commit && git push
 
 GitHub 上的 **Refresh pins** workflow 每天（北京 10:17）自动做同样的事并 push；手动触发也可。判断更新是否真进本库，以**是否产生新 commit / vendor 文件名是否变化**为准：`pin-sources.py` 输出 `UPDATED`（有更新）或 `SAME`（无更新）；`pin-daeuniverse.py` 对选中的每个资产都会打印 `vendored`（无论新旧，因为每次都重新下载并校验 hash），所以它**不会**打印 `SAME`——要看资产文件名或 `pins/daeuniverse.mk` 是否变了。`pin-geodata.py` 同理固定打印 `pinned ...`。编译机的 `--update` 里 `git pull` 若显示 `Already up to date`，说明 workflow 尚未 push 新 commit。
 
-**同步到编译机**：`sh scripts/sync.sh <openwrt-dir>` —— 它 `git pull` **本 buddycompile 库**、重新注入包、灌 vendor、重建菜单，并对 `.config` 跑一次 `make defconfig` 保留结果（新增/丢失的包选择会逐条打印）。注意：workflow 只 push 到 GitHub，**不会推到编译机**，这一步不能省。`<openwrt-dir>` 本身不做 `git pull`：在 `<openwrt-dir>` 里跑 `git pull` 拉的是 OpenWrt 官方源码（与注入的第三方包无关），不是同步本库的命令。
+**同步到编译机**：`sh scripts/sync.sh openwrt` —— 它 `git pull` **本 buddycompile 库**、重新注入包、灌 vendor、重建菜单，并对 `.config` 跑一次 `make defconfig` 保留结果（新增/丢失的包选择会逐条打印）。注意：workflow 只 push 到 GitHub，**不会推到编译机**，这一步不能省。`openwrt` 本身不做 `git pull`：在 `openwrt` 里跑 `git pull` 拉的是 OpenWrt 官方源码（与注入的第三方包无关），不是同步本库的命令。
 
 ### 三、一键同步 + 编译（不改 config）
 
 **编译机**（只需 pull 权限，无需 push 凭据）：
 
 ```sh
-cd <kit-dir>
-sh scripts/build.sh --update <openwrt-dir> 8
-# 等价：sh scripts/update-build.sh <openwrt-dir> 8
+cd buddycompile
+sh scripts/build.sh --update openwrt 8
+# 等价：sh scripts/update-build.sh openwrt 8
 ```
 
 它做两件事：`sync.sh`（git pull 本库 → 注入包/灌 vendor → 重建菜单 → `make defconfig` 规范化 `.config` 并打印差异）→ `make download` + `make -j8` 出固件。上游更新由每日 workflow push 到 GitHub，编译机这条命令只负责拉取+编译，**不需要写仓库的权限**。
@@ -153,7 +154,7 @@ sh scripts/build.sh --update <openwrt-dir> 8
 **有写权限的机器**（可选，想让"发现上游更新"也在同一条命令里）：
 
 ```sh
-sh scripts/update-build.sh --refresh <openwrt-dir> 8
+sh scripts/update-build.sh --refresh openwrt 8
 ```
 
 多出一步：先跑全部 pin 脚本刷新上游，有变化就 commit + push，再走上面的 sync + build。
