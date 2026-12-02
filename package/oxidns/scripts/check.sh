@@ -203,6 +203,88 @@ grep -q ',"ttl":' root/usr/libexec/rpcd/luci.oxidns
 grep -q '"upstream_probe"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
 grep -q 'upstream-probe' htdocs/luci-static/resources/view/oxidns/logs.js
 grep -q 'upstream-probe' htdocs/luci-static/resources/view/oxidns/parts/overview.js
+# [Upstream probe parser] Every entry under `upstreams:` may open with any of
+# its keys. Real configs name their upstreams ("- tag: alidns_doh" then
+# "addr:"), so a parser that only looks for "- addr:" silently drops the whole
+# CN/abroad groups and the probe ends up listing just the untagged leftovers --
+# which is exactly how forward_internal (the LAN resolver) became the only row.
+UP_FN="$(awk '/^config_upstreams\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns)"
+PA_FN="$(awk '/^parse_upstream_addr\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns)"
+UP_CFG="$(mktemp)"
+cat > "$UP_CFG" <<'EOF'
+log:
+  level: warn
+plugins:
+  - tag: forward_cn
+    type: forward
+    args:
+      concurrent: 2
+      upstreams:
+        - tag: "alidns_doh"
+          addr: "https://dns.alidns.com/dns-query"
+          bootstrap: "223.5.5.5:53"
+        - tag: "dnspod_udp"
+          addr: "udp://119.29.29.29:53"
+        - addr: "tcp://223.6.6.6:53"
+          bootstrap: "223.5.5.5:53"
+        - { tag: "flow_style", addr: "udp://1.2.3.4:53" }
+  - tag: forward_internal
+    type: forward
+    args:
+      upstreams:
+        - addr: "udp://192.168.1.1:53"
+  - tag: cn_domains
+    type: domain_set
+    args:
+      files:
+        - /etc/oxidns/rules/cn-domains.txt
+EOF
+UP_OUT="$(CONFIG_PATH="$UP_CFG" /bin/sh -c "$UP_FN
+config_upstreams")"
+rm -f "$UP_CFG"
+TAB="$(printf '\t')"
+[ "$(printf '%s\n' "$UP_OUT" | wc -l | tr -d ' ')" = "5" ] || {
+	printf 'config_upstreams must find all five upstreams, got:\n%s\n' "$UP_OUT" >&2
+	exit 1
+}
+printf '%s\n' "$UP_OUT" |
+	grep -qx "forward_cn/alidns_doh${TAB}https://dns.alidns.com/dns-query${TAB}223.5.5.5:53" || {
+	echo "a tag-first upstream lost its name, address or bootstrap" >&2
+	printf '%s\n' "$UP_OUT" >&2
+	exit 1
+}
+printf '%s\n' "$UP_OUT" |
+	grep -qx "forward_cn${TAB}tcp://223.6.6.6:53${TAB}223.5.5.5:53" || {
+	echo "an addr-first upstream must use the plugin tag" >&2
+	printf '%s\n' "$UP_OUT" >&2
+	exit 1
+}
+printf '%s\n' "$UP_OUT" |
+	grep -qx "forward_cn/flow_style${TAB}udp://1.2.3.4:53${TAB}" || {
+	echo "flow-style upstream entries must be parsed too" >&2
+	printf '%s\n' "$UP_OUT" >&2
+	exit 1
+}
+printf '%s\n' "$UP_OUT" |
+	grep -qx "forward_internal${TAB}udp://192.168.1.1:53${TAB}" || {
+	echo "an untagged upstream must keep the plugin tag" >&2
+	printf '%s\n' "$UP_OUT" >&2
+	exit 1
+}
+if printf '%s\n' "$UP_OUT" | grep -q 'cn-domains.txt'; then
+	echo "a rule file must never be reported as an upstream" >&2
+	exit 1
+fi
+# DoQ/DoH3 must be recognised as their own scheme, so the probe reports
+# "not directly probeable" instead of a parse failure or, worse, probing the
+# encrypted endpoint over plain UDP.
+[ "$(/bin/sh -c "$PA_FN
+parse_upstream_addr quic://dns.alidns.com:853" | cut -f1)" = "quic" ] || {
+	echo "parse_upstream_addr must recognise quic://" >&2
+	exit 1
+}
 if grep -q 'credentials_set.*api_pass' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "credentials_set must never write the password back into UCI" >&2
 	exit 1
