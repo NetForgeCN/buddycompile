@@ -5805,14 +5805,27 @@ probe_upstream_one() {
 					;;
 				*)
 					pu_via="dig"
-					# dig cannot use the per-upstream bootstrap or the core's
-					# outbound profile, and a hostname it cannot resolve says
-					# nothing about the upstream. Hand those to the core.
+					# A literal address that failed is a real failure: the
+					# core would only time out on the same socket. A hostname
+					# is different -- dig resolves it through the router's own
+					# resolver and cannot use the per-upstream bootstrap or the
+					# core's outbound profile, so its verdict is suspect.
+					pu_host_is_literal=0
+					case "$pu_host" in
+						*:*) pu_host_is_literal=1 ;;
+						*[!0-9.]*) pu_host_is_literal=0 ;;
+						*) pu_host_is_literal=1 ;;
+					esac
 					case "$pu_dp_out" in
 						*"couldn't get address"*) pu_via=""; pu_use_core=1 ;;
 					esac
 					case "$pu_scheme" in
-						tls|https) pu_via=""; pu_use_core=1 ;;
+						tls|https)
+							if [ "$pu_host_is_literal" = "0" ]; then
+								pu_via=""
+								pu_use_core=1
+							fi
+							;;
 					esac
 					;;
 			esac
