@@ -336,6 +336,10 @@ printf '%s\n' "$*" >>"$STUB_LOG.dig"
 case "${DIG_STUB:-ok}" in
 	ok) cat "$DIG_STUB_OUT" ;;
 	noaddr) echo "dig: couldn't get address for 'dns.google': not found" >&2; exit 9 ;;
+	timeout)
+		echo ';; connection timed out; no servers could be reached' >&2
+		exit 9
+		;;
 	nohttps) echo "dig: unrecognized option: +https=/dns-query" >&2; exit 1 ;;
 esac
 EOF
@@ -520,6 +524,12 @@ EOF
 	run_probe noaddr reachable forward_abroad/google_dot 'tls://dns.google:853' '223.5.5.5:53'
 	expect_out '"status":"ok"' 'a system-resolver failure must be re-checked by the core'
 	expect_out 'dig said:' 'the disagreement must be visible'
+	# A literal address that times out is a real failure: re-probing it with
+	# the core would only cost another timeout and report the same thing.
+	run_probe timeout reachable forward_abroad/literal 'tls://1.1.1.1:853' ''
+	expect_out '"status":"error"' 'a literal-IP timeout must stay a failure'
+	expect_out 'connection timed out' 'the dig message must be shown, not a generic one'
+	expect_no_call core 'a literal-IP timeout must not be re-probed'
 	# …and a dig without DoH support falls back to the core too.
 	run_probe nohttps reachable forward_cn/alidns_doh 'https://dns.alidns.com/dns-query' ''
 	expect_out '"status":"ok"' 'a dig without +https must fall back to the core'
