@@ -247,8 +247,11 @@ Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.
 |---|---|
 | `CONFIG_DEVEL=y` | OpenWrt 把 ccache 开关挂在它下面（`config CCACHE ... if DEVEL`）。删掉 `DEVEL` 后 `CONFIG_CCACHE=y` 会变成无效符号，缓存静默失效 |
 | `CONFIG_KERNEL_DEBUG_INFO_BTF=y` | dae 的 eBPF 程序是 CO-RE，需要内核 BTF（`/sys/kernel/btf/vmlinux`）。关掉后 dae 的 BPF 模式起不来 |
-| `# CONFIG_PACKAGE_luci-ssl-openssl is not set` | **有意走明文 HTTP**：不装 libustream provider，uhttpd 就没有 TLS 后端，LuCI 只能用 `http://` 访问。写成 `is not set` 而不是把整行删掉，是为了让将来的默认值不会把它悄悄打开（删掉的行和主动拒绝的符号在 diff 里长得一样） |
-| `CONFIG_OPENSSL_WITH_{IDEA,MDC2,SEED,WHIRLPOOL}=y` | 当前开着（`menuconfig` 在非 small-flash 目标上写出的默认值）。它们只在安装了可选的 `libopenssl-legacy` 后才可用，属纯攻击面；想关就改成 `# ... is not set`，`verify.sh` 只强制两份 config 的取值一致，不强制某一种 |
+| `CONFIG_OPENSSL_WITH_{IDEA,MDC2,SEED,WHIRLPOOL}=y` | 当前开着（`menuconfig` 在非 small-flash 目标上写出的默认值）。它们只在安装了可选的 `libopenssl-legacy` 后才可用，属纯攻击面；想关就在 menuconfig 里关掉，导出时这行会变成 `# ... is not set`（默认是 y，所以差异集写得出） |
+
+`configs/user.config` 是 `scripts/diffconfig.sh` 的导出，**只写与默认值不同的行**。所以不要指望它记录“某个符号保持默认”这种决策——那种行每次重新导出都会消失。需要强制的东西放在构建脚本里（`scripts/kernel-config.sh` 的内核片段就是例子），或者放在 `openwrt/.config` 生成之后校验，而不是要求导出文件里有一行。
+
+顺带说明：镜像默认就是纯 HTTP——没有任何 `libustream` provider，uhttpd 没有 TLS 后端。想开 HTTPS 就在 menuconfig 里选 `luci-ssl-openssl`（或 `luci-ssl`），导出时那一行会自然出现在 `user.config` 里。
 
 `CONFIG_OPENSSL_WITH_DEPRECATED=y` 与 `CONFIG_OPENSSL_ENGINE=y` 一起保留：`OPENSSL_ENGINE` 会 `select` 前者，关掉会与 kconfig 冲突。
 

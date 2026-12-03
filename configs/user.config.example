@@ -11,11 +11,11 @@
 # their LuCI pages). It is kept aligned on the decisions that are easy to get
 # wrong, so copying it does not quietly reopen them:
 #
-#   * HTTPS is OFF on purpose: luci-ssl-openssl would pull libustream-openssl +
-#     openssl-util. Without a libustream provider uhttpd serves plain HTTP only.
-#     The decision is enforced by configs/decisions.config (applied after
-#     defconfig), not by this file: a diffconfig export cannot carry a value
-#     that equals the default, and this symbol's default is already n.
+#   * HTTPS is OFF by default: nothing selects a libustream provider, so uhttpd
+#     has no TLS backend and LuCI answers on plain http://. Adding
+#     luci-ssl-openssl (or luci-ssl) turns it on. Note this file cannot express
+#     "stay at the default": scripts/diffconfig.sh only writes values that
+#     differ from it, and this symbol already defaults to n.
 #   * Legacy OpenSSL ciphers (IDEA/MDC2/SEED/WHIRLPOOL) stay at their default,
 #     which is on for non-small-flash targets. They are only reachable through
 #     the optional libopenssl-legacy package, so they add size and surface area
@@ -39,7 +39,6 @@ CONFIG_KERNEL_DEBUG_INFO=y
 CONFIG_KERNEL_DEBUG_INFO_BTF=y
 
 CONFIG_PACKAGE_luci=y
-# CONFIG_PACKAGE_luci-ssl-openssl is not set
 CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 
 CONFIG_PACKAGE_luci-app-open_nexttrace=y

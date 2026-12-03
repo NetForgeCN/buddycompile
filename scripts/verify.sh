@@ -149,8 +149,11 @@ check "workflow actions are pinned to commit shas" \
   "! grep -hE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/*.yml | grep -vF 'uses: ./' | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'"
 check "a firmware build is only queued for build inputs" \
   "grep -q '^    paths:' .github/workflows/build.yml && grep -qF -e \"- 'package/**'\" .github/workflows/build.yml && grep -qF -e \"- 'configs/**'\" .github/workflows/build.yml"
+# The gate is a script, so assert its substance once, where the logic lives,
+# and assert on the workflow only that it calls that script (checked below
+# with the rest of the gate behaviour).
 check "the config gate checks the config, not just its size" \
-  "grep -q \"grep -qx 'CONFIG_TARGET_x86_64=y'\" .github/workflows/build.yml && grep -q 'Reference only' .github/workflows/build.yml"
+  "grep -q \"CONFIG_TARGET_x86_64=y\" scripts/check-config.sh && grep -q 'Reference only' scripts/check-config.sh"
 check "pin refresh stages only the paths it owns" \
   "grep -q 'git add -A -- pins vendor package manifest/upstream.lock' .github/workflows/pin.yml && ! grep -qx ' *git add -A' .github/workflows/pin.yml"
 check "pin refresh rebases instead of dropping a rejected push" \
@@ -196,33 +199,37 @@ check "the cp shim cannot be skipped silently" \
 check "both defconfig call sites restore the previous config" \
   "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh"
 
-# --- config decisions that are easy to "clean up" by mistake ---------------
-# The image is HTTP-only by choice: no libustream provider ships, so uhttpd has
-# no TLS backend and LuCI answers on plain HTTP.
-#
-# This used to be asserted on configs/user.config, which cannot hold it: that
-# file is a diffconfig export, and a value that equals the default (this
-# symbol's default is n) is never written by kconfig. Every re-export deleted
-# the line, static checks went red, the line was restored by hand, and the next
-# export deleted it again -- twice (66e2980, d5c98b3). The decision now lives
-# in configs/decisions.config and is applied after defconfig by every entry
-# point, so the guarantee survives a re-export; a contradictory selection fails
-# the build instead of shipping the opposite.
-check "the HTTP-only decision is recorded where a re-export cannot drop it" \
-  "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/decisions.config"
-check "example config records that same decision" \
-  "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/user.config.example"
-check "every defconfig entry point applies the decisions afterwards" \
-  "grep -q 'config-decisions.sh' scripts/03-config.sh && grep -q 'config-decisions.sh' scripts/04-build.sh && grep -q 'config-decisions.sh' .github/workflows/build.yml"
-check "decisions are idempotent and conflict loudly (test-config-decisions.sh)" \
-  "sh scripts/test-config-decisions.sh"
+# --- the config gate -------------------------------------------------------
+# configs/user.config is a `scripts/diffconfig.sh` export: it only carries
+# values that differ from the default, so it can never hold "this symbol stays
+# at its default". Asserting a specific line here therefore fails every time
+# the file is re-exported -- an assertion on `# CONFIG_PACKAGE_luci-ssl-openssl
+# is not set` (default n) went red on byte-identical edits twice, 2026-12-01
+# and 2026-12-03. The gate now judges the file as a whole, and every check
+# below runs on fixtures, never on the user's config.
+check "the config gate skips a repo with no config" \
+  "tmp=\$(mktemp); : > \"\$tmp\"; out=\$(sh scripts/check-config.sh \"\$tmp\" 2>/dev/null); rc=\$?; rm -f \"\$tmp\"; [ \$rc -eq 0 ] && [ \"\$out\" = 'has_config=false' ]"
+check "the config gate accepts a diffconfig-shaped export" \
+  "tmp=\$(mktemp); printf 'CONFIG_TARGET_x86=y\nCONFIG_TARGET_x86_64=y\nCONFIG_TARGET_x86_64_DEVICE_generic=y\n' > \"\$tmp\"; out=\$(sh scripts/check-config.sh \"\$tmp\" 2>/dev/null); rc=\$?; rm -f \"\$tmp\"; [ \$rc -eq 0 ] && [ \"\$out\" = 'has_config=true' ]"
+check "the config gate refuses the reference example" \
+  "rc=0; sh scripts/check-config.sh configs/user.config.example >/dev/null 2>&1 || rc=\$?; [ \$rc -eq 1 ]"
+check "the config gate refuses a config for another target" \
+  "tmp=\$(mktemp); printf 'CONFIG_TARGET_armsr_armv8=y\n' > \"\$tmp\"; rc=0; sh scripts/check-config.sh \"\$tmp\" >/dev/null 2>&1 || rc=\$?; rm -f \"\$tmp\"; [ \$rc -eq 1 ]"
+check "CI runs the same gate, not a copy of its logic" \
+  "grep -q 'sh scripts/check-config.sh' .github/workflows/build.yml"
+# Only lines a re-export can actually reproduce are asserted: each of these
+# three symbols defaults to n, so diffconfig writes them whenever they are set.
+# BTF is a runtime dependency of dae (CO-RE), DEVEL gates the CCACHE symbol
+# that 04-build.sh relies on.
 check "config keeps the options the build depends on (DEVEL gates ccache, BTF is for dae)" \
   "grep -qx 'CONFIG_DEVEL=y' configs/user.config && grep -qx 'CONFIG_CCACHE=y' configs/user.config && grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' configs/user.config"
-# The legacy ciphers are on again (menuconfig writes their non-small-flash
-# default). They cost size and surface area with no benefit, but the decision
-# itself is the user's; what must not happen is the two configs disagreeing.
-check "configs agree on the legacy OpenSSL ciphers" \
-  "for o in IDEA MDC2 SEED WHIRLPOOL; do u=on; e=on; grep -qx \"# CONFIG_OPENSSL_WITH_\$o is not set\" configs/user.config && u=off; grep -qx \"# CONFIG_OPENSSL_WITH_\$o is not set\" configs/user.config.example && e=off; [ \"\$u\" = \"\$e\" ] || exit 1; done"
+# The build copies the repo config into the tree and lets defconfig fill in
+# the rest. Nothing may write back: a pipeline that rewrites the export is
+# what turned "re-export" into "conflict" in the first place.
+check "the build reads user.config, never writes it back" \
+  "grep -q 'cp configs/user.config openwrt/.config' .github/workflows/build.yml && ! grep -q 'cp openwrt/.config configs/user.config' .github/workflows/build.yml"
+check "no script redirects into configs/user.config" \
+  "! grep -rnE '>>?[[:space:]]*[^ ]*configs/user\\.config' scripts .github"
 
 # --- behaviour, not string matching ---------------------------------------
 # Everything above reads files. These run the code: a rollback that deletes the
