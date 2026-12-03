@@ -179,7 +179,18 @@ jobs:
         run: |
           set -eu
           cp configs/user.config openwrt/.config
-          (cd openwrt && make defconfig)
+          # kconfig prints upstream package-metadata diagnostics on every run
+          # (prosody's missing lua*5.4 deps, luci-app-weechat's recursive
+          # dependency). They are inert while those packages stay deselected and
+          # defconfig still exits 0, so keep the raw text in a log and report it
+          # in one line instead of painting this step red-looking.
+          if ! (cd openwrt && make defconfig > .buddy-defconfig.log 2>&1); then
+            echo "defconfig failed — full output:"
+            sed 's/^/  | /' openwrt/.buddy-defconfig.log
+            exit 1
+          fi
+          . ./scripts/lib-config.sh
+          config_report_kconfig_noise openwrt/.buddy-defconfig.log config
           echo "--- config summary ---"
           grep -E '^CONFIG_TARGET_x86|^CONFIG_PACKAGE_luci-app-' openwrt/.config | head -40 || true
 

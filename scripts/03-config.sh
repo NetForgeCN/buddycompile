@@ -12,7 +12,24 @@ set -eu
 OWRT_DIR=${1:?usage: 03-config.sh <openwrt-dir> <action> [file]}
 ACTION=${2:?usage: 03-config.sh <openwrt-dir> <action> [file]}
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
+KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib-config.sh
+. "$KIT_DIR/scripts/lib-config.sh"
 cd "$OWRT_DIR"
+
+# Same treatment as 04-build.sh: kconfig's package-metadata diagnostics
+# (prosody's missing lua*5.4 deps, luci-app-weechat's recursive dependency) are
+# upstream and non-fatal, so capture them and print one summary line instead of
+# letting "error:" scroll past as if this failed.
+run_defconfig() {
+	_log="$OWRT_DIR/.buddy-defconfig.log"
+	if ! make defconfig >"$_log" 2>&1; then
+		echo "defconfig failed — full output:" >&2
+		sed 's/^/  | /' "$_log" >&2
+		return 1
+	fi
+	config_report_kconfig_noise "$_log" "config"
+}
 
 case "$ACTION" in
 	menuconfig)
@@ -26,20 +43,20 @@ case "$ACTION" in
 		else
 			echo "no .config yet; seeding one with 'make defconfig'"
 		fi
-		make defconfig
+		run_defconfig
 		echo "opening menuconfig — select your target and packages, then Save & Exit"
 		make menuconfig
-		make defconfig
+		run_defconfig
 		;;
 	defconfig)
 		echo "creating default .config (x86/64 target is a starting point)"
-		make defconfig
+		run_defconfig
 		;;
 	from)
 		CFG=${3:?usage: 03-config.sh <openwrt-dir> from <config-file>}
 		[ -s "$CFG" ] || { echo "config file missing/empty: $CFG" >&2; exit 1; }
 		cp "$CFG" .config
-		make defconfig
+		run_defconfig
 		echo "imported config from $CFG"
 		;;
 	show)

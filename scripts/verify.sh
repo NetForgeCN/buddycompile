@@ -245,6 +245,14 @@ check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh
   "sh scripts/test-openwrt-pin.sh"
 check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
   "sh scripts/test-sync-restore.sh"
+# kconfig's package-metadata diagnostics (prosody's missing lua*5.4 deps, the
+# luci-app-weechat recursive dependency) are upstream and non-fatal, but they
+# land on stderr in the middle of a green build and read like a failure. Each
+# defconfig call site logs them and reports one summary line.
+check "kconfig metadata noise is summarised, never swallowed (test-defconfig-noise.sh)" \
+  "sh scripts/test-defconfig-noise.sh"
+check "every defconfig call site reports the kconfig diagnostics" \
+  "grep -q 'config_report_kconfig_noise' scripts/lib-config.sh && for f in scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml; do grep -q 'config_report_kconfig_noise' \"\$f\" || exit 1; done && grep -q 'buddy-defconfig.log' scripts/04-build.sh"
 check "the host cp shim fails loudly, and only where it is needed (test-cp-shim.sh)" \
   "sh scripts/test-cp-shim.sh"
 check "python helper declares its interpreter requirement" \

@@ -63,12 +63,17 @@ if [ -f .config ]; then
 	# A failed defconfig leaves .config truncated, and the old code just exited
 	# (`set -e`) with that file on disk: the next build then read a broken
 	# config. 04-build.sh always restored; this does the same now.
-	if ! make -j1 defconfig >/dev/null; then
+	# Quiet run captured to a log: kconfig's metadata diagnostics (prosody's
+	# missing lua*5.4 deps, luci-app-weechat's recursive dependency) are
+	# printed regardless of selection and are summed up by the reporter below.
+	_cfg_log="$OWRT_DIR/.buddy-defconfig.log"
+	if ! make -j1 defconfig >"$_cfg_log" 2>&1; then
 		echo "sync: defconfig failed — re-running with V=s to reveal the error" >&2
 		make -j1 V=s defconfig || true
 		restore_config
 		exit 1
 	fi
+	config_report_kconfig_noise "$_cfg_log" "sync"
 	trap - HUP INT TERM
 	config_reconcile "$cfg_prev" "sync"
 else

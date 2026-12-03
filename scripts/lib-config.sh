@@ -35,6 +35,43 @@ config_snapshot() {
 	printf '%s\n' "$_snap"
 }
 
+# kconfig prints diagnostics about the PACKAGE METADATA on every run, whether
+# or not the packages involved are selected:
+#
+#   WARNING: Makefile 'package/feeds/packages/prosody/Makefile' has a
+#            dependency on 'luafilesystem5.4', which does not exist
+#   tmp/.config-package.in:65977:error: recursive dependency detected!
+#           symbol PACKAGE_luci-app-weechat depends on PACKAGE_weechat-full
+#           symbol PACKAGE_weechat-full depends on PACKAGE_weechat-minimal
+#           symbol PACKAGE_weechat-minimal is selected by PACKAGE_luci-app-weechat
+#
+# Both are upstream feed bugs (a Lua 5.4 rename prosody never followed, and the
+# luci-app-weechat `+weechat` PROVIDES cycle). Confirmed 2026-12-03 on
+# v25.12.6: `make defconfig` still exits 0 and leaves .config byte-identical,
+# because the symbols involved are all `n`. They are inert -- but they arrive on
+# stderr, unbidden, in the middle of a healthy build, and "error:" reads like
+# the build died. Every defconfig call site therefore redirects both streams to
+# this log and reports one line; the raw text stays one `cat` away.
+# Usage: config_report_kconfig_noise <log-file> [label]
+config_report_kconfig_noise() {
+	_noise_log=$1
+	_noise_label=${2:-config}
+	[ -n "$_noise_log" ] && [ -f "$_noise_log" ] || return 0
+	_warn=$(grep -c '^WARNING: Makefile ' "$_noise_log" 2>/dev/null || true)
+	_err=$(grep -cE '^tmp/\.config-package\.in:[0-9]+:error: recursive dependency detected!' \
+		"$_noise_log" 2>/dev/null || true)
+	_warn=${_warn:-0}
+	_err=${_err:-0}
+	if [ "$_warn" -eq 0 ] && [ "$_err" -eq 0 ]; then
+		return 0
+	fi
+	echo "[$_noise_label] kconfig reported $_warn metadata warning(s) and $_err recursive-dependency error(s)"
+	echo "[$_noise_label] both come from upstream package Makefiles, are printed regardless of what is"
+	echo "[$_noise_label] selected, and do not fail defconfig (.config kept as-is) — full text:"
+	echo "[$_noise_label]   $_noise_log"
+	return 0
+}
+
 # _cfg_print_capped <file> <prefix>
 _cfg_print_capped() {
 	_file=$1
