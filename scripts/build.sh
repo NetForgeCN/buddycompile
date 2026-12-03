@@ -23,8 +23,18 @@
 #       (call update-build.sh directly) to additionally refresh all upstream
 #       pins + commit/push first -- for a machine with write access to the
 #       kit's remote.
+#
+# Paths are resolved against <kit-dir>: this script cd's there before doing
+# anything. The OpenWrt tree belongs OUTSIDE the kit (e.g. `../openwrt`, a
+# sibling directory); 02-sources.sh refuses to create one anywhere under it.
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+# Resolve the <openwrt-dir> / <config-file> arguments against the kit, not
+# against wherever the shell happens to be: the README runs everything from
+# <kit-dir>, and `../openwrt` must always mean "beside the kit". update-build.sh
+# already did this; the stages did not, so the same relative path meant two
+# different trees depending on which entry point you used.
+cd "$KIT_DIR"
 MODE=${1:?usage: build.sh --all|--stage|--build <openwrt-dir> [args...]}
 shift
 

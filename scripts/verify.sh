@@ -270,5 +270,19 @@ check "the host cp shim fails loudly, and only where it is needed (test-cp-shim.
 check "python helper declares its interpreter requirement" \
   "grep -q 'sys.version_info < (3, 9)' scripts/lib_atomic.py"
 
+# --- where the OpenWrt tree lives -----------------------------------------
+# The tree is 2GB of source / 19GB built and carries its own .git. It belongs
+# beside the kit (`../openwrt`); .gitignore is only a backstop, so 02-sources.sh
+# refuses to create one under the kit at all. 03-config.sh resolves a relative
+# config path against the kit for the same reason (it cd's into the tree).
+check "the sources stage refuses a tree inside the kit (test-sources-guard.sh)" \
+  "sh scripts/test-sources-guard.sh"
+check "a relative config path resolves against the kit (test-config-path.sh)" \
+  "sh scripts/test-config-path.sh"
+check "the docs point at ../openwrt, never at an in-kit tree" \
+  "grep -q -- '--stage sources \.\./openwrt' README.md && ! grep -qE -- '--stage (sources|config|build) +openwrt( |\$)' README.md"
+check "build.sh resolves relative paths against the kit" \
+  "grep -q 'cd \"\$KIT_DIR\"' scripts/build.sh && grep -q '/openwrt/' .gitignore"
+
 [ "$fail" -eq 0 ] || { echo "verify: FAILED"; exit 1; }
 echo "verify: all checks passed"

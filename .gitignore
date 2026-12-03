@@ -7,11 +7,10 @@ backup/
 *.local
 .DS_Store
 
-# Default OpenWrt source tree location: commands in README pass a bare
-# `openwrt`, which resolves to <kit-dir>/openwrt. It is a ~2GB checkout with
-# its own .git and must never be committed or swept into a `git add -A`.
-# (update-build.sh --refresh only stages its own pin paths, so this rule is
-# about `git status` noise and accidental `git clean`/commit damage.)
+# Backstop only: the OpenWrt tree lives BESIDE the kit (`../openwrt`), and
+# 02-sources.sh refuses to create one under the kit at all. This rule stays so
+# an accidental in-kit checkout from an older workflow never shows up in
+# `git status` -- and never gets swept into a `git add -A` on the way out.
 /openwrt/
 
 # python bytecode
