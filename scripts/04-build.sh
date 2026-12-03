@@ -59,6 +59,13 @@ fi
 trap - HUP INT TERM
 config_reconcile "$_cfg_prev" "4/4"
 
+# Re-apply the decisions a config export cannot carry (configs/decisions.config).
+# defconfig just rewrote .config, and it never writes values equal to the
+# default, so this has to come after it -- same reasoning as the kernel
+# fragments below.
+echo "[4/4] applying config decisions"
+sh "$KIT_DIR/scripts/config-decisions.sh" "$OWRT_DIR"
+
 # Apply the fixed kernel config fragments before any target/linux oldconfig
 # runs. This is the suite-style non-interactive mechanism: NETKIT and the two
 # x86 options are written explicitly so kernel configuration never prompts.
