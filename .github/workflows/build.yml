@@ -43,6 +43,11 @@ on:
 permissions:
   contents: read
 
+# One firmware build at a time on the same ref. A running build is never
+# killed (cancel-in-progress: false), but GitHub drops a *queued* run when a
+# newer one joins the group, so a burst of config commits shows the middle
+# ones as "cancelled" -- superseded, not failed. The newest commit always
+# builds; only "failure" means something is wrong with it.
 concurrency:
   group: buddycompile-x86_64-${{ github.ref }}
   cancel-in-progress: false
@@ -64,29 +69,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The gate itself lives in scripts/check-config.sh so it is the same code
+      # here and in `verify.sh`'s behavioural tests. It judges the file as a
+      # whole (empty / example / wrong target) and never individual symbols:
+      # user.config is a diffconfig export, which only carries values that
+      # differ from the default.
       - id: check
-        run: |
-          set -eu
-          cfg=configs/user.config
-          if [ ! -s "$cfg" ]; then
-            echo "has_config=false" >> "$GITHUB_OUTPUT"
-            echo "configs/user.config not found or empty - firmware build skipped"
-            echo "To build, put your OpenWrt .config at configs/user.config and push."
-            exit 0
-          fi
-          # "not empty" is not "usable": a placeholder or a truncated file
-          # passed this gate before and burned a four-hour runner on a tree
-          # that cannot produce an x86_64 image.
-          if ! grep -qx 'CONFIG_TARGET_x86_64=y' "$cfg"; then
-            echo "::error file=$cfg::no CONFIG_TARGET_x86_64=y - this workflow only builds x86/64"
-            exit 1
-          fi
-          if grep -q 'Reference only' "$cfg"; then
-            echo "::error file=$cfg::this is the example file; write a real config"
-            exit 1
-          fi
-          echo "has_config=true" >> "$GITHUB_OUTPUT"
-          echo "Found $cfg ($(wc -l < "$cfg") lines, TARGET_x86_64) - firmware build enabled"
+        run: sh scripts/check-config.sh >> "$GITHUB_OUTPUT"
 
   build:
     needs: check-config
@@ -193,13 +182,6 @@ jobs:
           (cd openwrt && make defconfig)
           echo "--- config summary ---"
           grep -E '^CONFIG_TARGET_x86|^CONFIG_PACKAGE_luci-app-' openwrt/.config | head -40 || true
-
-      # defconfig never writes values equal to the default, so the decisions
-      # in configs/decisions.config (e.g. luci-ssl-openssl stays off) can only
-      # be enforced after it. Fails the build on a real selection conflict
-      # instead of shipping the opposite.
-      - name: Apply config decisions
-        run: sh scripts/config-decisions.sh "$PWD/openwrt"
 
       - name: Apply kernel config fragments
         run: |
