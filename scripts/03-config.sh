@@ -11,8 +11,15 @@
 set -eu
 OWRT_DIR=${1:?usage: 03-config.sh <openwrt-dir> <action> [file]}
 ACTION=${2:?usage: 03-config.sh <openwrt-dir> <action> [file]}
+KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 cd "$OWRT_DIR"
+
+# Decisions a diffconfig export cannot carry (see configs/decisions.config).
+# Always the last config step: defconfig is what drops them.
+apply_decisions() {
+	sh "$KIT_DIR/scripts/config-decisions.sh" "$OWRT_DIR"
+}
 
 case "$ACTION" in
 	menuconfig)
@@ -30,16 +37,19 @@ case "$ACTION" in
 		echo "opening menuconfig — select your target and packages, then Save & Exit"
 		make menuconfig
 		make defconfig
+		apply_decisions
 		;;
 	defconfig)
 		echo "creating default .config (x86/64 target is a starting point)"
 		make defconfig
+		apply_decisions
 		;;
 	from)
 		CFG=${3:?usage: 03-config.sh <openwrt-dir> from <config-file>}
 		[ -s "$CFG" ] || { echo "config file missing/empty: $CFG" >&2; exit 1; }
 		cp "$CFG" .config
 		make defconfig
+		apply_decisions
 		echo "imported config from $CFG"
 		;;
 	show)

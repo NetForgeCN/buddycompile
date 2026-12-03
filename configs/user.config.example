@@ -13,8 +13,9 @@
 #
 #   * HTTPS is OFF on purpose: luci-ssl-openssl would pull libustream-openssl +
 #     openssl-util. Without a libustream provider uhttpd serves plain HTTP only.
-#     The symbol is written as `# ... is not set` instead of being dropped, so a
-#     future default cannot quietly turn it back on.
+#     The decision is enforced by configs/decisions.config (applied after
+#     defconfig), not by this file: a diffconfig export cannot carry a value
+#     that equals the default, and this symbol's default is already n.
 #   * Legacy OpenSSL ciphers (IDEA/MDC2/SEED/WHIRLPOOL) stay at their default,
 #     which is on for non-small-flash targets. They are only reachable through
 #     the optional libopenssl-legacy package, so they add size and surface area

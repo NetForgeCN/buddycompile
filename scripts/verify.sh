@@ -198,14 +198,24 @@ check "both defconfig call sites restore the previous config" \
 
 # --- config decisions that are easy to "clean up" by mistake ---------------
 # The image is HTTP-only by choice: no libustream provider ships, so uhttpd has
-# no TLS backend and LuCI answers on plain HTTP. What CI must catch is *silent*
-# loss -- deleting the line and rejecting the symbol both leave no `=y`, but
-# only an explicit `is not set` survives a future default flip. Either spelling
-# passes; a vanished line fails.
-check "the HTTP-only decision is explicit, not a dropped line" \
-  "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/user.config"
+# no TLS backend and LuCI answers on plain HTTP.
+#
+# This used to be asserted on configs/user.config, which cannot hold it: that
+# file is a diffconfig export, and a value that equals the default (this
+# symbol's default is n) is never written by kconfig. Every re-export deleted
+# the line, static checks went red, the line was restored by hand, and the next
+# export deleted it again -- twice (66e2980, d5c98b3). The decision now lives
+# in configs/decisions.config and is applied after defconfig by every entry
+# point, so the guarantee survives a re-export; a contradictory selection fails
+# the build instead of shipping the opposite.
+check "the HTTP-only decision is recorded where a re-export cannot drop it" \
+  "grep -qxF '# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/decisions.config"
 check "example config records that same decision" \
   "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/user.config.example"
+check "every defconfig entry point applies the decisions afterwards" \
+  "grep -q 'config-decisions.sh' scripts/03-config.sh && grep -q 'config-decisions.sh' scripts/04-build.sh && grep -q 'config-decisions.sh' .github/workflows/build.yml"
+check "decisions are idempotent and conflict loudly (test-config-decisions.sh)" \
+  "sh scripts/test-config-decisions.sh"
 check "config keeps the options the build depends on (DEVEL gates ccache, BTF is for dae)" \
   "grep -qx 'CONFIG_DEVEL=y' configs/user.config && grep -qx 'CONFIG_CCACHE=y' configs/user.config && grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' configs/user.config"
 # The legacy ciphers are on again (menuconfig writes their non-small-flash
