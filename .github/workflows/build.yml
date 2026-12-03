@@ -366,11 +366,11 @@ jobs:
           fi
           if [ -z "$tag" ]; then
             tag="v$(date -u +%Y.%m.%d)-$(printf '%s' "$SHA" | cut -c1-7)"
-            echo "no tag requested; using $tag"
+            echo "没有指定 tag，自动使用 $tag"
           fi
           case "$tag" in
             '' | -* | *[!A-Za-z0-9._-]*)
-              echo "::error::invalid release tag '$tag' (allowed: A-Za-z0-9._-)"
+              echo "::error::发布 tag 不合法：'$tag'（只允许 A-Za-z0-9._-）"
               exit 1
               ;;
           esac
@@ -400,7 +400,7 @@ jobs:
             echo "\`SOURCE_DATE_EPOCH=$epoch\` produces the same image bytes."
           } > "$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "release $TAG exists; replacing its assets"
+            echo "Release $TAG 已存在，替换其中的资产"
             gh release upload "$TAG" release/* --clobber
             gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           else
