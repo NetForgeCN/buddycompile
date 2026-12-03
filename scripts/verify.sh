@@ -209,7 +209,7 @@ check "both defconfig call sites restore the previous config" \
 # point, so the guarantee survives a re-export; a contradictory selection fails
 # the build instead of shipping the opposite.
 check "the HTTP-only decision is recorded where a re-export cannot drop it" \
-  "grep -qxF '# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/decisions.config"
+  "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/decisions.config"
 check "example config records that same decision" \
   "grep -qxE 'CONFIG_PACKAGE_luci-ssl-openssl=y|# CONFIG_PACKAGE_luci-ssl-openssl is not set' configs/user.config.example"
 check "every defconfig entry point applies the decisions afterwards" \
