@@ -73,7 +73,7 @@ else
 	printf '%s\n' "$log1" | tail -n 5 >&2
 fi
 
-if printf '%s\n' "$log1" | grep -q 'prepare: ERROR: uutils cp detected'; then
+if printf '%s\n' "$log1" | grep -q 'prepare（注入）：错误：检测到 uutils cp'; then
 	ok "the failure names the host toolchain, not a package"
 else
 	bad "no actionable error message"

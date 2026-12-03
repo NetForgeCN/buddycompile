@@ -14,27 +14,30 @@ set -eu
 # script cd's into the tree, and `cp configs/user.config .config` used to look
 # for configs/ INSIDE openwrt/ and fail.
 INVOKE_DIR=$(pwd)
-OWRT_DIR=${1:?usage: 03-config.sh <openwrt-dir> <action> [file]}
-ACTION=${2:?usage: 03-config.sh <openwrt-dir> <action> [file]}
+OWRT_DIR=${1:?用法: 03-config.sh <openwrt目录> <动作> [文件]}
+ACTION=${2:?用法: 03-config.sh <openwrt目录> <动作> [文件]}
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/lib-config.sh
 . "$KIT_DIR/scripts/lib-config.sh"
+# shellcheck source=scripts/lib-report.sh
+. "$KIT_DIR/scripts/lib-report.sh"
 cd "$OWRT_DIR"
 
 # Same treatment as 04-build.sh: kconfig's package-metadata diagnostics
 # (prosody's missing lua*5.4 deps, luci-app-weechat's recursive dependency) are
-# upstream and non-fatal, so capture them and print one summary line instead of
-# letting "error:" scroll past as if this failed.
+# upstream, printed on every run, and inert. They go to a log file and not to
+# the console; the build output stays readable.
 run_defconfig() {
 	_log="$OWRT_DIR/.buddy-defconfig.log"
 	if ! make defconfig >"$_log" 2>&1; then
-		echo "defconfig failed — full output:" >&2
+		echo "[3/4] defconfig 失败，完整输出如下：" >&2
 		sed 's/^/  | /' "$_log" >&2
 		return 1
 	fi
-	config_report_kconfig_noise "$_log" "config"
 }
+
+_t0=$(now_epoch)
 
 case "$ACTION" in
 	menuconfig)
@@ -44,40 +47,50 @@ case "$ACTION" in
 		# defconfig keeps everything the user explicitly set and only fills
 		# defaults / drops symbols that no longer exist.
 		if [ -f .config ]; then
-			echo "refreshing .config against the current package set with 'make defconfig'"
+			echo "[3/4] 先按当前包集刷新 .config（make defconfig）"
 		else
-			echo "no .config yet; seeding one with 'make defconfig'"
+			echo "[3/4] 还没有 .config，先用 make defconfig 生成一份"
 		fi
+		_t_def=$(now_epoch)
 		run_defconfig
-		echo "opening menuconfig — select your target and packages, then Save & Exit"
+		report_elapsed "defconfig" "$_t_def"
+		echo "[3/4] 打开 menuconfig：选 Target=x86/64 与要装的包，然后 Save & Exit"
 		make menuconfig
+		echo "[3/4] 回到脚本：再按当前包集规范化一次 .config"
 		run_defconfig
+		echo "[3/4] 完成：.config 已保存到 $OWRT_DIR/.config"
 		;;
 	defconfig)
-		echo "creating default .config (x86/64 target is a starting point)"
+		echo "[3/4] 生成默认 .config（x86/64 目标只是起点，包还要自己选）"
+		_t_def=$(now_epoch)
 		run_defconfig
+		report_elapsed "defconfig" "$_t_def"
+		echo "[3/4] 完成：$OWRT_DIR/.config"
 		;;
 	from)
-		CFG=${3:?usage: 03-config.sh <openwrt-dir> from <config-file>}
+		CFG=${3:?用法: 03-config.sh <openwrt目录> from <配置文件>}
 		# Resolve against INVOKE_DIR, not the tree we already cd'ed into.
 		case "$CFG" in
 			/*) ;;
 			*) CFG="$INVOKE_DIR/$CFG" ;;
 		esac
-		[ -s "$CFG" ] || { echo "config file missing/empty: $CFG" >&2; exit 1; }
+		[ -s "$CFG" ] || { echo "[3/4] 配置文件不存在或为空：$CFG" >&2; exit 1; }
+		echo "[3/4] 导入配置：$CFG"
 		cp "$CFG" .config
 		run_defconfig
-		echo "imported config from $CFG"
+		echo "[3/4] 已导入：${CFG}（并已按当前包集补齐依赖）"
 		;;
 	show)
-		[ -f .config ] || { echo "no .config yet" >&2; exit 1; }
-		echo "--- target ---"
+		[ -f .config ] || { echo "[3/4] 还没有 .config" >&2; exit 1; }
+		echo "--- 目标 ---"
 		grep -E '^CONFIG_TARGET_.*=y$' .config | head -10 || true
-		echo "--- selected packages ---"
+		echo "--- 已选中的包 ---"
 		grep -E '^CONFIG_PACKAGE_.*=y$' .config | head -60 || true
 		;;
 	*)
-		echo "unknown action: $ACTION" >&2
+		echo "[3/4] 未知动作：$ACTION" >&2
 		exit 2
 		;;
 esac
+
+report_elapsed "第 3 步（配置）" "$_t0"

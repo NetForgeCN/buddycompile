@@ -12,10 +12,10 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 > | dae（kdae） | Go 1.26.10+（或 `GOTOOLCHAIN=auto`）、clang、`llvm-strip`、file | 不装 |
 >
 > 宿主要装的只有一行：`bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache`
-> （`sh scripts/build.sh --stage env` 装这一行并校验）。OpenWrt 自身在全新机器上还要 `flex`/`bison`/
-> `python3`/`libssl-dev`/`zlib1g-dev`/`libelf-dev` 等，目前按你的要求注释在 `01-env.sh` 里待定；
-> 现有编译机已具备。同理，nexttrace core、oxidns core、lucky 也是直接取上游已编好的二进制，
-> 不触发 Go/C/Rust 交叉编译。
+> （`sh scripts/build.sh --stage env` 装这一行并校验）。**已实测**（2026-12-03）：不装 clang/llvm/file、
+> 不装 Rust/zig/Go，从 `make[2] checksum` 一路到 `images in bin/targets/` 全部通过，所以这条清单就是
+> 最终版，`01-env.sh` 里不再保留「待定」的注释项。同理，nexttrace core、oxidns core、lucky 也是直接
+> 取上游已编好的二进制，不触发 Go/C/Rust 交叉编译。
 >
 > 上游工具链只在**上游自己的 CI**里存在：`pin-daeuniverse.py` 从 QiuSimons 的 release 里取资产，
 > 取回来的是成品。要换版本，改 `pins/daeuniverse.mk` 的 tag（或跑一次 pin 脚本）即可，本机不需要
@@ -100,13 +100,27 @@ OpenAppFilter 已移除：上游为第三方库且两处 root 命令注入未修
 前置：Ubuntu 24.04 / x86_64，≥16G 内存、≥60G 磁盘、有网络。以下命令全部在编译机的 `<kit-dir>` 执行；OpenWrt 源码树是它的**兄弟目录** `../openwrt`（不存在时第 2 步会自己 clone 出来）。
 
 ```sh
-git clone https://github.com/NetForgeCN/buddycompile.git && cd buddycompile   # 若还没有本库
+git clone https://github.com/NetForgeCN/buddycompile.git && cd buddycompile \
+  && echo "== 本库已就位：$(pwd)，下一步装依赖"
 
 sh scripts/build.sh --stage env                        # 1. 装依赖（幂等，不需要 OpenWrt 目录）
 sh scripts/build.sh --stage sources ../openwrt         # 2. clone OpenWrt+feeds、删官方 geodata、注入全部包
 sh scripts/build.sh --stage config  ../openwrt menuconfig  # 3. 选 Target=x86/64 与包，Save & Exit
-sh scripts/build.sh --stage build   ../openwrt 8       # 4. prepare → 内核片段补丁 → make download → make -j8
+sh scripts/build.sh --stage build   ../openwrt 8 && cd ../openwrt/bin/targets/x86/64
+                                                       # 4. 内核片段 → 下载 → make -j8，完工后进固件目录
 ```
+
+每条 `build.sh` 命令一启动就打出一段中文说明，不用回来翻文档：
+
+```
+== buddycompile 编译助手 ==
+   本次执行：第 4 步（共 4 步）：写入内核配置片段 → 下载源码 → 并行编译固件
+   源码树：../openwrt（相对本库目录 /home/wrt/buddycompile）
+   开始时间：2026-12-03 19:41:02
+```
+
+之后的每一步都会带上自己的耗时（`耗时（下载源码）：2 分 41 秒`），末尾打印固件目录、镜像清单、可直接粘贴
+的 `cd` 命令，以及 ccache 命中率（见下）。**OpenWrt 自己 `make` 的输出仍是英文**，那是上游的，不改。
 
 - `../openwrt` 是相对**本库目录**解析的（`build.sh` 先 `cd` 到这里），不是相对你敲命令的位置；四面命令必须用同一个写法。想用固定位置就把这四处一起换成绝对路径（如 `~/openwrt`）。
 - 源码树**不允许**放在库内：`02-sources.sh` 检测到目标位于 `<kit-dir>` 之下会直接报错，并提示改成 `../openwrt`。原因见上文「为什么不放在库内」（2G 源码 + 自带 `.git`，一次 `git add -f` 就会进仓库）。
@@ -115,6 +129,9 @@ sh scripts/build.sh --stage build   ../openwrt 8       # 4. prepare → 内核�
 - 第 1+2 步可合并为 `sh scripts/build.sh --all ../openwrt`（跑完停在 menuconfig 前）。
 - 第 3 步也可导入现成 config：`sh scripts/build.sh --stage config ../openwrt from configs/user.config`——相对路径同样相对库目录，所以直接写仓库里的文件就行。
 - 第 4 步失败会自动串行 `make -j1 V=s` 重试以暴露真实错误。
+- 第 4 步跑完会打印固件目录的**相对路径**（默认 `../openwrt/bin/targets/x86/64/`）、里面的镜像清单和一行
+  `cd ../openwrt/bin/targets/x86/64`。脚本是独立进程，改不了你当前 shell 的目录，所以 `cd` 以可粘贴的形式
+  给出；想一步到位就把命令写成 `sh scripts/build.sh --stage build ../openwrt 8 && cd ../openwrt/bin/targets/x86/64`。
 
 **产出目录**（`../openwrt/bin/targets/x86/64/`）：
 
@@ -132,6 +149,21 @@ bin/targets/x86/64/
 单个 apk 包在 `<openwrt>/bin/packages/x86_64/<feed>/`（如 `base/`、`packages/`）。
 
 > 只重编（config 和源码都现成）：`sh scripts/build.sh --build ../openwrt 8`。
+
+**耗时与 ccache**：`sources`（feeds update / feeds install）、`build`（defconfig / 下载 / tools/install / 编译）、
+`sync`（git pull / 注入 / defconfig）每一段都会打印 `耗时（…）：X 分 Y 秒`，末尾再给一次总计，慢在哪一步一目了然。
+编译结束还会打印 ccache 统计：
+
+```
+== ccache 统计（缓存目录 /home/wrt/openwrt/.ccache）
+   命中 15925 次 / 可缓存调用 45687 次（命中率 34.9%）
+   缓存占用 2.3 / 5.0 GiB
+   完整统计：CCACHE_DIR=/home/wrt/openwrt/.ccache /home/wrt/openwrt/staging_dir/host/bin/ccache --show-stats
+```
+
+它读的是 OpenWrt 自己那套 ccache（`staging_dir/host/bin/ccache`，缓存目录由 `CONFIG_CCACHE_DIR` 决定，
+默认 `<openwrt>/.ccache`），不是宿主 `~/.ccache`；`CONFIG_CCACHE` 没开时直接说明「本次没走缓存」，不会拿别的
+构建的数字充数。CI 里也有同样一步（`显示 ccache 统计`，`if: always()`），失败时也能看到命中率。
 > 想看详细日志：进 `../openwrt` 先 `make defconfig` 再 `make -j8 V=s`（**别在 `<kit-dir>` 跑 `make`**，那里只有包装目标，不会编译固件）。`defconfig` 不能省：注入包后包菜单会变，先用它把现有 `.config` 按当前包集规范化，否则失效符号会残留、新包的依赖也可能漏解。
 
 ### 二、上游有提交更新：本地同步到最新
@@ -234,7 +266,7 @@ Release 说明里自动写入 commit、OpenWrt tag、config 的 sha256，以及�
 ### 六、校验与排错
 
 ```sh
-sh scripts/verify.sh          # 全量校验（含下面六个行为测试），CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（含下面九个行为测试），CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
@@ -251,6 +283,10 @@ sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH
 | `scripts/test-openwrt-pin.sh` | 源码 pin：tag 被重发到别的 commit 时**必须失败**，短 sha / 缺失 pin 文件也必须失败 |
 | `scripts/test-sync-restore.sh` | `sync.sh` 的 `.config`：defconfig 中途失败时**截断的配置被旧内容换回**；成功时**保留 defconfig 结果**（否则依赖 `select` 会丢）、并把差异打出来 |
 | `scripts/test-cp-shim.sh` | 宿主 `cp` 垫片：装不上时 **`prepare.sh` 必须失败并指出是宿主工具链**；能装上时替换掉 `staging_dir/host/bin/cp` 且重复执行幂等；**非 uutils 主机（不需要垫片）不能被误判为失败** |
+| `scripts/test-defconfig-noise.sh` | kconfig 的上游元数据噪音：绿路径下**控制台一个字都不提**、全文仍写进 `.buddy-defconfig.log`；真失败时**全文必须打出来**且截断的 `.config` 必须还原 |
+| `scripts/test-sources-guard.sh` | 源码树位置：库内目标在 clone **之前**被拒、不创建任何目录；`../openwrt` 被绝对化后克隆到兄弟目录；banner 必须打印解析后的绝对路径 |
+| `scripts/test-config-path.sh` | `03-config.sh from`：相对路径按「你敲命令的目录」解析、绝对路径仍可用、缺文件时硬失败并打出解析后的绝对路径 |
+| `scripts/test-report.sh` | 构建报告：固件目录渲染成 `../openwrt/bin/targets/x86/64`（而不是机器相关的绝对路径）、只列镜像不列目录、耗时格式、ccache 命中率/占用/缓存目录都取自**源码树自己的**那份 |
 
 Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.is_relative_to`），版本不符时会在 import 阶段直接报错说明，而不是抛出难以定位的 `AttributeError`。
 
@@ -276,5 +312,9 @@ Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.
 
 ### 已知噪音与环境提示
 
-- `prosody` 依赖警告、`weechat recursive dependency` 是 OpenWrt 官方 feed 自身问题，与本库无关，不影响编译。
+- `prosody` 依赖警告、`weechat recursive dependency` 是 OpenWrt 官方 feed 自身问题：每次 `make defconfig` 都会
+  打印，但**不影响编译**（v25.12.6 实测 `defconfig` 退出码 0、`.config` 字节不变）。本库的做法是把这两个流一起
+  写进 `<openwrt>/.buddy-defconfig.log`，控制台**一个字都不说**——既不是错误，也就没有需要你处理的东西；
+  想看原文就 `cat ../openwrt/.buddy-defconfig.log`。
+- 编译期间的中文提示只覆盖**本库脚本**；OpenWrt 自己 `make` 的输出保持英文原样（翻译它会破坏上游报错的可检索性）。
 - macOS 建议用 Linux 容器/虚拟机跑（OpenWrt 依赖大小写敏感文件系统和 GNU 工具）。

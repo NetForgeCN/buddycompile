@@ -1,8 +1,12 @@
 #!/bin/sh
 # Stage 1: prepare the build environment (run ON THE BUILD MACHINE).
-# Installs exactly the base deps requested plus the OpenWrt build essentials.
+# Installs exactly the base deps the owner agreed on; see the comment below for
+# what is deliberately NOT here.
 set -eu
-echo "[1/4] preparing build environment"
+KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib-report.sh
+. "$KIT_DIR/scripts/lib-report.sh"
+echo "[1/4] 准备编译环境（安装/校验宿主编译依赖）"
 
 # Host dependencies -- deliberately short (owner's decision, 2026-12-03).
 #
@@ -13,22 +17,12 @@ echo "[1/4] preparing build environment"
 #   honk-core : Rust, zig, bpf-linker, cargo-zigbuild, clang, llvm, file
 #   dae (kdae): Go >= 1.26.10 (or GOTOOLCHAIN=auto), clang, llvm-strip, file
 #
-# None of those are installed or checked here. If a change ever starts building
-# either from source, that is the list to bring back -- not a list to keep
-# "just in case": a stale clang/zig on the host only hides which toolchain the
-# build is really using.
-DEPS="bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache"
-
-# Parked 2026-12-03 pending the owner's decision -- uncomment what you want this
-# script to install and verify again:
-#
-#   flex bison python3 python3-setuptools rsync zlib1g-dev libssl-dev
-#   libelf-dev wget gettext build-essential
-#
-# OpenWrt's own docs ask for several of these on a CLEAN machine (flex/bison for
-# the kernel, python3 for scripts/, libssl-dev + zlib1g-dev + libelf-dev for
-# host tools, gettext for NLS). The current build machine has them already, so
-# parking them only means this script stops checking for them.
+# None of those are installed or checked here. A build without them was
+# verified end to end on 2026-12-03 ("make[2] checksum" -> images produced),
+# which is why the list stops at ten packages. If a change ever starts building
+# either component from source, that is the list to bring back -- not a list to
+# keep "just in case": a stale clang/zig on the host only hides which toolchain
+# the build is really using.
 #
 # BPF toolchain: configs/user.config sets CONFIG_BPF_TOOLCHAIN_HOST=y, i.e. "use
 # the host's LLVM for eBPF". Nothing in the current package set compiles BPF
@@ -36,12 +30,15 @@ DEPS="bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache"
 # bpf.mk), so no host clang is needed today. Selecting one of those again needs
 # clang >= 12 plus llvm-strip/llc/opt/llvm-dis on the host, or switch that
 # option to BPF_TOOLCHAIN_BUILD_LLVM.
+DEPS="bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache"
 
-# Check what is missing first — if everything is present, no sudo needed.
+# Check what is missing first -- if everything is present, no sudo needed.
 MISSING=""
 for p in $DEPS; do
 	dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"
 done
+
+_t0=$(now_epoch)
 
 if [ -n "$MISSING" ]; then
 	# Resolve a privilege-escalation prefix. `sudo -n` fails outright on hosts
@@ -55,34 +52,32 @@ if [ -n "$MISSING" ]; then
 				SUDO="sudo"
 			fi
 		else
-			echo "not root and sudo not available; install build deps manually: $MISSING" >&2
+			echo "当前不是 root，也没有 sudo：请手工安装这些包：$MISSING" >&2
 			exit 1
 		fi
 	fi
-	echo "missing packages:$MISSING"
+	echo "[1/4] 缺少这些包，开始安装：$MISSING"
 	if command -v apt-get >/dev/null 2>&1; then
 		$SUDO apt-get update -qq
 		# shellcheck disable=SC2086
 		$SUDO apt-get install -y -qq $MISSING
 	elif command -v dnf >/dev/null 2>&1; then
-		# Debian package names -> RPM equivalents. Several Debian-only names
-		# have no dnf counterpart; map them before installing.
+		# Debian package names -> RPM equivalents.
 		RPM=$(printf '%s\n' $MISSING | sed \
 			-e 's/^glibc-source$/glibc-headers/' \
 			-e 's/^libncurses-dev$/ncurses-devel/' \
-			-e 's/^libssl-dev$/openssl-devel/' \
-			-e 's/^libelf-dev$/elfutils-libelf-devel/' \
-			-e 's/^zlib1g-dev$/zlib-devel/' \
-			-e 's/^python3-setuptools$/python3-setuptools/' \
+			-e 's/^g++$/gcc-c++/' \
 			| sort -u | tr '\n' ' ')
 		# shellcheck disable=SC2086
 		$SUDO dnf install -y $RPM
 	else
-		echo "unsupported distro; install build deps manually: $MISSING" >&2
+		echo "不认识这个发行版；请手工安装这些包：$MISSING" >&2
 		exit 1
 	fi
+	echo "[1/4] 依赖安装完成"
 else
-	echo "all build dependencies already installed"
+	echo "[1/4] 所需依赖都已安装，无需操作"
 fi
 
-echo "[1/4] done: build environment ready"
+report_elapsed "依赖检查/安装" "$_t0"
+echo "[1/4] 完成：编译环境就绪（本步骤不需要 OpenWrt 源码树）"

@@ -34,7 +34,7 @@ install_cp_shim() {
 	[ -n "${1:-}" ] || return 1
 	_hb="$1/staging_dir/host/bin"
 	_src="$_kit_dir/scripts/host-compat/cp"
-	[ -x "$_src" ] || { echo "host-compat: missing $_src" >&2; return 1; }
+	[ -x "$_src" ] || { echo "host-compat: 缺少垫片文件 $_src" >&2; return 1; }
 	mkdir -p "$_hb" || return 1
 	if [ -f "$_hb/cp" ] && [ ! -L "$_hb/cp" ] && cmp -s "$_src" "$_hb/cp"; then
 		return 0
@@ -44,5 +44,5 @@ install_cp_shim() {
 	rm -f "$_hb/cp" || return 1
 	cp -f "$_src" "$_hb/cp" || return 1
 	chmod +x "$_hb/cp" || return 1
-	echo "host-compat: uutils cp detected — installed the no-dereference shim in staging_dir/host/bin"
+	echo "host-compat: 检测到 uutils cp —— 已把「不跟随软链」的 cp 垫片装进 staging_dir/host/bin"
 }
