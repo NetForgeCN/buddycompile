@@ -199,6 +199,18 @@ check "the cp shim cannot be skipped silently" \
 check "both defconfig call sites restore the previous config" \
   "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh"
 
+# --- host dependencies -----------------------------------------------------
+# honk and dae are re-packed from upstream apks, so the toolchain upstream needs
+# to BUILD them (Rust/zig/bpf-linker/cargo-zigbuild for honk-core; Go 1.26.10+,
+# clang, llvm-strip for dae) must never appear here again. The list is the
+# owner's: these ten, everything else parked as a comment in 01-env.sh.
+check "host dependency list is the agreed minimal set" \
+  "[ \"\$(sed -n 's/^DEPS=\"\\(.*\\)\"\$/\\1/p' scripts/01-env.sh)\" = 'bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache' ]"
+check "no upstream toolchain in the host dependency list" \
+  "! sed -n 's/^DEPS=\"\\(.*\\)\"\$/\\1/p' scripts/01-env.sh | tr ' ' '\n' | grep -qxE 'clang|llvm|llvm-strip|rust|zig|bpf-linker|cargo-zigbuild|golang|go|file'"
+check "CI installs the same host dependencies as 01-env.sh" \
+  "deps=\$(sed -n 's/^DEPS=\"\\(.*\\)\"\$/\\1/p' scripts/01-env.sh); [ -n \"\$deps\" ] || exit 1; block=\$(sed -n '/no-install-recommends/,/^\$/p' .github/workflows/build.yml); for d in \$deps; do printf '%s\n' \"\$block\" | grep -qw -- \"\$d\" || exit 1; done"
+
 # --- the config gate -------------------------------------------------------
 # configs/user.config is a `scripts/diffconfig.sh` export: it only carries
 # values that differ from the default, so it can never hold "this symbol stays

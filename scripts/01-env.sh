@@ -4,13 +4,38 @@
 set -eu
 echo "[1/4] preparing build environment"
 
-# Base deps requested by the user, plus OpenWrt build essentials.
-# Keep this list in sync with build.yml's "Install build dependencies" step.
-# clang/llvm are required by CONFIG_BPF_TOOLCHAIN_HOST (used by the config);
-# CI gets them from the runner image, so install them explicitly here.
-DEPS="bzip2 gawk git glibc-source libncurses-dev make unzip \
-      flex bison python3 python3-setuptools rsync zlib1g-dev libssl-dev \
-      libelf-dev file wget ccache gettext build-essential clang llvm"
+# Host dependencies -- deliberately short (owner's decision, 2026-12-03).
+#
+# This kit never compiles honk or dae: both are re-packed from the official
+# openwrt-25.12.6 x86_64 apks QiuSimons publishes, so upstream's build-time
+# requirements do not apply to this machine at all:
+#
+#   honk-core : Rust, zig, bpf-linker, cargo-zigbuild, clang, llvm, file
+#   dae (kdae): Go >= 1.26.10 (or GOTOOLCHAIN=auto), clang, llvm-strip, file
+#
+# None of those are installed or checked here. If a change ever starts building
+# either from source, that is the list to bring back -- not a list to keep
+# "just in case": a stale clang/zig on the host only hides which toolchain the
+# build is really using.
+DEPS="bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache"
+
+# Parked 2026-12-03 pending the owner's decision -- uncomment what you want this
+# script to install and verify again:
+#
+#   flex bison python3 python3-setuptools rsync zlib1g-dev libssl-dev
+#   libelf-dev wget gettext build-essential
+#
+# OpenWrt's own docs ask for several of these on a CLEAN machine (flex/bison for
+# the kernel, python3 for scripts/, libssl-dev + zlib1g-dev + libelf-dev for
+# host tools, gettext for NLS). The current build machine has them already, so
+# parking them only means this script stops checking for them.
+#
+# BPF toolchain: configs/user.config sets CONFIG_BPF_TOOLCHAIN_HOST=y, i.e. "use
+# the host's LLVM for eBPF". Nothing in the current package set compiles BPF
+# (CONFIG_NEED_BPF_TOOLCHAIN is unset; only uspot and tcp-in-udp include
+# bpf.mk), so no host clang is needed today. Selecting one of those again needs
+# clang >= 12 plus llvm-strip/llc/opt/llvm-dis on the host, or switch that
+# option to BPF_TOOLCHAIN_BUILD_LLVM.
 
 # Check what is missing first — if everything is present, no sudo needed.
 MISSING=""
