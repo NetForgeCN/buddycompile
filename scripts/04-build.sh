@@ -140,6 +140,6 @@ if ! make -j"$JOBS"; then
 fi
 report_elapsed "编译固件" "$_t0"
 
-report_elapsed "第 4 步总计（下载 + 编译）" "$_all_t0"
+report_elapsed "第 4 步总计" "$_all_t0"
 report_firmware "$OWRT_DIR" "$KIT_DIR"
 report_ccache "$OWRT_DIR"
