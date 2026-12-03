@@ -9,6 +9,11 @@
 #   03-config.sh <openwrt-dir> from <file>    # import an existing .config
 #   03-config.sh <openwrt-dir> show           # show current selection summary
 set -eu
+# Where the user ran the command. Relative paths (configs/user.config, the tree
+# itself) mean "relative to here", never "relative to the OpenWrt tree" -- this
+# script cd's into the tree, and `cp configs/user.config .config` used to look
+# for configs/ INSIDE openwrt/ and fail.
+INVOKE_DIR=$(pwd)
 OWRT_DIR=${1:?usage: 03-config.sh <openwrt-dir> <action> [file]}
 ACTION=${2:?usage: 03-config.sh <openwrt-dir> <action> [file]}
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
@@ -54,6 +59,11 @@ case "$ACTION" in
 		;;
 	from)
 		CFG=${3:?usage: 03-config.sh <openwrt-dir> from <config-file>}
+		# Resolve against INVOKE_DIR, not the tree we already cd'ed into.
+		case "$CFG" in
+			/*) ;;
+			*) CFG="$INVOKE_DIR/$CFG" ;;
+		esac
 		[ -s "$CFG" ] || { echo "config file missing/empty: $CFG" >&2; exit 1; }
 		cp "$CFG" .config
 		run_defconfig
