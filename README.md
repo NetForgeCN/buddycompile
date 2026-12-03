@@ -4,12 +4,18 @@ OpenWrt 25.12.6 / x86_64 编译库。所有组件都是 `package/` 形态，支�
 
 > **本地编译不需要上游工具链。** 本库不编译 daeuniverse 的源码：honk 与 dae 直接重打包官方
 > `openwrt-25.12.6` 的 x86_64 apk（`Build/Compile` 是空的，只用宿主 `apk extract` 读容器再拷 payload）。
-> 所以 **honk 的 zig、dae 的 Go + eBPF 工具链（clang / llvm / libbpf / bpftool）全都不必装**，也不需要
-> zig 版本对齐、Go module 代理、BTF 生成之类的准备。编译机只要满足 OpenWrt 自身的宿主依赖
-> （`sh scripts/build.sh --stage env` 那一套：`build-essential`、`libncurses-dev`、`flex/bison`、
-> `libelf-dev`、`clang`/`llvm` 等，`clang`/`llvm` 是内核 `CONFIG_BPF_TOOLCHAIN_HOST` 要的，与 honk
-> 无关），不必为 honk / dae 用哪种语言写而额外准备任何东西。同理，nexttrace core、oxidns core、
-> lucky 也是直接取上游已编好的二进制，不触发 Go/C/Rust 交叉编译。
+> 上游文档里那些「编译期要什么」在本库**全部作废**，`01-env.sh` 既不安装也不检查：
+>
+> | 上游组件 | 上游要的依赖 | 本库 |
+> | --- | --- | --- |
+> | honk-core | Rust、zig、bpf-linker、cargo-zigbuild、clang、llvm、file | 不装 |
+> | dae（kdae） | Go 1.26.10+（或 `GOTOOLCHAIN=auto`）、clang、`llvm-strip`、file | 不装 |
+>
+> 宿主要装的只有一行：`bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache`
+> （`sh scripts/build.sh --stage env` 装这一行并校验）。OpenWrt 自身在全新机器上还要 `flex`/`bison`/
+> `python3`/`libssl-dev`/`zlib1g-dev`/`libelf-dev` 等，目前按你的要求注释在 `01-env.sh` 里待定；
+> 现有编译机已具备。同理，nexttrace core、oxidns core、lucky 也是直接取上游已编好的二进制，
+> 不触发 Go/C/Rust 交叉编译。
 >
 > 上游工具链只在**上游自己的 CI**里存在：`pin-daeuniverse.py` 从 QiuSimons 的 release 里取资产，
 > 取回来的是成品。要换版本，改 `pins/daeuniverse.mk` 的 tag（或跑一次 pin 脚本）即可，本机不需要

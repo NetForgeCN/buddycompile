@@ -91,12 +91,13 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
+          # Same list as scripts/01-env.sh, and the two must stay in sync. honk
+          # and dae are re-packed from upstream apks, so the Rust/zig/Go/clang/
+          # llvm toolchain upstream needs to BUILD them is not installed here.
+          # The rest of OpenWrt's usual host deps is parked in 01-env.sh until
+          # the owner decides; the runner image already carries them.
           sudo apt-get install -y --no-install-recommends \
-            bzip2 gawk git glibc-source libncurses-dev make unzip \
-            build-essential clang flex bison gcc-multilib g++-multilib \
-            gettext libssl-dev libelf-dev python3 \
-            python3-setuptools rsync zlib1g-dev file wget ccache
-          # build-essential already pulls gcc/g++; no need to list them twice.
+            bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache
 
       # The commit -- not the tag string -- is what every cache key below is
       # built from, so a re-tagged release can never reuse a stale toolchain.
