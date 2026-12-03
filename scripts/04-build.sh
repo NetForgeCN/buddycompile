@@ -47,8 +47,14 @@ restore_build_cfg() {
 	fi
 }
 trap restore_build_cfg HUP INT TERM
-if ! make -j1 defconfig >/dev/null; then
-	echo "[4/4] defconfig failed — re-running with V=s to reveal the error" >&2
+# Both streams go to a log: kconfig's package-metadata diagnostics (prosody's
+# lua*5.4 deps, the luci-app-weechat recursive dependency) are printed on every
+# run even though nothing is selected, and reading "error:" in a green build is
+# misleading. config_report_kconfig_noise sums them up in one line.
+_cfg_log="$OWRT_DIR/.buddy-defconfig.log"
+if ! make -j1 defconfig >"$_cfg_log" 2>&1; then
+	echo "[4/4] defconfig failed — full output:" >&2
+	sed 's/^/  | /' "$_cfg_log" >&2
 	# `|| true`: under `set -e` a failing verbose run would exit here and skip
 	# the restore, leaving exactly the half-written .config this guard exists
 	# to prevent.
@@ -56,6 +62,7 @@ if ! make -j1 defconfig >/dev/null; then
 	restore_build_cfg
 	exit 1
 fi
+config_report_kconfig_noise "$_cfg_log" "4/4"
 trap - HUP INT TERM
 config_reconcile "$_cfg_prev" "4/4"
 
