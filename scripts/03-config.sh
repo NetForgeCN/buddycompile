@@ -11,7 +11,6 @@
 set -eu
 OWRT_DIR=${1:?usage: 03-config.sh <openwrt-dir> <action> [file]}
 ACTION=${2:?usage: 03-config.sh <openwrt-dir> <action> [file]}
-KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 cd "$OWRT_DIR"
 
