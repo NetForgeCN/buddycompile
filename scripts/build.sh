@@ -108,7 +108,14 @@ esac
 echo "== buddycompile 编译助手 =="
 echo "   本次执行：$WHAT"
 if [ -n "$OWRT" ]; then
-	echo "   源码树：${OWRT}（相对本库目录 ${KIT_DIR}）"
+	# Show the tree the way the operator names it: relative to the kit when it
+	# lives beside it, absolute otherwise. A machine-specific absolute path in
+	# every banner is exactly what the docs avoid.
+	case "$OWRT" in
+		/*) _owrt_abs=$OWRT ;;
+		*) _owrt_abs=$KIT_DIR/$OWRT ;;
+	esac
+	echo "   源码树：$(path_rel "$KIT_DIR" "$_owrt_abs")"
 fi
 echo "   开始时间：$(date '+%Y-%m-%d %H:%M:%S')"
 echo
