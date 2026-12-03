@@ -8,7 +8,9 @@
 #   default  -- for the BUILD MACHINE (pull-only, no git push credentials needed):
 #       1. sync.sh: git pull this kit, re-inject packages/vendor into the
 #          OpenWrt tree, regenerate menus and reconcile .config
-#       2. 04-build.sh: make download + make -jN
+#       2. 04-build.sh --synced: make download + make -jN. The flag tells
+#          stage 4 that step 1 already injected the packages and normalised
+#          .config, so it skips both instead of redoing them.
 #      Upstream refreshes reach the build machine via the daily "Refresh pins"
 #      workflow (which pushes to GitHub) and this pull -- the build machine
 #      never needs write access to the kit repo.
@@ -99,9 +101,11 @@ fi
 echo "==> [同步] 拉取本库最新代码 + 注入包到源码树"
 sh "$KIT_DIR/scripts/sync.sh" "$OWRT_DIR"
 
-# 4. Download + build.
+# 4. Download + build. --synced: sync.sh has just injected the packages and
+#    normalised .config, so stage 4 must not repeat either (prepare.sh purges
+#    tmp/info, which would make the second defconfig a full kconfig re-parse).
 echo "==> [编译] 下载源码 + make -j$JOBS"
-sh "$KIT_DIR/scripts/04-build.sh" "$OWRT_DIR" "$JOBS"
+sh "$KIT_DIR/scripts/04-build.sh" "$OWRT_DIR" "$JOBS" --synced
 
 trap - INT HUP TERM
 rm -f "$cfg_backup"

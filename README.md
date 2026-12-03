@@ -202,6 +202,8 @@ sh scripts/build.sh --update ../openwrt 8
 
 它做两件事：`sync.sh`（git pull 本库 → 注入包/灌 vendor → 重建菜单 → `make defconfig` 规范化 `.config` 并打印差异）→ `make download` + `make -j8` 出固件。上游更新由每日 workflow push 到 GitHub，编译机这条命令只负责拉取+编译，**不需要写仓库的权限**。
 
+注入包与 `defconfig` 只在 `sync.sh` 里各跑一次：第 4 步收到 `--synced` 就不再重复（`prepare.sh` 会清空 `tmp/info`，重复一次等于让 kconfig 把整棵包树重新解析一遍，而结果与前一分钟完全相同）。只有单独跑 `--stage build` / `--build` 时它才自己注入+规范化，因为那条路径前面没有 sync。
+
 **有写权限的机器**（可选，想让"发现上游更新"也在同一条命令里）：
 
 ```sh
