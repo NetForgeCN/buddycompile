@@ -37,8 +37,16 @@ case "$OWRT_DIR/" in
 		echo "           $OWRT_DIR" >&2
 		echo "sources: pass a path outside the kit instead, e.g.:" >&2
 		echo "           sh scripts/build.sh --stage sources ../openwrt" >&2
-		echo "sources: already have one in there? move it out first:" >&2
-		echo "           mv \"$OWRT_DIR\" \"$(dirname "$KIT_DIR")/openwrt\"" >&2
+		# `mv a b` with b already a directory would nest it (b/a), so only
+		# suggest that target when it is free.
+		_sibling="$(dirname "$KIT_DIR")/openwrt"
+		if [ -e "$_sibling" ]; then
+			echo "sources: $_sibling is taken as well -- move it somewhere explicit:" >&2
+			echo "           mv \"$OWRT_DIR\" /path/to/openwrt" >&2
+		else
+			echo "sources: already have one in there? move it out first:" >&2
+			echo "           mv \"$OWRT_DIR\" \"$_sibling\"" >&2
+		fi
 		exit 1
 		;;
 esac
