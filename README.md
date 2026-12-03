@@ -115,7 +115,7 @@ sh scripts/build.sh --stage build   ../openwrt 8 && cd ../openwrt/bin/targets/x8
 ```
 == buddycompile 编译助手 ==
    本次执行：第 4 步（共 4 步）：写入内核配置片段 → 下载源码 → 并行编译固件
-   源码树：../openwrt（相对本库目录 /home/wrt/buddycompile）
+   源码树：../openwrt
    开始时间：2026-12-03 19:41:02
 ```
 
@@ -149,6 +149,7 @@ bin/targets/x86/64/
 单个 apk 包在 `<openwrt>/bin/packages/x86_64/<feed>/`（如 `base/`、`packages/`）。
 
 > 只重编（config 和源码都现成）：`sh scripts/build.sh --build ../openwrt 8`。
+> 想看详细日志：进 `../openwrt` 先 `make defconfig` 再 `make -j8 V=s`（**别在 `<kit-dir>` 跑 `make`**，那里只有包装目标，不会编译固件）。`defconfig` 不能省：注入包后包菜单会变，先用它把现有 `.config` 按当前包集规范化，否则失效符号会残留、新包的依赖也可能漏解。
 
 **耗时与 ccache**：`sources`（feeds update / feeds install）、`build`（defconfig / 下载 / tools/install / 编译）、
 `sync`（git pull / 注入 / defconfig）每一段都会打印 `耗时（…）：X 分 Y 秒`，末尾再给一次总计，慢在哪一步一目了然。
@@ -164,7 +165,6 @@ bin/targets/x86/64/
 它读的是 OpenWrt 自己那套 ccache（`staging_dir/host/bin/ccache`，缓存目录由 `CONFIG_CCACHE_DIR` 决定，
 默认 `<openwrt>/.ccache`），不是宿主 `~/.ccache`；`CONFIG_CCACHE` 没开时直接说明「本次没走缓存」，不会拿别的
 构建的数字充数。CI 里也有同样一步（`显示 ccache 统计`，`if: always()`），失败时也能看到命中率。
-> 想看详细日志：进 `../openwrt` 先 `make defconfig` 再 `make -j8 V=s`（**别在 `<kit-dir>` 跑 `make`**，那里只有包装目标，不会编译固件）。`defconfig` 不能省：注入包后包菜单会变，先用它把现有 `.config` 按当前包集规范化，否则失效符号会残留、新包的依赖也可能漏解。
 
 ### 二、上游有提交更新：本地同步到最新
 
