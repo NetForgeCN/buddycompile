@@ -1,6 +1,6 @@
 #!/bin/sh
-# Behavioural test: kconfig's package-metadata diagnostics must not read as a
-# build failure.
+# Behavioural test: kconfig's package-metadata diagnostics are logged, not
+# printed, and never read as a build failure.
 #
 # The regression this locks down: 04-build.sh ran `make -j1 defconfig` with only
 # stdout redirected, so kconfig's stderr went straight to the console -- in the
@@ -13,7 +13,10 @@
 #
 # Measured on v25.12.6 (2026-12-03): `make defconfig` exits 0 and .config stays
 # byte-identical, because the symbols involved are all unset. The text is real
-# but inert; printing it raw made a green build look dead.
+# but inert -- and it belongs to upstream feeds, not to this build. So it is
+# written to .buddy-defconfig.log and NOT reported on the console at all: an
+# earlier revision printed a one-line summary, which still put the word
+# "error" in front of the operator for something that cannot fail.
 #
 # Run: sh scripts/test-defconfig-noise.sh
 set -eu
@@ -29,7 +32,8 @@ bad() {
 
 # --- fake kit --------------------------------------------------------------
 mkdir -p "$work/kit/scripts" "$work/bin"
-cp "$KIT_DIR/scripts/sync.sh" "$KIT_DIR/scripts/lib-config.sh" "$work/kit/scripts/"
+cp "$KIT_DIR/scripts/sync.sh" "$KIT_DIR/scripts/lib-config.sh" \
+	"$KIT_DIR/scripts/lib-report.sh" "$work/kit/scripts/"
 cat > "$work/kit/scripts/prepare.sh" <<'STUB'
 #!/bin/sh
 echo "prepare: stub"
@@ -81,11 +85,12 @@ else
 	ok "the metadata warnings stay out of the console"
 fi
 
-if printf '%s\n' "$out" | grep -q 'kconfig reported 1 metadata warning(s) and 1 recursive-dependency error(s)'; then
-	ok "one summary line says how many diagnostics were suppressed"
+# Not even a summary: it is upstream metadata with no bearing on this image.
+if printf '%s\n' "$out" | grep -q 'kconfig'; then
+	bad "the console still mentions kconfig's metadata diagnostics"
+	printf '%s\n' "$out" | grep 'kconfig' >&2
 else
-	bad "no summary line: the suppression is silent"
-	printf '%s\n' "$out" | tail -n 8 >&2
+	ok "the console says nothing about the suppressed diagnostics"
 fi
 
 log="$work/owrt/.buddy-defconfig.log"

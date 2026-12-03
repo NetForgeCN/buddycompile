@@ -30,15 +30,22 @@ if [ "${1:-}" = "--refresh" ]; then
 	REFRESH=1
 	shift
 fi
-OWRT_DIR=${1:?usage: update-build.sh [--refresh] <openwrt-dir> [jobs]}
+OWRT_DIR=${1:?用法: update-build.sh [--refresh] <openwrt目录> [并行数]}
 JOBS=${2:-$(nproc)}
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
+# shellcheck source=scripts/lib-report.sh
+. "$KIT_DIR/scripts/lib-report.sh"
 
-echo "==> update-build: kit=$KIT_DIR openwrt=$OWRT_DIR jobs=$JOBS refresh=$REFRESH"
+_all_t0=$(now_epoch)
+
+echo "== 一键同步 + 编译 =="
+echo "   本库：$KIT_DIR"
+echo "   源码树：${OWRT_DIR}（并行数 ${JOBS}，刷新上游=${REFRESH}）"
+echo "   开始时间：$(date '+%Y-%m-%d %H:%M:%S')"
 
 [ -f "$OWRT_DIR/.config" ] || {
-	echo "update-build: no .config in $OWRT_DIR -- create it first with 03-config.sh" >&2
+	echo "update-build: 源码树里没有 .config —— 请先用 03-config.sh 生成" >&2
 	exit 1
 }
 
@@ -50,7 +57,7 @@ echo "==> update-build: kit=$KIT_DIR openwrt=$OWRT_DIR jobs=$JOBS refresh=$REFRE
 cfg_backup=$(mktemp)
 cp "$OWRT_DIR/.config" "$cfg_backup"
 restore_cfg() {
-	echo "update-build: interrupted — restoring .config from $cfg_backup" >&2
+	echo "update-build: 被中断 —— 正在从 $cfg_backup 恢复 .config" >&2
 	cp "$cfg_backup" "$OWRT_DIR/.config" 2>/dev/null || true
 	rm -f "$cfg_backup"
 	exit 130
@@ -62,11 +69,13 @@ cd "$KIT_DIR"
 if [ "$REFRESH" -eq 1 ]; then
 	# 1. Refresh all upstreams. Scripts are idempotent: no upstream movement
 	#    means no file change, so the commit step below is skipped.
-	echo "==> [1/3] refresh upstream pins"
+	echo "==> [1/3] 刷新上游 pin（拉取最新 release/源码快照）"
+	_t0=$(now_epoch)
 	python3 scripts/pin-sources.py
 	python3 scripts/pin-daeuniverse.py
 	python3 scripts/pin-geodata.py
 	sh scripts/check-vendor.sh
+	report_elapsed "刷新上游 pin" "$_t0"
 
 	# 2. Commit + push if the pins actually changed -- but ONLY stage the paths
 	#    the pin scripts own. `git add -A` here would sweep unrelated local
@@ -75,31 +84,27 @@ if [ "$REFRESH" -eq 1 ]; then
 	if ! git -C "$KIT_DIR" diff --quiet -- $PIN_PATHS || \
 	   ! git -C "$KIT_DIR" diff --cached --quiet -- $PIN_PATHS; then
 		branch=$(git -C "$KIT_DIR" symbolic-ref --quiet --short HEAD || echo "")
-		[ -n "$branch" ] || { echo "update-build: detached HEAD, cannot commit" >&2; exit 1; }
+		[ -n "$branch" ] || { echo "update-build: 游离 HEAD，无法提交" >&2; exit 1; }
 		git -C "$KIT_DIR" add -- $PIN_PATHS
 		git -C "$KIT_DIR" commit -m "chore: auto-refresh upstream pins ($(date +%Y%m%d-%H%M))"
 		git -C "$KIT_DIR" remote get-url origin >/dev/null 2>&1 && \
 			git -C "$KIT_DIR" push origin "$branch"
 	else
-		echo "==> [2/3] no upstream changes; nothing to commit"
+		echo "==> [2/3] 上游没有变化，无需提交"
 	fi
 fi
 
 # 3. Sync the (possibly updated) kit into the OpenWrt tree. sync.sh pulls
 #    from GitHub; at this point it is already at the latest commit.
-echo "==> [sync] pull kit + inject packages into OpenWrt tree"
+echo "==> [同步] 拉取本库最新代码 + 注入包到源码树"
 sh "$KIT_DIR/scripts/sync.sh" "$OWRT_DIR"
 
 # 4. Download + build.
-echo "==> [build] download + make -j$JOBS"
+echo "==> [编译] 下载源码 + make -j$JOBS"
 sh "$KIT_DIR/scripts/04-build.sh" "$OWRT_DIR" "$JOBS"
 
 trap - INT HUP TERM
 rm -f "$cfg_backup"
 
-echo "==> update-build: done. Images in $OWRT_DIR/bin/targets/x86/64/:"
-# Avoid `find -printf`: it is GNU-only and the README promises macOS support
-# for the orchestration scripts. `basename` is portable POSIX.
-for f in "$OWRT_DIR"/bin/targets/x86/64/*.img "$OWRT_DIR"/bin/targets/x86/64/*.img.gz; do
-	[ -f "$f" ] && echo "  $(basename "$f")"
-done | sort
+report_elapsed "同步 + 编译全程" "$_all_t0"
+echo "== 全部完成。固件目录（相对本库）：$(path_rel "$KIT_DIR" "$OWRT_DIR/bin/targets/x86/64")"

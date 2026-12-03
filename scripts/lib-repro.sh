@@ -31,7 +31,7 @@ repro_epoch() {
 	if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
 		case "$SOURCE_DATE_EPOCH" in
 			''|*[!0-9]*)
-				echo "repro: SOURCE_DATE_EPOCH must be an integer: $SOURCE_DATE_EPOCH" >&2
+				echo "repro: SOURCE_DATE_EPOCH 必须是整数，当前是：$SOURCE_DATE_EPOCH" >&2
 				return 1
 				;;
 		esac
@@ -61,5 +61,5 @@ repro_init() {
 	export SOURCE_DATE_EPOCH
 	GZIP=${GZIP:--n}
 	export GZIP
-	echo "[repro] SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH GZIP=$GZIP"
+	echo "[repro] 构建时钟 SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH GZIP=$GZIP"
 }

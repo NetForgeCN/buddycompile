@@ -96,7 +96,7 @@ for spec in \
   'scripts/04-build.sh|make -j1 defconfig|download' \
   '.github/workflows/build.yml|make defconfig|download' \
   'scripts/04-build.sh|scripts/kernel-config.sh|download' \
-  '.github/workflows/build.yml|Apply kernel config fragments|Download sources'; do
+  '.github/workflows/build.yml|应用内核配置片段|下载源码'; do
   file=${spec%%|*}
   rest=${spec#*|}
   producer=${rest%%|*}
@@ -195,7 +195,7 @@ check "no step checksums its own output in place" \
 check "tools/install failures are surfaced" \
   "! grep -q 'tools/install >/dev/null 2>&1 || true' scripts/04-build.sh && ! grep -q 'tools/install) || true' .github/workflows/build.yml"
 check "the cp shim cannot be skipped silently" \
-  "! grep -qE 'install_cp_shim[^|]*\|\|[[:space:]]*echo' scripts/prepare.sh scripts/04-build.sh && grep -q 'prepare: ERROR: uutils cp detected' scripts/prepare.sh"
+  "! grep -qE 'install_cp_shim[^|]*\|\|[[:space:]]*echo' scripts/prepare.sh scripts/04-build.sh && grep -q '检测到 uutils cp' scripts/prepare.sh"
 check "both defconfig call sites restore the previous config" \
   "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh"
 
@@ -258,15 +258,29 @@ check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh
 check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
   "sh scripts/test-sync-restore.sh"
 # kconfig's package-metadata diagnostics (prosody's missing lua*5.4 deps, the
-# luci-app-weechat recursive dependency) are upstream and non-fatal, but they
-# land on stderr in the middle of a green build and read like a failure. Each
-# defconfig call site logs them and reports one summary line.
-check "kconfig metadata noise is summarised, never swallowed (test-defconfig-noise.sh)" \
+# luci-app-weechat recursive dependency) are upstream, inert, and printed on
+# every run. Each defconfig call site sends both streams to a log; the console
+# says nothing about them, not even a summary -- there is nothing for the
+# operator to act on.
+check "kconfig metadata noise is logged, never echoed (test-defconfig-noise.sh)" \
   "sh scripts/test-defconfig-noise.sh"
-check "every defconfig call site reports the kconfig diagnostics" \
-  "grep -q 'config_report_kconfig_noise' scripts/lib-config.sh && for f in scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml; do grep -q 'config_report_kconfig_noise' \"\$f\" || exit 1; done && grep -q 'buddy-defconfig.log' scripts/04-build.sh"
+check "every defconfig call site sends kconfig's noise to the log" \
+  "[ \$(grep -l 'buddy-defconfig.log' scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml | wc -l) -eq 4 ] && ! grep -q 'config_report_kconfig_noise' scripts/lib-config.sh scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml"
+check "the build report covers time, firmware path and ccache (test-report.sh)" \
+  "sh scripts/test-report.sh"
 check "the host cp shim fails loudly, and only where it is needed (test-cp-shim.sh)" \
   "sh scripts/test-cp-shim.sh"
+# The build report is the only place the operator learns where the image is,
+# how long the slow steps took, and whether ccache did anything. Every stage
+# that runs a slow step prints its own timing line, and 04-build.sh ends with
+# the firmware path and the ccache statistics.
+check "slow steps are timed and the build ends with firmware path + ccache" \
+  "grep -q 'report_elapsed' scripts/02-sources.sh && grep -q 'report_elapsed' scripts/04-build.sh && grep -q 'report_elapsed' scripts/sync.sh && grep -q 'report_firmware' scripts/04-build.sh && grep -q 'report_ccache' scripts/04-build.sh && grep -q 'scripts/lib-report.sh' scripts/build.sh"
+# Every stage prints a Chinese one-line description of what it is about to do
+# (owner's request, 2026-12-03). OpenWrt's own output stays English -- that is
+# not ours to translate -- but the kit's framing must not be.
+check "the local build path announces itself in Chinese" \
+  "for p in '本次执行:scripts/build.sh' '准备编译环境:scripts/01-env.sh' '源码树（绝对路径）:scripts/02-sources.sh' '导入配置:scripts/03-config.sh' '开始编译固件:scripts/04-build.sh'; do grep -qF \"\${p%%:*}\" \"\${p#*:}\" || exit 1; done"
 check "python helper declares its interpreter requirement" \
   "grep -q 'sys.version_info < (3, 9)' scripts/lib_atomic.py"
 

@@ -30,7 +30,8 @@ bad() {
 # OpenWrt tree; irrelevant here). No .git in the fake kit, so sync.sh takes the
 # "no remote" path instead of trying to pull.
 mkdir -p "$work/kit/scripts" "$work/bin"
-cp "$KIT_DIR/scripts/sync.sh" "$KIT_DIR/scripts/lib-config.sh" "$work/kit/scripts/"
+cp "$KIT_DIR/scripts/sync.sh" "$KIT_DIR/scripts/lib-config.sh" \
+	"$KIT_DIR/scripts/lib-report.sh" "$work/kit/scripts/"
 cat > "$work/kit/scripts/prepare.sh" <<'STUB'
 #!/bin/sh
 echo "prepare: stub"
@@ -84,7 +85,7 @@ else
 	cat "$work/owrt-a/.config" >&2
 fi
 
-if printf '%s\n' "$out_a" | grep -q 'restoring .config'; then
+if printf '%s\n' "$out_a" | grep -q '恢复 .config'; then
 	ok "the restore is announced on stderr"
 else
 	bad "nothing said the config was being restored"
@@ -93,7 +94,7 @@ fi
 
 # The verbose retry is wrapped in `|| true` on purpose (so the restore runs).
 # That is only acceptable if the failure is still reported.
-if printf '%s\n' "$out_a" | grep -q 'defconfig failed'; then
+if printf '%s\n' "$out_a" | grep -q 'defconfig 失败'; then
 	ok "the failure is reported before the restore"
 else
 	bad "the defconfig failure was swallowed silently"
@@ -124,7 +125,7 @@ else
 	bad "the defconfig result was rolled back: $(cat "$work/owrt-b/.config" 2>/dev/null)"
 fi
 
-if printf '%s\n' "$out_b" | grep -q 'keeping the defconfig result'; then
+if printf '%s\n' "$out_b" | grep -q '保留 defconfig 结果'; then
 	ok "the config delta is reported, not applied silently"
 else
 	bad "the config change was silent"

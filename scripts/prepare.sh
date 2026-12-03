@@ -15,7 +15,7 @@ OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 # shellcheck source=scripts/lib-host.sh
 . "$KIT_DIR/scripts/lib-host.sh"
 
-echo "prepare: kit=$KIT_DIR openwrt=$OWRT_DIR"
+echo "prepare（注入）：本库=$KIT_DIR 源码树=$OWRT_DIR"
 
 # 1. Remove the official geodata package and any feed symlink to it.
 #    `feeds update -a` recreates feeds/packages/net/v2ray-geodata;
@@ -31,7 +31,7 @@ rm -f "$OWRT_DIR/package/feeds/packages/v2ray-geodata"
 for old in lucky pulse openappfilter; do
 	if [ ! -e "$KIT_DIR/package/$old" ] && [ -e "$OWRT_DIR/package/$old" ]; then
 		rm -rf "$OWRT_DIR/package/$old"
-		echo "prepare: removed stale injected package/$old"
+		echo "prepare（注入）：清理旧版本残留的包 $old"
 	fi
 done
 
@@ -52,7 +52,7 @@ for group in "$KIT_DIR"/package/*; do
 	fi
 done
 
-# 3. Seed OpenWrt's dl/ from vendored binaries so builds are fully offline.
+# 3b. Seed OpenWrt's dl/ from vendored binaries so builds are fully offline.
 #    Verified behaviour (OpenWrt include/download.mk): a file already in
 #    dl/ whose sha256 matches PKG_HASH is accepted without any network access.
 #    The daeuniverse apks come from this repo's immutable vendor/ dir, NOT
@@ -66,11 +66,11 @@ if [ -d "$KIT_DIR/vendor/daeuniverse" ]; then
 		# Only copy if missing or byte-different, to avoid clobbering a good file.
 		if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
 			cp -f "$src" "$dst"
-			echo "prepare: vendored $(basename "$src") -> dl/"
+			echo "prepare（注入）：vendor 包 $(basename "$src") -> dl/"
 		fi
 	done
 else
-	echo "prepare: WARNING: $KIT_DIR/vendor/daeuniverse missing; offline daeuniverse build unavailable" >&2
+	echo "prepare（注入）：警告：缺少 $KIT_DIR/vendor/daeuniverse，daeuniverse 无法离线构建" >&2
 fi
 
 # 4. Drop stale OpenWrt package metadata; otherwise removed packages and old
@@ -104,8 +104,9 @@ find "$OWRT_DIR/tmp" -name '*.tmp' -delete 2>/dev/null || true
 #    the package, not at the host toolchain, and only after the build has
 #    spent an hour getting there. Fail here instead.
 install_cp_shim "$OWRT_DIR" || {
-	echo "prepare: ERROR: uutils cp detected but the shim could not be installed in $OWRT_DIR/staging_dir/host/bin" >&2
+	echo "prepare（注入）：错误：检测到 uutils cp，但垫片装不进 $OWRT_DIR/staging_dir/host/bin" >&2
+	echo "prepare（注入）：带绝对软链的包（如 oxidns-core）一定会编译失败，先修好宿主 cp 再跑" >&2
 	exit 1
 }
 
-echo "prepare: done"
+echo "prepare（注入）：完成"

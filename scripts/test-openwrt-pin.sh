@@ -63,7 +63,7 @@ fi
 
 # --- 2. re-running on an existing tree is a no-op --------------------------
 if run "$work/pins-ok" "$work/dest1" > "$work/out2" 2>&1; then
-	grep -q 'existing tree' "$work/out2" && ok "accepts an existing tree at the pin" ||
+	grep -q '已存在的源码树' "$work/out2" && ok "accepts an existing tree at the pin" ||
 		bad "did not recognise the existing tree"
 else
 	bad "refused an existing tree at the pin"
@@ -73,7 +73,7 @@ fi
 if run "$work/pins-moved" "$work/dest2" > "$work/out3" 2>&1; then
 	bad "accepted a tag pointing at a different commit"
 else
-	grep -q 'not the pinned commit' "$work/out3" &&
+	grep -q '不是 pin 的那个提交' "$work/out3" &&
 		ok "rejects a re-tagged release" ||
 		bad "failed for the wrong reason: $(tail -n 1 "$work/out3")"
 fi
@@ -82,7 +82,7 @@ fi
 if run "$work/pins-moved" "$work/dest1" > "$work/out4" 2>&1; then
 	bad "accepted an existing tree on the wrong commit"
 else
-	grep -q 'not the pinned commit' "$work/out4" &&
+	grep -q '不是 pin 的那个提交' "$work/out4" &&
 		ok "rejects an existing tree that drifted" ||
 		bad "failed for the wrong reason: $(tail -n 1 "$work/out4")"
 fi
@@ -91,14 +91,14 @@ fi
 if run "$work/pins-short" "$work/dest3" > "$work/out5" 2>&1; then
 	bad "accepted a short commit id"
 else
-	grep -q '40-char sha' "$work/out5" && ok "rejects a short commit id" ||
+	grep -q '40 位 sha' "$work/out5" && ok "rejects a short commit id" ||
 		bad "failed for the wrong reason: $(tail -n 1 "$work/out5")"
 fi
 
 if run "$work/pins-missing" "$work/dest4" > "$work/out6" 2>&1; then
 	bad "accepted a missing pin file"
 else
-	grep -q 'missing' "$work/out6" && ok "rejects a missing pin file" ||
+	grep -q '缺少' "$work/out6" && ok "rejects a missing pin file" ||
 		bad "failed for the wrong reason: $(tail -n 1 "$work/out6")"
 fi
 

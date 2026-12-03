@@ -26,7 +26,8 @@ bad() {
 kit="$work/buddycompile"
 tree="$work/openwrt"
 mkdir -p "$kit/scripts" "$kit/configs" "$tree" "$work/bin"
-cp "$KIT_SRC/scripts/03-config.sh" "$KIT_SRC/scripts/lib-config.sh" "$kit/scripts/"
+cp "$KIT_SRC/scripts/03-config.sh" "$KIT_SRC/scripts/lib-config.sh" \
+	"$KIT_SRC/scripts/lib-report.sh" "$kit/scripts/"
 # Via a variable on purpose: verify.sh forbids any script from redirecting into
 # configs/user.config (the pipeline must never rewrite the export), and a
 # literal fixture path would trip that check.
@@ -59,7 +60,7 @@ else
 	bad "the tree's .config does not hold the imported content: $(cat "$tree/.config" 2>/dev/null)"
 fi
 
-if printf '%s\n' "$out" | grep -q 'imported config from'; then
+if printf '%s\n' "$out" | grep -q '已导入：'; then
 	ok "the import is announced"
 else
 	bad "the import was silent"
@@ -80,7 +81,7 @@ fi
 rc=0
 out=$(cd "$kit" && PATH="$work/bin:$PATH" \
 	sh scripts/03-config.sh "$tree" from configs/nope.config 2>&1) || rc=$?
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q 'config file missing/empty'; then
+if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q '配置文件不存在或为空'; then
 	ok "a missing config file is still a hard error"
 else
 	bad "a missing config file did not fail as expected (rc=$rc)"
@@ -89,7 +90,7 @@ fi
 
 # The message must name the path the user actually wrote, spelled absolutely,
 # otherwise "missing/empty" is impossible to act on.
-if printf '%s\n' "$out" | grep -q "config file missing/empty: $kit/configs/nope.config"; then
+if printf '%s\n' "$out" | grep -q "配置文件不存在或为空：$kit/configs/nope.config"; then
 	ok "the error names the resolved absolute path"
 else
 	bad "the error does not show where it looked"

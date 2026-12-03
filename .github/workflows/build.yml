@@ -83,25 +83,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
-      - name: Checkout buddycompile
+      - name: 检出本库
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install build dependencies
+      - name: 安装宿主依赖
         run: |
           sudo apt-get update
           # Same list as scripts/01-env.sh, and the two must stay in sync. honk
           # and dae are re-packed from upstream apks, so the Rust/zig/Go/clang/
           # llvm toolchain upstream needs to BUILD them is not installed here.
-          # The rest of OpenWrt's usual host deps is parked in 01-env.sh until
-          # the owner decides; the runner image already carries them.
+          # A build without them was verified end to end on 2026-12-03.
           sudo apt-get install -y --no-install-recommends \
             bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache
 
       # The commit -- not the tag string -- is what every cache key below is
       # built from, so a re-tagged release can never reuse a stale toolchain.
-      - name: Read the pinned OpenWrt revision
+      - name: 读取 OpenWrt 固定版本
         id: pin
         run: |
           set -eu
@@ -109,15 +108,15 @@ jobs:
           pins_load "$PWD"
           echo "tag=$OPENWRT_TAG" >> "$GITHUB_OUTPUT"
           echo "commit=$OPENWRT_COMMIT" >> "$GITHUB_OUTPUT"
-          echo "OpenWrt $OPENWRT_TAG -> $OPENWRT_COMMIT"
+          echo "OpenWrt 固定版本：$OPENWRT_TAG -> $OPENWRT_COMMIT"
 
-      - name: Fetch the pinned OpenWrt tree
+      - name: 拉取固定版本的 OpenWrt 源码
         run: sh scripts/openwrt-source.sh "$PWD/openwrt"
 
       # Cache keys must include the runner image version: staging_dir holds host
       # tools linked against that image's glibc, and a key without it would
       # restore a toolchain that cannot execute after a runner upgrade.
-      - name: Detect runner image
+      - name: 识别 runner 镜像
         id: os
         run: |
           . /etc/os-release
@@ -125,7 +124,7 @@ jobs:
 
       # Download cache only. OpenWrt re-verifies every file in dl/ against
       # PKG_HASH, so a stale or tampered entry is rejected rather than trusted.
-      - name: Restore download cache
+      - name: 恢复下载缓存（dl/）
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openwrt/dl
@@ -139,7 +138,7 @@ jobs:
       # entry; restore-keys still reuses an older entry of the SAME OpenWrt
       # commit, whose host side OpenWrt can use as-is and whose target side it
       # rebuilds when it must.
-      - name: Restore staging_dir cache
+      - name: 恢复工具链缓存（staging_dir/）
         id: staging
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -153,7 +152,7 @@ jobs:
       # "cache key already exists, cannot save" dead end. The fallback stays
       # inside this OpenWrt commit and this config, so an unrelated entry can
       # never be picked up just because it is newer.
-      - name: Restore ccache
+      - name: 恢复 ccache 缓存
         id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -163,7 +162,7 @@ jobs:
             ccache-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('configs/user.config') }}-
             ccache-${{ runner.os }}-${{ steps.os.outputs.version }}-${{ steps.pin.outputs.commit }}-
 
-      - name: Prepare feeds and packages
+      - name: 更新 feeds 并注入本库的包
         run: |
           set -eu
           (cd openwrt && ./scripts/feeds update -a)
@@ -173,56 +172,60 @@ jobs:
 
       # Fix the build clock before make reads include/version.mk, so rebuilding
       # this commit yields the same bytes. Same helper 04-build.sh sources.
-      - name: Reproducible build environment
+      - name: 固定构建时钟（可复现构建）
         run: sh scripts/repro-env.sh >> "$GITHUB_ENV"
 
-      - name: Apply user config
+      - name: 应用 configs/user.config
         run: |
           set -eu
+          echo "== 把仓库里的 configs/user.config 复制成 openwrt/.config"
           cp configs/user.config openwrt/.config
           # kconfig prints upstream package-metadata diagnostics on every run
           # (prosody's missing lua*5.4 deps, luci-app-weechat's recursive
           # dependency). They are inert while those packages stay deselected and
-          # defconfig still exits 0, so keep the raw text in a log and report it
-          # in one line instead of painting this step red-looking.
+          # defconfig still exits 0, so keep the raw text in a log instead of
+          # painting this step red-looking.
+          echo "== 按当前包集补齐依赖（make defconfig）"
           if ! (cd openwrt && make defconfig > .buddy-defconfig.log 2>&1); then
-            echo "defconfig failed — full output:"
+            echo "defconfig 失败，完整输出如下："
             sed 's/^/  | /' openwrt/.buddy-defconfig.log
             exit 1
           fi
-          . ./scripts/lib-config.sh
-          config_report_kconfig_noise openwrt/.buddy-defconfig.log config
-          echo "--- config summary ---"
+          echo "--- 目标与已选的本库 LuCI 应用（前 40 行）---"
           grep -E '^CONFIG_TARGET_x86|^CONFIG_PACKAGE_luci-app-' openwrt/.config | head -40 || true
 
-      - name: Apply kernel config fragments
+      - name: 应用内核配置片段
         run: |
           set -eu
           ./scripts/kernel-config.sh "$PWD/openwrt"
           kchanged=$(sed -n 's/^KERNEL_CHANGED=\([01]\)$/\1/p' \
             openwrt/.buddy-diy-state.env | tail -n 1 || true)
           if [ "${kchanged:-0}" = 1 ]; then
+            echo "== 内核配置有变化，清理内核构建目录"
             (cd openwrt && make target/linux/clean) || \
-              echo "target/linux/clean failed (fresh tree, can ignore)"
+              echo "target/linux/clean 失败（全新源码树可忽略）"
           fi
 
-      - name: Download sources
+      - name: 下载源码
         working-directory: openwrt
-        run: make -j"$(nproc)" download
+        run: |
+          echo "== 下载编译所需的源码包（并行 $(nproc)）"
+          time make -j"$(nproc)" download
 
       # Keep ccache inside the workspace so the save step can find it; OpenWrt
       # already defaults to $(TOPDIR)/.ccache, this pins the value even if that
       # default changes.
-      - name: Configure ccache
+      - name: 配置 ccache
         run: |
           set -eu
           if grep -q '^CONFIG_CCACHE=y' openwrt/.config; then
             mkdir -p openwrt/.ccache
             echo "CCACHE_DIR=$PWD/openwrt/.ccache" >> "$GITHUB_ENV"
+            echo "== ccache 已启用：上限 1G，统计清零后开始编译"
             ccache -M 1G
             ccache -z
           else
-            echo "CONFIG_CCACHE is off in this config; ccache stays unused"
+            echo "== 该 config 没开 CONFIG_CCACHE，本次编译不走 ccache"
           fi
 
       # ubuntu 25.10+/26.04 ship uutils coreutils, whose `cp -R` dereferences
@@ -235,38 +238,49 @@ jobs:
       # This used to run with `|| true`, which postponed a genuine failure to
       # the first package install ("cp: No such file or directory"). A retry is
       # the only concession; if the serial run fails too, the step fails.
-      - name: Re-apply host cp shim after tools/install
+      - name: tools/install 后重装 cp 垫片
         run: |
           set -eu
           if ! cp --version 2>/dev/null | grep -q uutils; then
-            echo "system cp is GNU coreutils; no shim needed"
+            echo "== 系统 cp 是 GNU coreutils，不需要垫片"
             exit 0
           fi
           if ! (cd openwrt && make -j"$(nproc)" tools/install); then
-            echo "::warning::parallel tools/install failed; retrying serially"
+            echo "::warning::并行 tools/install 失败，改用串行重试"
             (cd openwrt && make -j1 V=s tools/install)
           fi
           sh scripts/prepare.sh "$PWD/openwrt"
 
-      - name: Build firmware
+      - name: 编译固件
         working-directory: openwrt
-        run: make -j"$(nproc)" || make -j1 V=s
+        run: |
+          echo "== 开始编译固件（并行 $(nproc)）"
+          time make -j"$(nproc)" || make -j1 V=s
+
+      # ccache 的命中率是判断「这次为什么快/慢」的唯一依据，构建失败时也要看，
+      # 所以用 always()。
+      - name: 显示 ccache 统计
+        if: always()
+        run: |
+          set -eu
+          . scripts/lib-report.sh
+          report_ccache "$PWD/openwrt"
 
       # Run the shipped OxiDNS credential/upload code out of the built rootfs
       # with only that image's busybox on PATH. This is the only check that
       # proves the 25.12 paths (no od/base64/openssl) still work after a real
       # build; it takes seconds and finds the rootfs itself.
-      - name: Runtime check on the built rootfs
+      - name: 在产物 rootfs 上跑运行时自检
         run: sh package/oxidns/scripts/runtime-check-2512.sh
         env:
           OPENWRT_DIR: ${{ github.workspace }}/openwrt
 
       # Lives in scripts/ so the checklist runs in the test suite too; the
       # inline version hashed its own output file.
-      - name: Collect artifacts
+      - name: 收集编译产物
         run: sh scripts/collect-artifacts.sh "$PWD/openwrt" "$PWD/artifacts"
 
-      - name: Upload build log on failure
+      - name: 失败时上传构建日志
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -277,7 +291,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload artifacts
+      - name: 上传产物
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: buddycompile-x86_64-firmware
@@ -289,7 +303,7 @@ jobs:
       # complete toolchain, and discarding it makes the next run pay the same
       # hours again. continue-on-error stops a full cache quota from failing
       # an otherwise successful build.
-      - name: Save ccache
+      - name: 保存 ccache 缓存
         if: always() && steps.ccache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -297,7 +311,7 @@ jobs:
           path: openwrt/.ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-      - name: Save staging_dir
+      - name: 保存工具链缓存
         if: always() && steps.staging.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -332,10 +346,10 @@ jobs:
       # The artifact also carries bin/packages/; a release must not. The
       # checksum list is recomputed over exactly what is uploaded, otherwise
       # `sha256sum -c` fails for every correct download (see the script).
-      - name: Narrow the artifact to the release file set
+      - name: 裁剪发布文件集
         run: sh scripts/release-assets.sh "$PWD/artifacts" "$PWD/release"
 
-      - name: Resolve the release tag
+      - name: 决定发布 tag
         id: tag
         env:
           REQUESTED_TAG: ${{ inputs.tag }}
@@ -362,7 +376,7 @@ jobs:
           esac
           echo "value=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Publish the release
+      - name: 发布 Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.value }}

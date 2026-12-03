@@ -20,36 +20,36 @@ pins_load "$KIT_DIR"
 URL=${OPENWRT_URL:-https://github.com/openwrt/openwrt.git}
 
 die() {
-	echo "openwrt-source: ERROR: $*" >&2
+	echo "openwrt-source: 错误：$*" >&2
 	exit 1
 }
 
 mismatch() {
 	# $1 = actual commit
 	cat >&2 <<EOF
-openwrt-source: ERROR: source tree is not the pinned commit.
-  expected: $OPENWRT_TAG -> $OPENWRT_COMMIT
-  actual:   $1
-Upstream re-cut the release, or the tree was checked out elsewhere. Review
-what changed, then update pins/openwrt.mk. Do not build an unpinned tree.
+openwrt-source: 错误：源码树不是 pin 的那个提交。
+  期望：$OPENWRT_TAG -> $OPENWRT_COMMIT
+  实际：$1
+可能是上游重发了这个 tag，或者树被切换到了别处。先复核变更内容，再更新
+pins/openwrt.mk。不要编译一棵没有 pin 的源码树。
 EOF
 	exit 1
 }
 
 if [ -d "$DEST/.git" ]; then
 	head=$(git -C "$DEST" rev-parse HEAD 2>/dev/null || echo "")
-	[ -n "$head" ] || die "$DEST is a git checkout without a readable HEAD"
+	[ -n "$head" ] || die "$DEST 是 git 仓库，但读不到 HEAD"
 	[ "$head" = "$OPENWRT_COMMIT" ] || mismatch "$head"
-	echo "openwrt-source: existing tree is $OPENWRT_TAG ($head)"
+	echo "openwrt-source: 已存在的源码树就是 $OPENWRT_TAG ($head)，直接复用"
 	exit 0
 fi
 
 if [ -e "$DEST" ] && [ -n "$(ls -A "$DEST" 2>/dev/null || true)" ]; then
-	die "$DEST exists, is not empty and is not a git checkout; move it aside first"
+	die "$DEST 已存在、非空、但不是 git 仓库；请先把它挪走"
 fi
 
-echo "openwrt-source: cloning $OPENWRT_TAG from $URL"
+echo "openwrt-source: 正在克隆 ${OPENWRT_TAG}（${URL}）"
 git clone --depth 1 --branch "$OPENWRT_TAG" "$URL" "$DEST"
 head=$(git -C "$DEST" rev-parse HEAD)
 [ "$head" = "$OPENWRT_COMMIT" ] || mismatch "$head"
-echo "openwrt-source: checked out $OPENWRT_TAG ($head)"
+echo "openwrt-source: 已检出 $OPENWRT_TAG ($head)"

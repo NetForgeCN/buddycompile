@@ -17,7 +17,7 @@ set -eu
 OWRT_DIR=${1:?usage: collect-artifacts.sh <openwrt-dir> <out-dir>}
 OUT_DIR=${2:?usage: collect-artifacts.sh <openwrt-dir> <out-dir>}
 [ -d "$OWRT_DIR/bin" ] || {
-	echo "collect: $OWRT_DIR/bin is missing - nothing was built" >&2
+	echo "collect: $OWRT_DIR/bin 不存在 —— 没有编译产物可收集" >&2
 	exit 1
 }
 
@@ -44,7 +44,7 @@ for f in "$OWRT_DIR"/bin/targets/x86/64/*; do
 	esac
 done
 [ "$found" -eq 1 ] || {
-	echo "collect: no firmware image in $OWRT_DIR/bin/targets/x86/64" >&2
+	echo "collect: $OWRT_DIR/bin/targets/x86/64 里没有找到固件镜像" >&2
 	exit 1
 }
 
@@ -57,7 +57,7 @@ trap 'rm -f "$list"' EXIT HUP INT TERM
 	find . -type f ! -name SHA256SUMS.all -print0 | sort -z | xargs -0 $SHA
 ) > "$list"
 if [ ! -s "$list" ]; then
-	echo "collect: nothing to checksum" >&2
+	echo "collect: 没有文件可以计算校验和" >&2
 	exit 1
 fi
 mv "$list" "$OUT_DIR/SHA256SUMS.all"
@@ -69,9 +69,9 @@ if ! (
 	cd "$OUT_DIR"
 	$SHA -c SHA256SUMS.all >/dev/null
 ); then
-	echo "collect: SHA256SUMS.all does not verify - refusing to publish" >&2
+	echo "collect: SHA256SUMS.all 自校验失败 —— 拒绝发布" >&2
 	exit 1
 fi
 
-echo "collect: $(wc -l < "$OUT_DIR/SHA256SUMS.all") files in $OUT_DIR"
+echo "collect: 已收集 $(wc -l < "$OUT_DIR/SHA256SUMS.all") 个文件到 $OUT_DIR"
 ls -lh "$OUT_DIR"

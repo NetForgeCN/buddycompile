@@ -33,7 +33,7 @@ bad() {
 # mistake being tested.
 kit="$work/parent/buddycompile"
 mkdir -p "$kit/scripts"
-cp "$KIT_SRC/scripts/02-sources.sh" "$kit/scripts/"
+cp "$KIT_SRC/scripts/02-sources.sh" "$KIT_SRC/scripts/lib-report.sh" "$kit/scripts/"
 cat > "$kit/scripts/openwrt-source.sh" <<'STUB'
 #!/bin/sh
 # Stand-in for the real clone (2GB, network): record where it was asked to
@@ -64,7 +64,7 @@ else
 	printf '%s\n' "$out" | tail -n 5 >&2
 fi
 
-if printf '%s\n' "$out" | grep -q 'refusing to create the OpenWrt tree inside the kit'; then
+if printf '%s\n' "$out" | grep -q '拒绝在库内创建 OpenWrt 源码树'; then
 	ok "the refusal says why"
 else
 	bad "no explanation for the refusal"
@@ -123,7 +123,7 @@ fi
 
 # The banner must show the absolute path: the whole complaint was that the
 # destination used to be invisible until 2GB had been written.
-if printf '%s\n' "$out" | grep -q "sources: openwrt=$work/parent/openwrt "; then
+if printf '%s\n' "$out" | grep -q "源码树（绝对路径）：$work/parent/openwrt"; then
 	ok "the banner prints the resolved absolute path"
 else
 	bad "the banner still hides where the tree goes"

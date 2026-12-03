@@ -24,6 +24,13 @@
 # this way (`cp user.config .config; make defconfig` and keep the result), so
 # every entry point now agrees. Changes are never applied silently: every
 # symbol that flips is printed, and the pre-defconfig copy is left on disk.
+#
+# Note on kconfig's own diagnostics: `make defconfig` prints upstream
+# package-metadata noise on every run (prosody's missing lua*5.4 deps, the
+# luci-app-weechat recursive dependency). Confirmed inert on v25.12.6
+# (2026-12-03): defconfig exits 0 and .config stays byte-identical. Callers
+# send both streams to <openwrt>/.buddy-defconfig.log instead of the console;
+# nothing is summarised, because the noise has no bearing on this build.
 
 # Snapshot the current .config. Prints the snapshot path, or nothing when no
 # .config exists yet. Caller owns cleanup only when reconcile is not run.
@@ -35,43 +42,6 @@ config_snapshot() {
 	printf '%s\n' "$_snap"
 }
 
-# kconfig prints diagnostics about the PACKAGE METADATA on every run, whether
-# or not the packages involved are selected:
-#
-#   WARNING: Makefile 'package/feeds/packages/prosody/Makefile' has a
-#            dependency on 'luafilesystem5.4', which does not exist
-#   tmp/.config-package.in:65977:error: recursive dependency detected!
-#           symbol PACKAGE_luci-app-weechat depends on PACKAGE_weechat-full
-#           symbol PACKAGE_weechat-full depends on PACKAGE_weechat-minimal
-#           symbol PACKAGE_weechat-minimal is selected by PACKAGE_luci-app-weechat
-#
-# Both are upstream feed bugs (a Lua 5.4 rename prosody never followed, and the
-# luci-app-weechat `+weechat` PROVIDES cycle). Confirmed 2026-12-03 on
-# v25.12.6: `make defconfig` still exits 0 and leaves .config byte-identical,
-# because the symbols involved are all `n`. They are inert -- but they arrive on
-# stderr, unbidden, in the middle of a healthy build, and "error:" reads like
-# the build died. Every defconfig call site therefore redirects both streams to
-# this log and reports one line; the raw text stays one `cat` away.
-# Usage: config_report_kconfig_noise <log-file> [label]
-config_report_kconfig_noise() {
-	_noise_log=$1
-	_noise_label=${2:-config}
-	[ -n "$_noise_log" ] && [ -f "$_noise_log" ] || return 0
-	_warn=$(grep -c '^WARNING: Makefile ' "$_noise_log" 2>/dev/null || true)
-	_err=$(grep -cE '^tmp/\.config-package\.in:[0-9]+:error: recursive dependency detected!' \
-		"$_noise_log" 2>/dev/null || true)
-	_warn=${_warn:-0}
-	_err=${_err:-0}
-	if [ "$_warn" -eq 0 ] && [ "$_err" -eq 0 ]; then
-		return 0
-	fi
-	echo "[$_noise_label] kconfig reported $_warn metadata warning(s) and $_err recursive-dependency error(s)"
-	echo "[$_noise_label] both come from upstream package Makefiles, are printed regardless of what is"
-	echo "[$_noise_label] selected, and do not fail defconfig (.config kept as-is) — full text:"
-	echo "[$_noise_label]   $_noise_log"
-	return 0
-}
-
 # _cfg_print_capped <file> <prefix>
 _cfg_print_capped() {
 	_file=$1
@@ -79,7 +49,7 @@ _cfg_print_capped() {
 	_total=$(wc -l < "$_file" | tr -d ' ')
 	if [ "$_total" -gt 20 ]; then
 		sed -n '1,20p' "$_file" | sed "s/^/$_prefix/"
-		echo "${_prefix}... and $((_total - 20)) more"
+		echo "${_prefix}…… 另有 $((_total - 20)) 条"
 	else
 		sed "s/^/$_prefix/" "$_file"
 	fi
@@ -123,18 +93,18 @@ config_reconcile() {
 		return 0
 	fi
 
-	echo "[$_label] .config reconciled against the current package set"
+	echo "[$_label] .config 已按当前包集重新规范化"
 	if [ "$_n_add" -gt 0 ]; then
-		echo "[$_label]   +$_n_add enabled (new selection or dependency):"
+		echo "[$_label]   新增 $_n_add 个启用项（新选择或依赖补齐）："
 		_cfg_print_capped "$_added" '  + '
 	fi
 	if [ "$_n_drop" -gt 0 ]; then
-		echo "[$_label]   -$_n_drop no longer enabled:"
+		echo "[$_label]   有 $_n_drop 个启用项不再生效："
 		_cfg_print_capped "$_dropped" '  - '
-		echo "[$_label] WARNING: defconfig disabled the selection(s) above." >&2
-		echo "[$_label] WARNING: review with '03-config.sh <dir> menuconfig' before releasing this image." >&2
+		echo "[$_label] 警告：上面这些选择被 defconfig 关掉了。" >&2
+		echo "[$_label] 警告：发版前先用 '03-config.sh <目录> menuconfig' 复核。" >&2
 	fi
-	echo "[$_label] keeping the defconfig result; pre-defconfig copy kept at $_snap"
+	echo "[$_label] 保留 defconfig 结果；defconfig 之前的副本：$_snap"
 	rm -f "$_added" "$_dropped"
 	return 0
 }

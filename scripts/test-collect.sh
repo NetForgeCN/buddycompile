@@ -120,7 +120,7 @@ if sh "$KIT_DIR/scripts/collect-artifacts.sh" "$work/empty" "$work/out-empty" \
 	> "$work/log3" 2>&1; then
 	bad "accepted a tree with no firmware image"
 else
-	grep -q 'no firmware image' "$work/log3" &&
+	grep -q '没有找到固件镜像' "$work/log3" &&
 		ok "fails when no image was produced" ||
 		bad "failed for the wrong reason: $(tail -n 1 "$work/log3")"
 fi
