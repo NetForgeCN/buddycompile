@@ -20,6 +20,7 @@ test:
 	sh scripts/test-sources-guard.sh
 	sh scripts/test-config-path.sh
 	sh scripts/test-report.sh
+	sh scripts/test-build-reuse.sh
 
 pin:
 	python3 scripts/pin-sources.py

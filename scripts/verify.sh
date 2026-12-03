@@ -268,6 +268,11 @@ check "every defconfig call site sends kconfig's noise to the log" \
   "[ \$(grep -l 'buddy-defconfig.log' scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml | wc -l) -eq 4 ] && ! grep -q 'config_report_kconfig_noise' scripts/lib-config.sh scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml"
 check "the build report covers time, firmware path and ccache (test-report.sh)" \
   "sh scripts/test-report.sh"
+# `--update` used to run prepare+defconfig twice: sync.sh did it, then 04-build
+# did it again after prepare.sh had purged the package cache the first run
+# populated. The log showed the same "按当前包集规范化 .config" line twice.
+check "sync's work is not repeated by stage 4 (test-build-reuse.sh)" \
+  "sh scripts/test-build-reuse.sh"
 check "the host cp shim fails loudly, and only where it is needed (test-cp-shim.sh)" \
   "sh scripts/test-cp-shim.sh"
 # The build report is the only place the operator learns where the image is,

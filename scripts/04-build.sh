@@ -1,13 +1,32 @@
 #!/bin/sh
 # Stage 4: download sources and build the firmware. Run ON THE BUILD MACHINE.
 # Requires a .config produced by 03-config.sh.
+#
+# Two entry points, and they need different amounts of work:
+#   --stage build / --build   nothing has prepared the tree yet, so this script
+#                             injects the packages and normalises .config.
+#   --update (via sync.sh)    sync.sh did exactly that one minute ago, so it
+#                             passes --synced and this script skips both.
+# Without the hand-off the update path ran prepare+defconfig twice per build:
+# the log showed two "按当前包集规范化 .config" steps, and the second one had
+# just wiped the package cache the first had populated, so it paid a full
+# kconfig parse (~30 s) to arrive at a byte-identical .config.
 set -eu
 OWRT_DIR=${1:-}
 if [ -z "$OWRT_DIR" ]; then
-	echo "用法：sh scripts/04-build.sh <openwrt目录> [并行数]" >&2
+	echo "用法：sh scripts/04-build.sh <openwrt目录> [并行数] [--synced]" >&2
 	exit 2
 fi
 JOBS=${2:-$(nproc)}
+SYNCED=0
+case "${3:-}" in
+	'') ;;
+	--synced) SYNCED=1 ;;
+	*)
+		echo "未知参数：$3（只支持 --synced）" >&2
+		exit 2
+		;;
+esac
 OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/lib-host.sh
@@ -31,54 +50,67 @@ echo "[4/4] 并行数 ${JOBS}，源码树 $OWRT_DIR"
 . "$KIT_DIR/scripts/lib-repro.sh"
 repro_init || exit 1
 
-# Re-seed dl/ from the repo's vendored binaries. Idempotent; guarantees the
-# daeuniverse apks are present with the pinned hash before any download runs,
-# so `make download` never needs to contact their mutable upstream release.
-echo "[4/4] 注入本库的包与 vendor/ 二进制到 dl/"
-_t0=$(now_epoch)
-sh "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
-report_elapsed "注入包与 vendor" "$_t0"
+# Inject the packages + vendored binaries, then pre-generate the package-info
+# cache with one serial defconfig. Skipped when sync.sh just did it (--synced):
+# prepare.sh purges tmp/info, so repeating it here throws away a cache that is
+# less than a minute old and forces kconfig to re-parse the whole tree again.
+prepare_and_normalise() {
+	# Re-seed dl/ from the repo's vendored binaries. Idempotent; guarantees the
+	# daeuniverse apks are present with the pinned hash before any download
+	# runs, so `make download` never contacts their mutable upstream release.
+	echo "[4/4] 注入本库的包与 vendor/ 二进制到 dl/"
+	_t0=$(now_epoch)
+	sh "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
+	report_elapsed "注入包与 vendor" "$_t0"
 
-# Pre-generate the package-info cache serially. A parallel `make -jN` run
-# straight after prepare.sh can race two writers for the same tmp/info/*.tmp
-# file ("mv: No such file or directory", observed 2026-11-28). One serial
-# defconfig populates the cache; later parallel makes only read it.
-#
-# The defconfig result is KEPT (not restored): it is what turns the `select`
-# lines generated from `DEPENDS:=+foo` into real CONFIG_PACKAGE_foo=y entries.
-# Restoring the old .config here dropped every dependency a package had gained
-# since the last config write, and shipped images missing them. lib-config.sh
-# prints the full delta so the change is never silent.
-echo "[4/4] 按当前包集规范化 .config（串行 defconfig）"
-_cfg_prev=$(config_snapshot) || _cfg_prev=""
-# If we are interrupted while defconfig is rewriting .config, put the previous
-# copy back: a half-written .config is worse than a stale one.
-restore_build_cfg() {
-	if [ -n "$_cfg_prev" ] && [ -f "$_cfg_prev" ]; then
-		echo "[4/4] 被中断 —— 正在从 $_cfg_prev 恢复 .config" >&2
-		cp "$_cfg_prev" .config 2>/dev/null || true
+	# Pre-generate the package-info cache serially. A parallel `make -jN` run
+	# straight after prepare.sh can race two writers for the same tmp/info/*.tmp
+	# file ("mv: No such file or directory", observed 2026-11-28). One serial
+	# defconfig populates the cache; later parallel makes only read it.
+	#
+	# The defconfig result is KEPT (not restored): it is what turns the `select`
+	# lines generated from `DEPENDS:=+foo` into real CONFIG_PACKAGE_foo=y
+	# entries. Restoring the old .config here dropped every dependency a package
+	# had gained since the last config write, and shipped images missing them.
+	# lib-config.sh prints the full delta so the change is never silent.
+	echo "[4/4] 按当前包集规范化 .config（串行 defconfig）"
+	_cfg_prev=$(config_snapshot) || _cfg_prev=""
+	# If we are interrupted while defconfig is rewriting .config, put the
+	# previous copy back: a half-written .config is worse than a stale one.
+	restore_build_cfg() {
+		if [ -n "$_cfg_prev" ] && [ -f "$_cfg_prev" ]; then
+			echo "[4/4] 被中断 —— 正在从 $_cfg_prev 恢复 .config" >&2
+			cp "$_cfg_prev" .config 2>/dev/null || true
+		fi
+	}
+	trap restore_build_cfg HUP INT TERM
+	# Both streams go to a log: kconfig reports upstream package-metadata
+	# diagnostics (prosody's lua*5.4 deps, the luci-app-weechat recursive
+	# dependency) on every run even though nothing is selected. They are inert
+	# and not this build's problem, so they are not printed; the text stays in
+	# the log.
+	_cfg_log="$OWRT_DIR/.buddy-defconfig.log"
+	_t0=$(now_epoch)
+	if ! make -j1 defconfig >"$_cfg_log" 2>&1; then
+		echo "[4/4] defconfig 失败，完整输出如下：" >&2
+		sed 's/^/  | /' "$_cfg_log" >&2
+		# `|| true`: under `set -e` a failing verbose run would exit here and
+		# skip the restore, leaving exactly the half-written .config this guard
+		# exists to prevent.
+		make -j1 V=s defconfig || true
+		restore_build_cfg
+		exit 1
 	fi
+	report_elapsed "defconfig" "$_t0"
+	trap - HUP INT TERM
+	config_reconcile "$_cfg_prev" "4/4"
 }
-trap restore_build_cfg HUP INT TERM
-# Both streams go to a log: kconfig reports upstream package-metadata
-# diagnostics (prosody's lua*5.4 deps, the luci-app-weechat recursive
-# dependency) on every run even though nothing is selected. They are inert and
-# not this build's problem, so they are not printed; the text stays in the log.
-_cfg_log="$OWRT_DIR/.buddy-defconfig.log"
-_t0=$(now_epoch)
-if ! make -j1 defconfig >"$_cfg_log" 2>&1; then
-	echo "[4/4] defconfig 失败，完整输出如下：" >&2
-	sed 's/^/  | /' "$_cfg_log" >&2
-	# `|| true`: under `set -e` a failing verbose run would exit here and skip
-	# the restore, leaving exactly the half-written .config this guard exists
-	# to prevent.
-	make -j1 V=s defconfig || true
-	restore_build_cfg
-	exit 1
+
+if [ "$SYNCED" = 1 ]; then
+	echo "[4/4] sync 刚注入过包并规范化过 .config —— 跳过重复的注入与 defconfig"
+else
+	prepare_and_normalise
 fi
-report_elapsed "defconfig" "$_t0"
-trap - HUP INT TERM
-config_reconcile "$_cfg_prev" "4/4"
 
 # Apply the fixed kernel config fragments before any target/linux oldconfig
 # runs. This is the suite-style non-interactive mechanism: NETKIT and the two
