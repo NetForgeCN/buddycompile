@@ -36,6 +36,7 @@ There are only four top-level entries; the former nine pages are now in-page tab
 | `Data & Updates` | Core | Install, upload, upgrade, repair or remove the core |
 | `Data & Updates` | Rules | Baseline status, check for updates, apply updates |
 | `Data & Updates` | Geo data | geoip.dat / geosite.dat status, download URLs, directory, online update |
+| `Overview` | — | `Reload` button uses the core's `/api/reload` for an in-process reload without restarting DNS or dropping traffic |
 | `Logs` | — | Filter and refresh logs; full core probe (serial + pipeline, dial_addr / bootstrap / outbound) plus the existing dig-based upstream probe (answers, TTL, latency) |
 
 Tabs are rendered lazily on first activation, so the YAML editor never measures a hidden pane. Pollers stop when you leave a tab and resume when you return.
@@ -46,7 +47,7 @@ Tabs are rendered lazily on first activation, so the YAML editor never measures 
 
 1. Install the package as described in “Build and install”.
 2. Open the `Settings` tab under `Services -> OxiDNS -> Configuration`, click `Generate credentials` in `API credentials`, and copy them immediately. Credentials are written to `/etc/oxidns/api-auth.env` with mode `0600`, never to UCI. Use `Migrate UCI password` to move a legacy UCI password and clear it.
-3. In the `YAML config` tab of `Configuration`, adjust `config.yaml`, then click `Save & Restart`. Reference the credentials with `${OXIDNS_API_USER}` / `${OXIDNS_API_PASS}`; use the same placeholder form for the username as for the password:
+3. In the `YAML config` tab of `Configuration`, adjust `config.yaml`, then click `Save & Restart` (it first tries the core's `/api/reload` for a no-drop, in-process reload and only falls back to a full restart when the API is unreachable). Reference the credentials with `${OXIDNS_API_USER}` / `${OXIDNS_API_PASS}`; use the same placeholder form for the username as for the password:
    ```yaml
    api:
      http:
@@ -58,7 +59,7 @@ Tabs are rendered lazily on first activation, so the YAML editor never measures 
    If the credential file is missing, has unsafe permissions, or contains only one half of the pair, `/etc/init.d/oxidns` generates a fresh pair before starting the core. Read it back with `Settings -> API credentials -> View credentials`. A complete, safely permissioned pair is never overwritten.
 4. Open `Overview`, start the service and enable it at boot. `Diagnostics` links to the upstream probe and credential manager.
 5. Open the `Prewarm` tab under `Configuration`, make sure the target matches the listener in `config.yaml`, then click `Run now`.
-6. Open `Logs -> Core probe (full)` to check every forward upstream from `config.yaml` (or a single address you type) with the core's own `oxidns probe upstream`: each row shows the serial baseline and pipeline verdict, resolved IP and source, RCODE, answer count, both latencies and the core recommendation. Each upstream's `dial_addr` and `bootstrap` are applied, along with the `outbound` profile you enter; DoQ and DoH3 are covered too. The existing `Upstream probe` below keeps the `dig` path: UDP/TCP/DoT/DoH return answers, TTL and latency, while DoQ/DoH3 and hostnames the router cannot resolve are re-checked by the core.
+6. Open `Logs -> Core probe (full)` to check every forward upstream from `config.yaml` (or a single address you type) with the core's own `oxidns probe upstream`: each row shows the serial baseline and pipeline verdict, upstream resolved IP and source, **answer IPs** (collapsed to `+N` with a `Details` toggle for the full list and TTL), RCODE, answer count, both latencies and the core recommendation. Each upstream's `dial_addr` and `bootstrap` are applied, along with the `outbound` profile you enter; DoQ and DoH3 are covered too. Query timeout is selectable (2/5/10/20 s, default 5 s, the core default). When a pinned `dial_addr` times out, the probe retries once without it and labels the fallback in `Details`, so a stale pin is not reported as a dead upstream. The core's full JSON report (target / query / serial / pipeline / results / errors / recommendation) is passed through verbatim; `Details` lays out every counter, per-query result and the raw report. The existing `Upstream probe` below keeps the `dig` path: UDP/TCP/DoT/DoH return answers, TTL and latency, while DoQ/DoH3 and hostnames the router cannot resolve are re-checked by the core; its `Details` shows the full dig output and parsed fields.
 
 > Basic Auth sends credentials as Base64, not encryption. Keep the management API on loopback; use TLS or a VPN before exposing it remotely.
 
