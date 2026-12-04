@@ -69,9 +69,13 @@ bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache
 | lucky | `luci-app-lucky`, `lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
 | pulse | `luci-app-pulse`（含 zh_Hans/ko 语言） | 纯 LuCI 自持源码快照，不跟随 openwrt-suite |
-| geodata | `v2ray-geoip`, `v2ray-geosite`, `v2ray-geosite-ir`（空存根） | 替换官方 `v2ray-geodata`，数据来自 `NetForgeCN/v2ray-rules-dat` 固定 tag |
+| geodata | `v2ray-geoip`, `v2ray-geosite`, `v2ray-geosite-ir`（空存根） | 替换官方 `v2ray-geodata`，数据来自 `NetForgeCN/v2ray-rules-dat` 固定 tag（Loyalsoldier 全集 + netforge-* 广告标签） |
 
 来源与固定 commit 见 `manifest/upstream.lock`。nexttrace / oxidns / lucky / hevsocks5 跟随上游源码快照，`pin-sources.py` 同步；pulse 本库自持；daeuniverse apk 入 `vendor/`，geodata 固定 tag。OpenAppFilter 已移除：上游为第三方库且两处 root 命令注入未修，本固件不再集成。
+
+**geodata 的两层上游，别混为一谈**：`NetForgeCN/v2ray-rules-dat` 生成规则数据（以 `Loyalsoldier/v2ray-rules-dat` 全集为基础，另把 anti-AD / AdRules / neodevhost 的 `netforge-*` 标签并入 `category-ads-all`）；`NetForgeCN/Loyalsoldier` 是把这份数据打成 `v2ray-geoip` / `v2ray-geosite` 两个 OpenWrt 包的**打包层**。本库不直接 vendor 那个打包层——它从 `releases/latest` 取数据，与本库「固定字节」的原则冲突——而是用 `package/net/v2ray-geodata/Makefile` 按 `GEO_TAG` + SHA-256 取同一 release 的固定 tag，并额外提供 `@xray-*` 虚拟 provides 与 `/usr/share/xray/` 软链。许可按上游：`geoip.dat` 是 CC-BY-SA-4.0，`geosite.dat` 是 GPL-3.0，来源与归属见 `package/net/v2ray-geodata/NOTICE`。
+
+**固件与运行时的 geodata 必须同一个 tag**：`v2ray-geodata` 把两个 `.dat` 装进 `/usr/share/v2ray/`，OxiDNS 的「Geo 数据」页则按 `runtime-pins.json` 生成默认下载地址和强制 SHA-256。`scripts/pin-geodata.py` 在**同一个事务**里更新 `pins/rules-dat.mk`、包内副本以及 `package/oxidns/root/usr/share/oxidns/runtime-pins.json`，`test-geodata-sync.py` 断言三者一致。少同步一处，用户在页面上点一次「更新」就会把固件里的新规则降级成旧 tag。
 
 ### 2.3 关键设计
 
@@ -121,7 +125,7 @@ sh scripts/build.sh --stage build   ../openwrt 8 && cd ../openwrt/bin/targets/x8
 | --- | --- | --- |
 | 源码快照（nexttrace / oxidns / lucky / hevsocks5） | `python3 scripts/pin-sources.py` | 按 `manifest/upstream.lock` 的分支查 HEAD，变了就同步源码 + 改 manifest。`--check` 只看不写；`--only NAME` 只刷一个。pulse 不在此列 |
 | daeuniverse 官方 apk | `python3 scripts/pin-daeuniverse.py` | 下载 release 资产到 `vendor/`，算 hash、写 pins |
-| geodata 规则 | `python3 scripts/pin-geodata.py` | 固定 tag 的 `geoip/geosite.dat` + SHA-256 |
+| geodata 规则 | `python3 scripts/pin-geodata.py` | 实下两个 `.dat` 并核对 SHA-256 → 写固定 tag 的 pins → 同步 OxiDNS 运行时信任根 |
 
 ```sh
 python3 scripts/pin-sources.py
@@ -249,16 +253,16 @@ git tag v2026.12.04 && git push origin v2026.12.04   # 打 tag 即发布
 sha256sum -c SHA256SUMS.release
 ```
 
-同名 tag 再发一次会**替换**该 release 的资产（`--clobber`）并更新说明，不会失败退出。仓库里没有 `configs/user.config` 时构建和发布都会跳过，不会拿旧 asset 凑数。Release 说明自动写入 commit、OpenWrt tag、config 的 sha256 与复现方式（`SOURCE_DATE_EPOCH=<该提交时间>`）。
+同名 tag 再发一次会**替换**该 release 的资产（`--clobber`）、删掉本次文件集之外的旧资产（镜像文件名随 OpenWrt 版本或 config 变化时不会残留），并更新说明，不会失败退出。仓库里没有 `configs/user.config` 时构建和发布都会跳过，不会拿旧 asset 凑数。Release 说明自动写入 commit、OpenWrt tag、config 的 sha256 与复现方式（`SOURCE_DATE_EPOCH=<该提交时间>`）。
 
-权限模型：`build` job 保持 `contents: read`，只有 `publish` job 拿 `contents: write`，且它只做下载与上传、不跑构建代码。`build` 在每次 push main 时都会跑，若它也持有写权限，每个 step（包括第三方 action）都拿到能改写仓库的 token。`verify.sh` 断言「全仓库只有一处 `contents: write`」。
+权限模型：`build` job 保持 `contents: read`，只有 `publish` job 拿 `contents: write`，且它只做下载与上传、不跑构建代码。`build` 在每次 push main 时都会跑，若它也持有写权限，每个 step（包括第三方 action）都拿到能改写仓库的 token。`verify.sh` 断言「**build.yml 内部只有 publish job 持有写权限**」。仓库里另有两处写权限是刻意的例外：日更的 `pin.yml` 需要 push pin commit，`release.yml` 作为 `workflow_call` 的调用方要给被调用的 build.yml 设权限上限；两者都不跑固件编译代码。
 
 ---
 
 ## 六、校验与排错
 
 ```sh
-sh scripts/verify.sh          # 全量校验（含下面十一个行为测试），CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（含下面十三个行为测试），CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
@@ -271,9 +275,11 @@ sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH
 | --- | --- |
 | `test-lib-atomic.py` | 事务发布：中途失败后**旧文件内容被恢复**而不是被删掉；回滚再失败时 staging 与备份被保留；commit 前不落盘 |
 | `test-collect.sh` | 产物收集：清单不含自身、上游 `sha256sums` 未被覆盖、`profiles.json` 不会漏掉、篡改的产物会让校验失败、空构建会报错 |
-| `test-release-assets.sh` | 发布裁剪：`packages/` 与 `SHA256SUMS.all` 不进 Release、发布清单只包含实际上传的文件且能校验、无镜像时硬失败、拒绝 `OUT == SRC` 与 `/` 这类会删错目录的入参 |
+| `test-release-assets.sh` | 发布裁剪：`packages/` 与 `SHA256SUMS.all` 不进 Release、发布清单只包含实际上传的文件且能校验、无镜像时硬失败、拒绝 `OUT == SRC`、`/` 以及 `artifacts/../artifacts` 这类规范化后等于输入的路径（否则 `rm -rf` 会删掉产物本身） |
 | `test-openwrt-pin.sh` | 源码 pin：tag 被重发到别的 commit 时**必须失败**，短 sha / 缺失 pin 文件也必须失败 |
 | `test-sync-restore.sh` | `sync.sh` 的 `.config`：defconfig 中途失败时**截断的配置被旧内容换回**；成功时保留 defconfig 结果（否则依赖 `select` 会丢）、并把差异打出来 |
+| `test-config-restore.sh` | `03-config.sh` 的 `.config`：失败时同样恢复，原本没有配置时不留空文件；绿路径保留 defconfig 结果，kconfig 噪音不进控制台 |
+| `test-geodata-sync.py` | geodata 信任根：刷新同时改写 tag 与两个 digest、保留 `core` 和未来新增的键、重复刷新字节幂等；并断言仓内 `pins/rules-dat.mk` 与 OxiDNS `runtime-pins.json` 完全一致 |
 | `test-cp-shim.sh` | 宿主 `cp` 垫片：装不上时 **`prepare.sh` 必须失败并指出是宿主工具链**；能装上时替换 `staging_dir/host/bin/cp` 且幂等；非 uutils 主机不能被误判为失败 |
 | `test-defconfig-noise.sh` | kconfig 的上游元数据噪音：绿路径下**控制台一个字都不提**、全文仍写进 `.buddy-defconfig.log`；真失败时全文必须打出来且截断的 `.config` 必须还原 |
 | `test-sources-guard.sh` | 源码树位置：库内目标在 clone **之前**被拒、不创建任何目录；`../openwrt` 被绝对化后克隆到兄弟目录；banner 打印绝对路径 |
@@ -282,6 +288,8 @@ sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH
 | `test-build-reuse.sh` | `--update` 的交接：`--synced` 时不重复注入/defconfig，单独 `--build` 时两者都还在，只有 `update-build.sh` 传该标记，拼错参数必须被拒 |
 
 Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.is_relative_to`），版本不符时在 import 阶段直接报错说明，而不是抛出难定位的 `AttributeError`。
+
+前端 DOM 级检查（发布前建议跑一次）：`luci-app-lucky` 与 `luci-app-hevsocks5` 的 `check.sh` 在设置 `LUCI_RES=<openwrt>/feeds/luci/modules/luci-base/htdocs/luci-static/resources` 且 `LUCI_REQUIRE=1` 时，会用 jsdom 驱动**真实的 LuCI 客户端**跑视图断言；没有 harness 时本地跳过，CI 也不强制安装。`LUCI_REQUIRE=1` 下缺 harness 会直接判失败，不会把「没跑」当成「通过」。在 v25.12.6 编译机上实测 lucky 47/47、hevsocks5 38/38。
 
 ---
 

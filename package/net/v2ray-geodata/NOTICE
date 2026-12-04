@@ -1,0 +1,31 @@
+buddycompile / v2ray-geodata
+============================
+
+This package installs geoip.dat and geosite.dat from a pinned release of
+https://github.com/NetForgeCN/v2ray-rules-dat (GPL-3.0). No rule data is
+stored in this repository; the exact tag and SHA-256 digests are in pins.mk,
+maintained by scripts/pin-geodata.py.
+
+Data lineage (the upstream README carries the authoritative attribution):
+  Loyalsoldier/v2ray-rules-dat        full rule set: cn, china-list,
+                                      geolocation-!cn, category-ads-all,
+                                      apple-cn, google-cn, gfw, greatfire,
+                                      win-*, and the rest
+  v2fly/domain-list-community
+  felixonmars/dnsmasq-china-list
+  privacy-protection-tools/anti-AD
+  Cats-Team/AdRules
+  neodevpro/neodevhost
+
+The four extra netforge-* tags compiled into category-ads-all come from the
+three ad/privacy lists above. NetForgeCN/Loyalsoldier is the upstream
+packaging layer that produces the same two OpenWrt packages; this kit uses
+its own fixed-tag Makefile instead of /releases/latest so a rebuild is
+reproducible.
+
+Per-asset licenses, matching the upstream data source and that packaging layer:
+  /usr/share/v2ray/geoip.dat     CC-BY-SA-4.0
+  /usr/share/v2ray/geosite.dat   GPL-3.0
+
+Full license texts and complete attribution are published by the upstream
+repositories; consult them before redistributing the generated data.

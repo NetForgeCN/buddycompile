@@ -1,12 +1,17 @@
 # Replacement for the official feeds/packages/net/v2ray-geodata.
-# Data comes from NetForgeCN/v2ray-rules-dat, pinned by scripts/pin-geodata.py.
+# Data comes from NetForgeCN/v2ray-rules-dat (Loyalsoldier full rule set plus
+# the netforge-* ad tags), pinned by scripts/pin-geodata.py. See NOTICE for the
+# upstream lineage and the per-asset licenses.
 include $(TOPDIR)/rules.mk
 include $(CURDIR)/pins.mk
 
 PKG_NAME:=v2ray-geodata
 PKG_RELEASE:=1
 PKG_MAINTAINER:=NetForgeCN
-PKG_LICENSE:=CC-BY-SA-4.0 AND MIT
+# Must match the upstream data source and NetForgeCN/Loyalsoldier's own
+# packaging layer: geoip is CC-BY-SA-4.0, geosite is GPL-3.0. It used to say
+# MIT here, which understated the obligations on the data we redistribute.
+PKG_LICENSE:=CC-BY-SA-4.0 AND GPL-3.0
 
 GEO_BASE:=https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$(GEO_TAG)/
 
@@ -45,7 +50,7 @@ define Package/v2ray-geosite
   TITLE:=Geosite List for V2Ray (NetForgeCN)
   PROVIDES:=@v2ray-geodata @xray-geodata @xray-geosite
   VERSION:=$(GEO_TAG)-r$(PKG_RELEASE)
-  LICENSE:=MIT
+  LICENSE:=GPL-3.0
 endef
 
 # NetForgeCN does not publish iran.dat. Keep the virtual provider so that
@@ -55,7 +60,7 @@ define Package/v2ray-geosite-ir
   TITLE:=Iran Geosite virtual provider (stub)
   PROVIDES:=@xray-geosite-ir
   VERSION:=1-r$(PKG_RELEASE)
-  LICENSE:=MIT
+  LICENSE:=GPL-3.0
 endef
 
 include $(INCLUDE_DIR)/package.mk

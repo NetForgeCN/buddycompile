@@ -17,6 +17,8 @@ test:
 	sh scripts/test-sync-restore.sh
 	sh scripts/test-cp-shim.sh
 	sh scripts/test-defconfig-noise.sh
+	sh scripts/test-config-restore.sh
+	python3 scripts/test-geodata-sync.py
 	sh scripts/test-sources-guard.sh
 	sh scripts/test-config-path.sh
 	sh scripts/test-report.sh

@@ -210,7 +210,13 @@ jobs:
         working-directory: openwrt
         run: |
           echo "== 下载编译所需的源码包（并行 $(nproc)）"
-          time make -j"$(nproc)" download
+          # Same recovery as scripts/04-build.sh: a transient mirror error or
+          # a parallel race used to fail the whole CI run while the local build
+          # retried serially and succeeded.
+          if ! make -j"$(nproc)" download; then
+            echo "::warning::并行下载失败，改用串行 + V=s 重跑以暴露真实错误"
+            make -j1 V=s download
+          fi
 
       # Keep ccache inside the workspace so the save step can find it; OpenWrt
       # already defaults to $(TOPDIR)/.ccache, this pins the value even if that
@@ -238,6 +244,14 @@ jobs:
       # This used to run with `|| true`, which postponed a genuine failure to
       # the first package install ("cp: No such file or directory"). A retry is
       # the only concession; if the serial run fails too, the step fails.
+      #
+      # Install ONLY the shim here. Calling the full prepare.sh at this point
+      # purges tmp/info, tmp/.packageinfo and tmp/.config-package.in right
+      # before `make -j$(nproc)`: that throws away the cache the serial
+      # defconfig populated, makes the parallel scan race on tmp/info/*.tmp
+      # ("mv: No such file or directory"), and leaves .config unreconciled.
+      # scripts/04-build.sh does exactly this (install_cp_shim only) on the
+      # build machine; the two paths must stay identical.
       - name: tools/install 后重装 cp 垫片
         run: |
           set -eu
@@ -249,7 +263,12 @@ jobs:
             echo "::warning::并行 tools/install 失败，改用串行重试"
             (cd openwrt && make -j1 V=s tools/install)
           fi
-          sh scripts/prepare.sh "$PWD/openwrt"
+          export KIT_DIR="$PWD"
+          . scripts/lib-host.sh
+          install_cp_shim "$PWD/openwrt" || {
+            echo "::error::cp 垫片装不上；带软链的包一定会编译失败"
+            exit 1
+          }
 
       - name: 编译固件
         working-directory: openwrt
@@ -401,6 +420,16 @@ jobs:
           } > "$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG 已存在，替换其中的资产"
+            # --clobber only replaces SAME-NAMED assets. If a rebuild changes
+            # the image filenames (new OpenWrt version or target), stale files
+            # would stay downloadable while SHA256SUMS.release lists only this
+            # run's set. Drop anything not in release/ before uploading.
+            for old in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+              if [ ! -f "release/$old" ]; then
+                echo "移除旧资产：$old"
+                gh release delete-asset "$TAG" "$old" -y
+              fi
+            done
             gh release upload "$TAG" release/* --clobber
             gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           else

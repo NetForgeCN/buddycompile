@@ -23,12 +23,16 @@ jobs:
         with:
           persist-credentials: false
       - run: sh scripts/verify.sh
-      # verify.sh only asserts packaging/pinning. The OxiDNS 25.12 busybox
-      # guards (postinst apk guard, no od/base64 in the credential path, cmp
-      # based ELF check) and the hevsocks5 loopback guards live in the package
-      # check scripts, so run them here -- a guard nobody executes is not a
-      # guard. node and python3 ship with the runner image.
+      # verify.sh only asserts packaging/pinning. The 25.12 busybox guards,
+      # postinst apk merge, loopback/no-auth footguns, ACL rules and the
+      # "lucky core is bundled, never fetched at first boot" contract live in
+      # each package's own check scripts, so run ALL of them here -- a guard
+      # nobody executes is not a guard. lucky was missing from this list, so
+      # its two suites never ran in CI before the public release.
+      # node and python3 ship with the runner image.
       - name: Package static checks
         run: |
           sh package/oxidns/scripts/check.sh
           sh package/hevsocks5/scripts/check.sh
+          sh package/luci-app-lucky/scripts/check.sh
+          python3 package/luci-app-lucky/scripts/verify-bundle.py

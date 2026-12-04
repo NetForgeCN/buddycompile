@@ -88,7 +88,7 @@ if [ "$REFRESH" -eq 1 ]; then
 		branch=$(git -C "$KIT_DIR" symbolic-ref --quiet --short HEAD || echo "")
 		[ -n "$branch" ] || { echo "update-build: 游离 HEAD，无法提交" >&2; exit 1; }
 		git -C "$KIT_DIR" add -- $PIN_PATHS
-		git -C "$KIT_DIR" commit -m "chore: auto-refresh upstream pins ($(date +%Y%m%d-%H%M))"
+		git -C "$KIT_DIR" commit -m "chore: 自动刷新上游 pin（$(date +%Y%m%d-%H%M)）"
 		git -C "$KIT_DIR" remote get-url origin >/dev/null 2>&1 && \
 			git -C "$KIT_DIR" push origin "$branch"
 	else
