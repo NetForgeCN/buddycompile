@@ -241,9 +241,6 @@ msgstr "详情"
 msgid "Diagnostics"
 msgstr "诊断"
 
-msgid "Data & Updates"
-msgstr "数据与更新"
-
 msgid "DNS Hijack"
 msgstr "DNS 劫持"
 
@@ -502,9 +499,6 @@ msgstr "实时日志"
 msgid "Local copy"
 msgstr "本地副本"
 
-msgid "Logs"
-msgstr "日志"
-
 msgid "LuCI backend"
 msgstr "LuCI 后端"
 
@@ -583,9 +577,6 @@ msgstr "操作失败"
 msgid "Optional. The token is never shown after saving."
 msgstr "可选。保存后不会再显示 Token。"
 
-msgid "Overview"
-msgstr "概览"
-
 msgid "OxiDNS"
 msgstr "OxiDNS"
 
@@ -597,9 +588,6 @@ msgstr "OxiDNS 内核"
 
 msgid "OxiDNS Core Update"
 msgstr "OxiDNS 内核更新"
-
-msgid "OxiDNS Logs"
-msgstr "OxiDNS 日志"
 
 msgid "OxiDNS Settings"
 msgstr "OxiDNS 设置"
@@ -1132,9 +1120,6 @@ msgstr "版本"
 msgid "View credentials"
 msgstr "查看凭据"
 
-msgid "View recent OxiDNS entries from OpenWrt logread. Use the filters to narrow down entries by keyword, plugin, query type or response code."
-msgstr "查看 OpenWrt logread 中最近的 OxiDNS 条目。可使用过滤器按关键词、插件、查询类型或响应码筛选。"
-
 msgid "Waiting for command output..."
 msgstr "正在等待命令输出..."
 
@@ -1161,9 +1146,6 @@ msgstr "工作目录"
 
 msgid "Write to system log"
 msgstr "写入系统日志"
-
-msgid "YAML"
-msgstr "YAML"
 
 msgid "Yes"
 msgstr "是"
@@ -1282,8 +1264,8 @@ msgstr "正在使用内核探测…"
 msgid "Core probe (full)"
 msgstr "内核完整探测"
 
-msgid "Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, upstream and answer IPs, RCODE, latency and the core recommendation. A dial_addr timeout is retried without the pinned IP and labelled. Every upstream uses its bootstrap and outbound profile from config.yaml, including DoQ and DoH3."
-msgstr "始终使用 OxiDNS 内核自身的探测：串行基线、并发管线结论、上游与应答 IP、响应码、延迟以及内核建议。dial_addr 超时后会去掉钉住的 IP 重试并明确标注。每个上游都会使用 config.yaml 中的 bootstrap 和出站配置，DoQ / DoH3 同样覆盖。"
+msgid "Probe upstreams with the OxiDNS core. Serial and pipeline verdicts, resolved and answer IPs, RCODE, latency and the core recommendation are reported together."
+msgstr "使用 OxiDNS 内核探测上游，一次看清串行与管线结论、解析与应答 IP、响应码、延迟和内核建议。"
 
 msgid "Upstream address"
 msgstr "上游地址"
@@ -1306,8 +1288,32 @@ msgstr "上游数量上限"
 msgid "Run core probe"
 msgstr "运行内核探测"
 
+msgid "Core probe details"
+msgstr "内核探测详情"
+
 msgid "Query timeout"
 msgstr "查询超时"
+
+msgid "Probe target"
+msgstr "探测目标"
+
+msgid "Connection"
+msgstr "连接参数"
+
+msgid "Run settings"
+msgstr "运行设置"
+
+msgid "Leave empty to probe every upstream in config.yaml."
+msgstr "留空则探测 config.yaml 中的全部上游。"
+
+msgid "Overrides config.yaml for this run."
+msgstr "本次运行覆盖 config.yaml 中的对应值。"
+
+msgid "Applies when probing config.yaml upstreams."
+msgstr "仅在探测 config.yaml 中的上游时生效。"
+
+msgid "Reports serial and pipeline verdicts, answer IPs, RCODE, latency and the core recommendation."
+msgstr "同时给出串行与管线结论、应答 IP、响应码、延迟和内核建议。"
 
 msgid "Answer IP"
 msgstr "应答 IP"
@@ -1330,8 +1336,8 @@ msgstr "串行基线"
 msgid "Pipeline probe"
 msgstr "并发管线探测"
 
-msgid "Answer addresses"
-msgstr "应答地址"
+msgid "Summary"
+msgstr "概要"
 
 msgid "Raw report"
 msgstr "原始报告"
@@ -1341,3 +1347,48 @@ msgstr "重载"
 
 msgid "Start OxiDNS before reloading it."
 msgstr "请先启动 OxiDNS 再重载。"
+
+msgid "Runtime"
+msgstr "运行状态"
+
+msgid "Assets"
+msgstr "资源"
+
+msgid "Config File"
+msgstr "配置文件"
+
+msgid "OxiDNS Diagnostics"
+msgstr "OxiDNS 诊断"
+
+msgid "Probe upstreams with the OxiDNS core, inspect resolver paths, and read recent OxiDNS entries from OpenWrt logread."
+msgstr "使用 OxiDNS 内核探测上游、检查解析路径，并读取 OpenWrt logread 中最近的 OxiDNS 日志。"
+
+msgid "Runtime status"
+msgstr "运行状态"
+
+msgid "YAML document"
+msgstr "YAML 文档"
+
+msgid "OxiDNS Core Progress"
+msgstr "OxiDNS 内核进度"
+
+msgid "OxiDNS Rule Progress"
+msgstr "OxiDNS 规则进度"
+
+msgid "Reads the forward upstreams from config.yaml and queries each one directly."
+msgstr "从 config.yaml 读取转发上游并逐个直接查询。"
+
+msgid "Geo data sources"
+msgstr "Geo 数据源"
+
+msgid "Installed files"
+msgstr "已安装文件"
+
+msgid "Upstream probe details"
+msgstr "上游探测详情"
+
+msgid "Raw dig output"
+msgstr "dig 原始输出"
+
+msgid "The request could not be parsed. Please retry the save."
+msgstr "请求数据无法解析，请重新保存。"

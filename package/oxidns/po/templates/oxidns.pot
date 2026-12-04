@@ -239,9 +239,6 @@ msgstr ""
 msgid "Diagnostics"
 msgstr ""
 
-msgid "Data & Updates"
-msgstr ""
-
 msgid "DNS Hijack"
 msgstr ""
 
@@ -500,9 +497,6 @@ msgstr ""
 msgid "Local copy"
 msgstr ""
 
-msgid "Logs"
-msgstr ""
-
 msgid "LuCI backend"
 msgstr ""
 
@@ -581,9 +575,6 @@ msgstr ""
 msgid "Optional. The token is never shown after saving."
 msgstr ""
 
-msgid "Overview"
-msgstr ""
-
 msgid "OxiDNS"
 msgstr ""
 
@@ -594,9 +585,6 @@ msgid "OxiDNS Core"
 msgstr ""
 
 msgid "OxiDNS Core Update"
-msgstr ""
-
-msgid "OxiDNS Logs"
 msgstr ""
 
 msgid "OxiDNS Settings"
@@ -1130,9 +1118,6 @@ msgstr ""
 msgid "View credentials"
 msgstr ""
 
-msgid "View recent OxiDNS entries from OpenWrt logread. Use the filters to narrow down entries by keyword, plugin, query type or response code."
-msgstr ""
-
 msgid "Waiting for command output..."
 msgstr ""
 
@@ -1158,9 +1143,6 @@ msgid "Working directory"
 msgstr ""
 
 msgid "Write to system log"
-msgstr ""
-
-msgid "YAML"
 msgstr ""
 
 msgid "Yes"
@@ -1280,7 +1262,7 @@ msgstr ""
 msgid "Core probe (full)"
 msgstr ""
 
-msgid "Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, upstream and answer IPs, RCODE, latency and the core recommendation. A dial_addr timeout is retried without the pinned IP and labelled. Every upstream uses its bootstrap and outbound profile from config.yaml, including DoQ and DoH3."
+msgid "Probe upstreams with the OxiDNS core. Serial and pipeline verdicts, resolved and answer IPs, RCODE, latency and the core recommendation are reported together."
 msgstr ""
 
 msgid "Upstream address"
@@ -1304,7 +1286,31 @@ msgstr ""
 msgid "Run core probe"
 msgstr ""
 
+msgid "Core probe details"
+msgstr ""
+
 msgid "Query timeout"
+msgstr ""
+
+msgid "Probe target"
+msgstr ""
+
+msgid "Connection"
+msgstr ""
+
+msgid "Run settings"
+msgstr ""
+
+msgid "Leave empty to probe every upstream in config.yaml."
+msgstr ""
+
+msgid "Overrides config.yaml for this run."
+msgstr ""
+
+msgid "Applies when probing config.yaml upstreams."
+msgstr ""
+
+msgid "Reports serial and pipeline verdicts, answer IPs, RCODE, latency and the core recommendation."
 msgstr ""
 
 msgid "Answer IP"
@@ -1328,7 +1334,7 @@ msgstr ""
 msgid "Pipeline probe"
 msgstr ""
 
-msgid "Answer addresses"
+msgid "Summary"
 msgstr ""
 
 msgid "Raw report"
@@ -1338,4 +1344,49 @@ msgid "Reload"
 msgstr ""
 
 msgid "Start OxiDNS before reloading it."
+msgstr ""
+
+msgid "Runtime"
+msgstr ""
+
+msgid "Assets"
+msgstr ""
+
+msgid "Config File"
+msgstr ""
+
+msgid "OxiDNS Diagnostics"
+msgstr ""
+
+msgid "Probe upstreams with the OxiDNS core, inspect resolver paths, and read recent OxiDNS entries from OpenWrt logread."
+msgstr ""
+
+msgid "Runtime status"
+msgstr ""
+
+msgid "YAML document"
+msgstr ""
+
+msgid "OxiDNS Core Progress"
+msgstr ""
+
+msgid "OxiDNS Rule Progress"
+msgstr ""
+
+msgid "Reads the forward upstreams from config.yaml and queries each one directly."
+msgstr ""
+
+msgid "Geo data sources"
+msgstr ""
+
+msgid "Installed files"
+msgstr ""
+
+msgid "Upstream probe details"
+msgstr ""
+
+msgid "Raw dig output"
+msgstr ""
+
+msgid "The request could not be parsed. Please retry the save."
 msgstr ""
