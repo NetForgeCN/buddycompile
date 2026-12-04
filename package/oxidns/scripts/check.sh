@@ -355,6 +355,15 @@ printf '%s\n' "$*" >>"$STUB_LOG.core"
 case "${CORE_STUB:-reachable}" in
 	reachable) cat "$CORE_STUB_OK" ;;
 	unreachable) cat "$CORE_STUB_DOWN" ;;
+	fallback)
+		# First call uses the pinned IP and times out; the retry without
+		# dial_addr reaches the same host through bootstrap/system resolution.
+		if [ "$(wc -l <"$STUB_LOG.core" 2>/dev/null | awk '{ print $1 + 0 }')" -le 1 ]; then
+			cat "$CORE_STUB_DOWN"
+		else
+			cat "$CORE_STUB_OK"
+		fi
+		;;
 	oldcore) echo "error: unrecognized subcommand 'probe'" >&2; exit 2 ;;
 	panic)
 		echo "thread 'main' panicked at src/infra/network/upstream/probe.rs:1110:27:" >&2
@@ -498,6 +507,8 @@ EOF
 	expect_out '"status":"ok"' 'a DoH upstream must be probed, not called unsupported'
 	expect_out '"answer":"124.237.177.164"' 'a DoH answer must come from dig'
 	expect_out '"ttl":"211"' 'a DoH TTL must come from dig'
+	expect_out '"via":"dig"' 'the probe path must be reported'
+	expect_out '"raw":' 'the full dig output must be kept for Details'
 	expect_call dig '+https=/dns-query' 'DoH must be probed with the endpoint path'
 	expect_no_call core 'dig can speak DoH, the core must not be spawned'
 
@@ -566,17 +577,18 @@ EOF
 		echo 'set -eu'
 		echo 'TMP_ROOT="$1"; OXIDNS_BIN="$2"; CONFIG_PATH="$3"; PERSIST_BIN="$TMP_ROOT/absent-core"; shift 3'
 		for fn in json_escape_stream json_string json_bool normalize_bootstrap_addr \
-			valid_dial_addr core_probe_bin probe_json_field core_probe_full_one; do
+			valid_dial_addr core_probe_bin probe_json_field parse_upstream_addr \
+			dig_probe core_probe_full_attempt core_probe_full_one; do
 			awk -v name="$fn" '
 				index($0, name "() {") == 1 { f = 1 }
 				f { print }
 				f && /^\}$/ { exit }
 			' root/usr/libexec/rpcd/luci.oxidns
 		done
-		echo 'core_probe_full_one "$1" "$2" "$3" "$4" "$5" baidu.com A'
+		echo 'core_probe_full_one "$1" "$2" "$3" "$4" "$5" baidu.com A "${6:-5s}"'
 	} >"$FULL_HARNESS"
 	rm -f "$STUB_LOG.core" "$PR_TMP/full-out" "$PR_TMP/full-err"
-	PATH="$PR_TMP/bin:$PATH" CORE_STUB=reachable sh "$FULL_HARNESS" \
+	PATH="$PR_TMP/bin:$PATH" DIG_STUB=ok CORE_STUB=reachable sh "$FULL_HARNESS" \
 		"$PR_TMP" "$PR_TMP/bin/oxidns" "$PR_TMP/cfg.yaml" \
 		'quic://dns.alidns.com:853' 'forward_cn/alidns_doq' '223.5.5.5' \
 		'223.5.5.5:53' 'direct' >"$PR_TMP/full-out" 2>"$PR_TMP/full-err" || {
@@ -587,7 +599,7 @@ EOF
 	for expect in '"status":"ok"' '"serial_verdict":"reachable"' \
 		'"pipeline_verdict":"supported"' '"pipeline_applicable":true' \
 		'"resolved_ip":"223.5.5.5"' '"rcode":"NoError"' \
-		'"recommendation":'; do
+		'"answer_ips":[]' '"report":' '"recommendation":'; do
 		grep -qF "$expect" "$PR_TMP/full-out" || {
 			printf 'full core probe: missing %s\n' "$expect" >&2
 			cat "$PR_TMP/full-out" >&2
@@ -595,15 +607,76 @@ EOF
 		}
 	done
 	for expect in '--dial-addr 223.5.5.5' '--outbound direct' \
-		'--pipeline-concurrency 4'; do
+		'--timeout 5s' '--pipeline-concurrency 4'; do
 		grep -qF -- "$expect" "$STUB_LOG.core" || {
 			printf 'full core probe: core never saw %s\n' "$expect" >&2
 			cat "$STUB_LOG.core" >&2
 			exit 1
 		}
 	done
+	# A stale dial_addr must not be reported as a dead upstream when the same
+	# host answers without the pin. The retry has to be explicit in the report.
+	rm -f "$STUB_LOG.core" "$PR_TMP/full-out" "$PR_TMP/full-err"
+	PATH="$PR_TMP/bin:$PATH" DIG_STUB=ok CORE_STUB=fallback sh "$FULL_HARNESS" \
+		"$PR_TMP" "$PR_TMP/bin/oxidns" "$PR_TMP/cfg.yaml" \
+		'https://doh.pub/dns-query' 'forward_cn/dnspod_doh' '119.29.29.29' \
+		'223.5.5.5:53' '' '10s' >"$PR_TMP/full-out" 2>"$PR_TMP/full-err" || {
+		echo "core_probe_full_one fallback crashed:" >&2
+		cat "$PR_TMP/full-err" >&2
+		exit 1
+	}
+	for expect in '"status":"ok"' '"fallback_dial":"119.29.29.29"' \
+		'"answer_ips":["124.237.177.164","110.242.74.102"]'; do
+		grep -qF "$expect" "$PR_TMP/full-out" || {
+			printf 'fallback probe: missing %s\n' "$expect" >&2
+			cat "$PR_TMP/full-out" >&2
+			exit 1
+		}
+	done
+	[ "$(wc -l <"$STUB_LOG.core" | awk '{ print $1 + 0 }')" = 2 ] || {
+		echo 'fallback probe: expected exactly two core calls' >&2
+		cat "$STUB_LOG.core" >&2
+		exit 1
+	}
+	grep -qF -- '--dial-addr 119.29.29.29' "$STUB_LOG.core" || {
+		echo 'fallback probe: first call lost the pinned IP' >&2
+		exit 1
+	}
+	grep -qF -- '--timeout 10s' "$STUB_LOG.core" || {
+		echo 'fallback probe: the chosen timeout was ignored' >&2
+		exit 1
+	}
+	case "$(sed -n '2p' "$STUB_LOG.core")" in
+		*--dial-addr*) echo 'fallback probe: retry still pinned the stale IP' >&2; exit 1 ;;
+	esac
 	echo "ok   upstream probe behaviour (r34)"
 fi
+
+# In-process reload: the core API path must exist, must read its listen
+# address from config.yaml, must send Basic Auth via a 0600 curl config (never
+# argv), must poll /api/reload/status and must be offered as a separate RPC.
+RL_FN="$(awk '/^core_api_reload\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns)"
+for RL_STEP in '-X POST' 'api/reload/status' '-K "$AR_AUTH"' \
+	'chmod 600 "$AR_AUTH"' 'last_started_ms' 'last_error' \
+	'AR_HTTP" != "202' 'AR_HTTP" != "200'; do
+	printf '%s\n' "$RL_FN" | grep -qF -- "$RL_STEP" || {
+		echo "core_api_reload lost step: $RL_STEP" >&2
+		exit 1
+	}
+done
+for RL_GUARD in 'service_reload' '"service_reload":{}'; do
+	grep -qF "$RL_GUARD" root/usr/libexec/rpcd/luci.oxidns || {
+		echo "service_reload RPC registration was lost" >&2
+		exit 1
+	}
+done
+awk '/^emit_config_save\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -qF 'core_api_reload' || {
+	echo "config_save must prefer the in-process reload" >&2
+	exit 1
+}
+echo "ok   in-process reload via core API"
 if grep -q 'credentials_set.*api_pass' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "credentials_set must never write the password back into UCI" >&2
 	exit 1

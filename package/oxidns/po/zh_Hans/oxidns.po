@@ -1282,8 +1282,8 @@ msgstr "正在使用内核探测…"
 msgid "Core probe (full)"
 msgstr "内核完整探测"
 
-msgid "Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, resolved IP, RCODE, answer count, latency and the core recommendation. Every upstream uses its dial_addr, bootstrap and outbound profile from config.yaml, including DoQ and DoH3."
-msgstr "始终使用 OxiDNS 内核自身的探测：串行基线、并发管线结论、解析 IP、响应码、答案数、延迟以及内核建议。每个上游都会使用 config.yaml 中的 dial_addr、bootstrap 和出站配置，DoQ / DoH3 同样覆盖。"
+msgid "Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, upstream and answer IPs, RCODE, latency and the core recommendation. A dial_addr timeout is retried without the pinned IP and labelled. Every upstream uses its bootstrap and outbound profile from config.yaml, including DoQ and DoH3."
+msgstr "始终使用 OxiDNS 内核自身的探测：串行基线、并发管线结论、上游与应答 IP、响应码、延迟以及内核建议。dial_addr 超时后会去掉钉住的 IP 重试并明确标注。每个上游都会使用 config.yaml 中的 bootstrap 和出站配置，DoQ / DoH3 同样覆盖。"
 
 msgid "Upstream address"
 msgstr "上游地址"
@@ -1306,3 +1306,38 @@ msgstr "上游数量上限"
 msgid "Run core probe"
 msgstr "运行内核探测"
 
+msgid "Query timeout"
+msgstr "查询超时"
+
+msgid "Answer IP"
+msgstr "应答 IP"
+
+msgid "Core recommendation"
+msgstr "内核建议"
+
+msgid "Fallback"
+msgstr "回退"
+
+msgid "Timed out with dial_addr %s; retried without the pinned IP."
+msgstr "使用 dial_addr %s 超时；已去掉钉住的 IP 重试。"
+
+msgid "Query"
+msgstr "查询"
+
+msgid "Serial baseline"
+msgstr "串行基线"
+
+msgid "Pipeline probe"
+msgstr "并发管线探测"
+
+msgid "Answer addresses"
+msgstr "应答地址"
+
+msgid "Raw report"
+msgstr "原始报告"
+
+msgid "Reload"
+msgstr "重载"
+
+msgid "Start OxiDNS before reloading it."
+msgstr "请先启动 OxiDNS 再重载。"

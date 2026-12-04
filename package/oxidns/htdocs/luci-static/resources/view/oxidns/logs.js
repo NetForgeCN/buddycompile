@@ -20,7 +20,7 @@ var callUpstreamProbe = rpc.declare({
 var callCoreProbe = rpc.declare({
 	object: 'luci.oxidns',
 	method: 'core_probe',
-	params: [ 'qname', 'qtype', 'addr', 'dial_addr', 'bootstrap', 'outbound', 'limit' ],
+	params: [ 'qname', 'qtype', 'addr', 'dial_addr', 'bootstrap', 'outbound', 'timeout', 'limit' ],
 	expect: {}
 });
 
@@ -595,13 +595,26 @@ function renderProbeResults(result) {
 		probeCell(_('Response')),
 		probeCell(_('TTL')),
 		probeCell(_('Latency')),
-		probeCell(_('Detail'))
+		probeCell(_('Detail')),
+		probeCell('')
 	])];
 	result.upstreams.forEach(function(item) {
 		var color = item.status === 'ok' ? '#2f6b4f'
 			: item.status === 'error' ? '#a32d2d' : '#9a5b00';
 		var answer = item.answer || item.rcode || '';
 		var latency = item.latency_ms ? '%s ms'.format(item.latency_ms) : '';
+		var detailRow = E('div', { 'class': 'tr', 'style': 'display: none' }, [
+			E('div', { 'class': 'td left', 'colspan': '8' }, [
+				E('div', {
+					'style': 'font-family:monospace; font-size:90%; margin-bottom:.4em;'
+				}, 'via=%s scheme=%s host=%s port=%s bootstrap=%s dial_addr=%s'.format(
+					item.via || '', item.scheme || '', item.host || '',
+					item.port || '', item.bootstrap || '', item.dial_addr || '')),
+				E('pre', {
+					'style': 'max-height:20em; overflow:auto; white-space:pre-wrap; font-size:90%;'
+				}, item.raw || '—')
+			])
+		]);
 		rows.push(E('div', { 'class': 'tr' }, [
 			probeCell(item.tag || ''),
 			probeCell(item.addr || ''),
@@ -609,8 +622,17 @@ function renderProbeResults(result) {
 			probeCell(answer),
 			probeCell(item.ttl || ''),
 			probeCell(latency),
-			probeCell(item.detail || '')
+			probeCell(item.detail || ''),
+			probeCell(E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button',
+				'click': function(ev) {
+					ev.preventDefault();
+					detailRow.style.display = detailRow.style.display === 'none' ? '' : 'none';
+				}
+			}, _('Details')))
 		]));
+		rows.push(detailRow);
 	});
 	host.appendChild(E('div', { 'class': 'table cbi-section-table' }, rows));
 }
@@ -630,6 +652,110 @@ function runUpstreamProbe() {
 
 function coreVerdict(value) {
 	return CORE_VERDICT[value] || value || '';
+}
+
+function coreDetailContent(item) {
+	var rep = item.report && typeof item.report === 'object' ? item.report : {};
+	var out = [];
+	function section(title) {
+		out.push(E('div', {
+			'style': 'font-weight:bold; margin:.6em 0 .25em; border-bottom:1px solid #ddd;'
+		}, title));
+	}
+	function kv(label, value) {
+		if (value === null || value === undefined || value === '')
+			return;
+		out.push(E('div', { 'style': 'display:flex; gap:.75em; line-height:1.4;' }, [
+			E('span', { 'style': 'min-width:15em; color:#666;' }, label),
+			E('span', {}, String(value))
+		]));
+	}
+	function str(v) {
+		return (v === null || v === undefined) ? '' : String(v);
+	}
+	function flag(v) {
+		return (v === null || v === undefined) ? '' : (v ? 'true' : 'false');
+	}
+	function resultLines(stage) {
+		var list = (stage && stage.results) || [];
+		list.forEach(function(r, i) {
+			var parts = [
+				'index=' + str(r.index), 'qname=' + str(r.query_name),
+				'qid=' + str(r.query_id), 'ok=' + str(r.ok),
+				'latency=' + str(r.latency_ms) + 'ms',
+				'response_id=' + str(r.response_id),
+				'rcode=' + str(r.rcode), 'answers=' + str(r.answer_count),
+				'AA=' + str(r.authoritative) + ' TC=' + str(r.truncated) +
+					' RA=' + str(r.recursion_available),
+				'error_kind=' + str(r.error_kind), 'error=' + str(r.error)
+			];
+			out.push(E('div', {
+				'style': 'font-family:monospace; font-size:90%; margin-left:1em;'
+			}, '#%s %s'.format(i + 1, parts.join(' · '))));
+		});
+		kv('errors', (stage && stage.errors || []).join('; '));
+	}
+
+	var target = rep.target || {};
+	section(_('Target'));
+	kv('address', target.address || item.addr);
+	kv('protocol', target.protocol || item.protocol);
+	kv('server_name', target.server_name);
+	kv('port', target.port);
+	kv('resolved_ip', target.resolved_ip || item.resolved_ip);
+	kv('resolution_source', target.resolution_source || item.resolution_source);
+	kv('uses_bootstrap', flag(target.uses_bootstrap));
+	kv('resolution_error', target.resolution_error);
+
+	var query = rep.query || {};
+	section(_('Query'));
+	kv('qname', query.qname);
+	kv('qtype', query.qtype);
+	kv('timeout_ms', rep.timeout_ms);
+
+	var serial = rep.serial || {};
+	section(_('Serial baseline'));
+	kv('verdict', serial.verdict || item.serial_verdict);
+	kv('total_queries', str(serial.total_queries));
+	kv('success_count', str(serial.success_count));
+	kv('failure_count', str(serial.failure_count));
+	kv('average_latency_ms', str(serial.average_latency_ms));
+	resultLines(serial);
+
+	var pipe = rep.pipeline || {};
+	section(_('Pipeline probe'));
+	kv('verdict', pipe.verdict || item.pipeline_verdict);
+	kv('applicable', flag(pipe.applicable));
+	kv('concurrency', str(pipe.concurrency));
+	kv('rounds', str(pipe.rounds));
+	kv('total_queries', str(pipe.total_queries));
+	kv('success_count', str(pipe.success_count));
+	kv('timeout_count', str(pipe.timeout_count));
+	kv('mismatch_count', str(pipe.mismatch_count));
+	kv('error_count', str(pipe.error_count));
+	kv('average_latency_ms', str(pipe.average_latency_ms));
+	resultLines(pipe);
+
+	section(_('Answer addresses'));
+	kv('answer_ips', (item.answer_ips || []).join(', '));
+	kv('answer_ttl', item.answer_ttl);
+	kv('dial_addr', item.dial_addr);
+	kv('bootstrap', item.bootstrap);
+	kv('outbound', item.outbound);
+	if (item.fallback_dial)
+		kv(_('Fallback'), _('Timed out with dial_addr %s; retried without the pinned IP.')
+			.format(item.fallback_dial));
+
+	section(_('Core recommendation'));
+	kv('recommendation', rep.recommendation || item.recommendation);
+	if (item.detail && item.detail !== item.recommendation)
+		kv('error', item.detail);
+
+	section(_('Raw report'));
+	out.push(E('pre', {
+		'style': 'max-height:20em; overflow:auto; white-space:pre-wrap; font-size:90%;'
+	}, JSON.stringify(rep, null, 2)));
+	return out;
 }
 
 function renderCoreProbeResults(result) {
@@ -659,8 +785,10 @@ function renderCoreProbeResults(result) {
 		probeCell(_('Pipeline')),
 		probeCell(_('Rcode/Answers')),
 		probeCell(_('Resolved IP')),
+		probeCell(_('Answer IP')),
 		probeCell(_('Latency')),
-		probeCell(_('Recommendation'))
+		probeCell(_('Recommendation')),
+		probeCell('')
 	])];
 	result.upstreams.forEach(function(item) {
 		var color = item.status === 'ok' ? '#2f6b4f'
@@ -674,6 +802,9 @@ function renderCoreProbeResults(result) {
 		var resolved = item.resolved_ip || '';
 		if (item.resolution_source)
 			resolved = (resolved ? resolved + ' ' : '') + '(' + item.resolution_source + ')';
+		var ips = item.answer_ips || [];
+		var answer = ips.length ? ips.slice(0, 2).join(', ') +
+			(ips.length > 2 ? ' (+%s)'.format(ips.length - 2) : '') : '—';
 		var latency = item.latency_ms ? '%s ms'.format(item.latency_ms) : '';
 		if (item.pipeline_latency_ms)
 			latency = (latency ? latency + ' / ' : '') + '%s ms'.format(item.pipeline_latency_ms);
@@ -684,6 +815,10 @@ function renderCoreProbeResults(result) {
 		if (item.pipeline_mismatches && item.pipeline_mismatches !== '0')
 			detail = (detail ? detail + '; ' : '') +
 				_('%s pipeline mismatches').format(item.pipeline_mismatches);
+		var detailRow = E('div', {
+			'class': 'tr core-probe-detail',
+			'style': 'display: none'
+		}, [E('div', { 'class': 'td left', 'colspan': '11' }, coreDetailContent(item))]);
 		rows.push(E('div', { 'class': 'tr' }, [
 			probeCell(item.tag || ''),
 			probeCell(item.addr || ''),
@@ -692,9 +827,19 @@ function renderCoreProbeResults(result) {
 			probeCell(pipeline),
 			probeCell(rcode),
 			probeCell(resolved),
+			probeCell(answer),
 			probeCell(latency),
-			probeCell(detail)
+			probeCell(detail),
+			probeCell(E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button',
+				'click': function(ev) {
+					ev.preventDefault();
+					detailRow.style.display = detailRow.style.display === 'none' ? '' : 'none';
+				}
+			}, _('Details')))
 		]));
+		rows.push(detailRow);
 	});
 	host.appendChild(E('div', { 'class': 'table cbi-section-table' }, rows));
 }
@@ -711,6 +856,7 @@ function runCoreProbe() {
 		probeValue('oxidns-core-dial'),
 		probeValue('oxidns-core-bootstrap'),
 		probeValue('oxidns-core-outbound'),
+		probeValue('oxidns-core-timeout') || '5s',
 		Number(probeValue('oxidns-core-limit')) || 12
 	)).then(renderCoreProbeResults).catch(function(err) {
 		renderCoreProbeResults({ ok: false, code: err && err.code });
@@ -748,7 +894,7 @@ return view.extend({
 				_('View recent OxiDNS entries from OpenWrt logread. Use the filters to narrow down entries by keyword, plugin, query type or response code.')),
 			E('h3', { 'id': 'core-probe' }, _('Core probe (full)')),
 			E('div', { 'class': 'cbi-map-descr' },
-				_('Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, resolved IP, RCODE, answer count, latency and the core recommendation. Every upstream uses its dial_addr, bootstrap and outbound profile from config.yaml, including DoQ and DoH3.')),
+				_('Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, upstream and answer IPs, RCODE, latency and the core recommendation. A dial_addr timeout is retried without the pinned IP and labelled. Every upstream uses its bootstrap and outbound profile from config.yaml, including DoQ and DoH3.')),
 			E('div', { 'class': 'cbi-section' }, [
 				E('div', {
 					'class': 'cbi-button-row',
@@ -791,6 +937,13 @@ return view.extend({
 						'class': 'cbi-input-text',
 						'type': 'text'
 					}),
+					E('label', {}, _('Query timeout')),
+					E('select', { 'id': 'oxidns-core-timeout', 'class': 'cbi-input-select' }, [
+						E('option', { 'value': '2s' }, '2 s'),
+						E('option', { 'value': '5s', 'selected': 'selected' }, '5 s'),
+						E('option', { 'value': '10s' }, '10 s'),
+						E('option', { 'value': '20s' }, '20 s')
+					]),
 					E('label', {}, _('Max upstreams')),
 					E('select', { 'id': 'oxidns-core-limit', 'class': 'cbi-input-select' }, [
 						E('option', { 'value': '8' }, '8'),

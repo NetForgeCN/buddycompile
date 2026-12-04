@@ -1280,7 +1280,7 @@ msgstr ""
 msgid "Core probe (full)"
 msgstr ""
 
-msgid "Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, resolved IP, RCODE, answer count, latency and the core recommendation. Every upstream uses its dial_addr, bootstrap and outbound profile from config.yaml, including DoQ and DoH3."
+msgid "Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, upstream and answer IPs, RCODE, latency and the core recommendation. A dial_addr timeout is retried without the pinned IP and labelled. Every upstream uses its bootstrap and outbound profile from config.yaml, including DoQ and DoH3."
 msgstr ""
 
 msgid "Upstream address"
@@ -1304,3 +1304,38 @@ msgstr ""
 msgid "Run core probe"
 msgstr ""
 
+msgid "Query timeout"
+msgstr ""
+
+msgid "Answer IP"
+msgstr ""
+
+msgid "Core recommendation"
+msgstr ""
+
+msgid "Fallback"
+msgstr ""
+
+msgid "Timed out with dial_addr %s; retried without the pinned IP."
+msgstr ""
+
+msgid "Query"
+msgstr ""
+
+msgid "Serial baseline"
+msgstr ""
+
+msgid "Pipeline probe"
+msgstr ""
+
+msgid "Answer addresses"
+msgstr ""
+
+msgid "Raw report"
+msgstr ""
+
+msgid "Reload"
+msgstr ""
+
+msgid "Start OxiDNS before reloading it."
+msgstr ""
