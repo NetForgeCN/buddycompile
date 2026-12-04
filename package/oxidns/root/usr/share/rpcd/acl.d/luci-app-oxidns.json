@@ -17,7 +17,8 @@
 					"geo_get",
 					"geo_progress",
 					"credentials_status",
-					"upstream_probe"
+					"upstream_probe",
+					"core_probe"
 				]
 			}
 		},

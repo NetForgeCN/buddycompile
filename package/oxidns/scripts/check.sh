@@ -203,6 +203,10 @@ grep -q ',"ttl":' root/usr/libexec/rpcd/luci.oxidns
 grep -q '"upstream_probe"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
 grep -q 'upstream-probe' htdocs/luci-static/resources/view/oxidns/logs.js
 grep -q 'upstream-probe' htdocs/luci-static/resources/view/oxidns/parts/overview.js
+# [Full core probe] keep the RPC, ACL and the Logs panel wired together.
+grep -q '"core_probe"' root/usr/libexec/rpcd/luci.oxidns
+grep -q '"core_probe"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
+grep -q 'core-probe' htdocs/luci-static/resources/view/oxidns/logs.js
 # [Upstream probe parser] Every entry under `upstreams:` may open with any of
 # its keys. Real configs name their upstreams ("- tag: alidns_doh" then
 # "addr:"), so a parser that only looks for "- addr:" silently drops the whole
@@ -225,6 +229,7 @@ plugins:
         - tag: "alidns_doh"
           addr: "https://dns.alidns.com/dns-query"
           bootstrap: "223.5.5.5:53"
+          dial_addr: "223.5.5.5"
         - tag: "dnspod_udp"
           addr: "udp://119.29.29.29:53"
         - addr: "tcp://223.6.6.6:53"
@@ -244,31 +249,32 @@ EOF
 UP_OUT="$(CONFIG_PATH="$UP_CFG" /bin/sh -c "$UP_FN
 config_upstreams")"
 rm -f "$UP_CFG"
-TAB="$(printf '\t')"
+# Unit separator: a tab would collapse empty fields when `read` uses IFS.
+TAB="$(printf '\037')"
 [ "$(printf '%s\n' "$UP_OUT" | wc -l | tr -d ' ')" = "5" ] || {
 	printf 'config_upstreams must find all five upstreams, got:\n%s\n' "$UP_OUT" >&2
 	exit 1
 }
 printf '%s\n' "$UP_OUT" |
-	grep -qx "forward_cn/alidns_doh${TAB}https://dns.alidns.com/dns-query${TAB}223.5.5.5:53" || {
-	echo "a tag-first upstream lost its name, address or bootstrap" >&2
+	grep -qx "forward_cn/alidns_doh${TAB}https://dns.alidns.com/dns-query${TAB}223.5.5.5:53${TAB}223.5.5.5" || {
+	echo "a tag-first upstream lost its name, address, bootstrap or dial_addr" >&2
 	printf '%s\n' "$UP_OUT" >&2
 	exit 1
 }
 printf '%s\n' "$UP_OUT" |
-	grep -qx "forward_cn${TAB}tcp://223.6.6.6:53${TAB}223.5.5.5:53" || {
+	grep -qx "forward_cn${TAB}tcp://223.6.6.6:53${TAB}223.5.5.5:53${TAB}" || {
 	echo "an addr-first upstream must use the plugin tag" >&2
 	printf '%s\n' "$UP_OUT" >&2
 	exit 1
 }
 printf '%s\n' "$UP_OUT" |
-	grep -qx "forward_cn/flow_style${TAB}udp://1.2.3.4:53${TAB}" || {
+	grep -qx "forward_cn/flow_style${TAB}udp://1.2.3.4:53${TAB}${TAB}" || {
 	echo "flow-style upstream entries must be parsed too" >&2
 	printf '%s\n' "$UP_OUT" >&2
 	exit 1
 }
 printf '%s\n' "$UP_OUT" |
-	grep -qx "forward_internal${TAB}udp://192.168.1.1:53${TAB}" || {
+	grep -qx "forward_internal${TAB}udp://192.168.1.1:53${TAB}${TAB}" || {
 	echo "an untagged upstream must keep the plugin tag" >&2
 	printf '%s\n' "$UP_OUT" >&2
 	exit 1
@@ -442,7 +448,8 @@ EOF
 		echo 'set -eu'
 		echo 'TMP_ROOT="$1"; OXIDNS_BIN="$2"; PERSIST_BIN="$TMP_ROOT/absent-core"; shift 2'
 		for fn in json_escape_stream json_string json_bool parse_upstream_addr \
-			core_probe_bin probe_json_field core_probe_upstream dig_probe \
+			normalize_bootstrap_addr valid_dial_addr core_probe_bin \
+			probe_json_field core_probe_upstream dig_probe \
 			probe_upstream_one; do
 			awk -v name="$fn" '
 				index($0, name "() {") == 1 { f = 1 }
@@ -450,14 +457,14 @@ EOF
 				f && /^\}$/ { exit }
 			' root/usr/libexec/rpcd/luci.oxidns
 		done
-		echo 'probe_upstream_one "$1" "$2" "$3" "$4" "$5"'
+		echo 'probe_upstream_one "$1" "$2" "$3" "$4" "$5" "$6"'
 		echo 'echo'
 	} >"$HARNESS"
 
 	run_probe() {
 		rm -f "$STUB_LOG.dig" "$STUB_LOG.core" "$PR_TMP/out" "$PR_TMP/err"
 		PATH="$PR_TMP/bin:$PATH" DIG_STUB="$1" CORE_STUB="$2" sh "$HARNESS" \
-			"$PR_TMP" "${6:-$PR_TMP/bin/oxidns}" "$3" "$4" "$5" baidu.com A \
+			"$PR_TMP" "${6:-$PR_TMP/bin/oxidns}" "$3" "$4" "$5" baidu.com A "${7:-}" \
 			>"$PR_TMP/out" 2>"$PR_TMP/err" || {
 			echo "probe_upstream_one crashed for $4:" >&2
 			cat "$PR_TMP/err" >&2
@@ -507,6 +514,12 @@ EOF
 	expect_call core 'probe upstream quic://dns.alidns.com:853' 'DoQ must be handed to the core probe'
 	expect_call core '--bootstrap 223.5.5.5:53' 'a bare bootstrap address must gain :53'
 	expect_no_call dig 'DoQ must never be probed over UDP'
+	# dial_addr from config.yaml pins the connection IP while the hostname
+	# stays in the URL for TLS SNI; the wrapper must pass it to the core.
+	run_probe ok reachable forward_cn/alidns_doq 'quic://dns.alidns.com:853' '' \
+		"$PR_TMP/bin/oxidns" '223.5.5.5'
+	expect_call core '--dial-addr 223.5.5.5' 'the config dial_addr must reach the core'
+	expect_out '"dial_addr":"223.5.5.5"' 'the report must show the pinned IP'
 
 	run_probe ok unreachable forward_cn/alidns_doq 'quic://dns.alidns.com:853' ''
 	expect_out '"status":"error"' 'an unreachable DoQ upstream must be reported as failed'
@@ -544,6 +557,51 @@ EOF
 	expect_out 'the core is not installed' 'a missing core must be named as the reason'
 	run_probe ok reachable forward_internal 'socks5://127.0.0.1:1080' ''
 	expect_out 'proxy settings, not DNS endpoints' 'a socks5 entry is not a DNS endpoint'
+
+	# The full core probe must report BOTH stages and honour the config's
+	# dial_addr / bootstrap / outbound instead of re-resolving the hostname.
+	FULL_HARNESS="$PR_TMP/full-harness"
+	{
+		echo '#!/bin/sh'
+		echo 'set -eu'
+		echo 'TMP_ROOT="$1"; OXIDNS_BIN="$2"; CONFIG_PATH="$3"; PERSIST_BIN="$TMP_ROOT/absent-core"; shift 3'
+		for fn in json_escape_stream json_string json_bool normalize_bootstrap_addr \
+			valid_dial_addr core_probe_bin probe_json_field core_probe_full_one; do
+			awk -v name="$fn" '
+				index($0, name "() {") == 1 { f = 1 }
+				f { print }
+				f && /^\}$/ { exit }
+			' root/usr/libexec/rpcd/luci.oxidns
+		done
+		echo 'core_probe_full_one "$1" "$2" "$3" "$4" "$5" baidu.com A'
+	} >"$FULL_HARNESS"
+	rm -f "$STUB_LOG.core" "$PR_TMP/full-out" "$PR_TMP/full-err"
+	PATH="$PR_TMP/bin:$PATH" CORE_STUB=reachable sh "$FULL_HARNESS" \
+		"$PR_TMP" "$PR_TMP/bin/oxidns" "$PR_TMP/cfg.yaml" \
+		'quic://dns.alidns.com:853' 'forward_cn/alidns_doq' '223.5.5.5' \
+		'223.5.5.5:53' 'direct' >"$PR_TMP/full-out" 2>"$PR_TMP/full-err" || {
+		echo "core_probe_full_one crashed:" >&2
+		cat "$PR_TMP/full-err" >&2
+		exit 1
+	}
+	for expect in '"status":"ok"' '"serial_verdict":"reachable"' \
+		'"pipeline_verdict":"supported"' '"pipeline_applicable":true' \
+		'"resolved_ip":"223.5.5.5"' '"rcode":"NoError"' \
+		'"recommendation":'; do
+		grep -qF "$expect" "$PR_TMP/full-out" || {
+			printf 'full core probe: missing %s\n' "$expect" >&2
+			cat "$PR_TMP/full-out" >&2
+			exit 1
+		}
+	done
+	for expect in '--dial-addr 223.5.5.5' '--outbound direct' \
+		'--pipeline-concurrency 4'; do
+		grep -qF -- "$expect" "$STUB_LOG.core" || {
+			printf 'full core probe: core never saw %s\n' "$expect" >&2
+			cat "$STUB_LOG.core" >&2
+			exit 1
+		}
+	done
 	echo "ok   upstream probe behaviour (r34)"
 fi
 if grep -q 'credentials_set.*api_pass' root/usr/libexec/rpcd/luci.oxidns; then
