@@ -5471,7 +5471,7 @@ config_upstreams() {
 	awk '
 	function indent(s,   i) { i = 0; while (substr(s, i + 1, 1) == " ") i++; return i }
 	function clean(s) {
-		sub(/^[[:space:]]*(-[[:space:]]*)?(addr:|bootstrap:|tag:|type:)[[:space:]]*/, "", s)
+		sub(/^[[:space:]]*(-[[:space:]]*)?(addr:|bootstrap:|dial_addr:|tag:|type:)[[:space:]]*/, "", s)
 		sub(/[[:space:]]*(#.*)?$/, "", s)
 		gsub(/^"/, "", s); gsub(/"$/, "", s)
 		gsub(/^\047/, "", s); gsub(/\047$/, "", s)
@@ -5499,10 +5499,11 @@ config_upstreams() {
 		if (in_up && (uin < 0 || ind >= uin)) {
 			if (uin < 0) uin = ind
 			n++; cur = n; ptag[n] = tag; utag[n] = ""
-			addrs[n] = ""; boots[n] = ""
+			addrs[n] = ""; boots[n] = ""; dials[n] = ""
 			utag[cur] = kv($0, "tag")
 			addrs[cur] = kv($0, "addr")
 			boots[cur] = kv($0, "bootstrap")
+			dials[cur] = kv($0, "dial_addr")
 			next
 		}
 		# Anything at the plugin indent starts a new plugin; deeper dashes
@@ -5514,16 +5515,25 @@ config_upstreams() {
 	in_up && cur > 0 {
 		if (match($0, /^[[:space:]]*addr:/)) { addrs[cur] = kv($0, "addr"); next }
 		if (match($0, /^[[:space:]]*bootstrap:/)) { boots[cur] = kv($0, "bootstrap"); next }
+		if (match($0, /^[[:space:]]*dial_addr:/)) { dials[cur] = kv($0, "dial_addr"); next }
 		if (match($0, /^[[:space:]]*tag:/)) { utag[cur] = kv($0, "tag"); next }
 		next
 	}
 	/^[[:space:]]*args:/ { in_args = 1; next }
 	in_args && /^[[:space:]]*upstreams:/ { in_up = 1; uin = -1; next }
 	END {
+		# Four columns: tag, addr, bootstrap, dial_addr. The core probe needs
+		# dial_addr because the config pins the connection IP while keeping
+		# the hostname for TLS SNI; probing the hostname alone is a different
+		# test and can fail even when the pinned path works.
+		# Unit separator, not a tab: tab is IFS whitespace, so `read` would
+		# collapse an empty bootstrap and shift dial_addr into the wrong
+		# variable on upstreams that only pin a connection IP.
 		for (i = 1; i <= n; i++)
 			if (addrs[i] != "")
 				print ((utag[i] != "") ? ptag[i] "/" utag[i] : ptag[i]) \
-					"\t" addrs[i] "\t" boots[i]
+					sprintf("%c", 31) addrs[i] sprintf("%c", 31) \
+					boots[i] sprintf("%c", 31) dials[i]
 	}
 	' "$CONFIG_PATH"
 }
@@ -5597,6 +5607,35 @@ probe_json_field() {
 	printf '%s\n' "$pj_value"
 }
 
+# --bootstrap takes a literal ip[:port] and refuses anything else, while
+# configs in the wild carry "223.5.5.5", "223.5.5.5:53" and, in older files,
+# a full URL. Normalise what can be normalised and let the system resolver
+# handle the rest instead of failing the whole probe.
+normalize_bootstrap_addr() {
+	nba_addr="$1"
+	case "$nba_addr" in
+		'') ;;
+		*://*) ;;
+		\[*\]:*) printf '%s\n' "$nba_addr" ;;
+		*:*:*) ;;
+		*:*) printf '%s\n' "$nba_addr" ;;
+		*) printf '%s\n' "$nba_addr:53" ;;
+	esac
+}
+
+# Only feed a literal IP to --dial-addr: it is a connection target, never a
+# hostname, and the CLI rejects anything else. Rejecting shell metacharacters
+# here also keeps the argument safe when rpcd runs under a minimal ash.
+valid_dial_addr() {
+	vda_addr="$1"
+	[ -n "$vda_addr" ] || return 1
+	[ "${#vda_addr}" -le 64 ] || return 1
+	case "$vda_addr" in
+		*[!]0-9A-Fa-f:.]*) return 1 ;;
+	esac
+	return 0
+}
+
 # Probe one upstream with the core itself.
 # Sets cp_status (ok|error), cp_rcode, cp_count, cp_ms, cp_ip and cp_detail.
 # Returns 0 when the probe ran (whatever it concluded), 2 when no core binary is
@@ -5607,6 +5646,7 @@ core_probe_upstream() {
 	cp_boot="$2"
 	cp_qname="$3"
 	cp_qtype="$4"
+	cp_dial="$5"
 	cp_status="error"
 	cp_rcode=""
 	cp_count=""
@@ -5622,24 +5662,16 @@ core_probe_upstream() {
 		cp_detail="cannot create a temporary file"
 		return 1
 	}
-	# --bootstrap takes a literal ip[:port] and refuses anything else, while
-	# configs in the wild carry "223.5.5.5", "223.5.5.5:53" and, in older
-	# files, a full URL. Normalise what can be normalised and let the system
-	# resolver handle the rest instead of failing the whole probe.
-	case "$cp_boot" in
-		'') cp_bs="" ;;
-		*://*) cp_bs="" ;;
-		\[*\]:*) cp_bs="$cp_boot" ;;
-		*:*:*) cp_bs="" ;;
-		*:*) cp_bs="$cp_boot" ;;
-		*) cp_bs="$cp_boot:53" ;;
-	esac
+	cp_bs="$(normalize_bootstrap_addr "$cp_boot")"
 	set -- probe upstream "$cp_addr" \
 		--qname "$cp_qname" --qtype "$cp_qtype" \
 		--timeout 2s --serial-samples 1 \
 		--pipeline-concurrency 1 --pipeline-rounds 1 --json
 	if [ -n "$cp_bs" ]; then
 		set -- "$@" --bootstrap "$cp_bs"
+	fi
+	if [ -n "$cp_dial" ] && valid_dial_addr "$cp_dial"; then
+		set -- "$@" --dial-addr "$cp_dial"
 	fi
 	if "$cp_bin" "$@" >"$cp_tmp" 2>"$cp_tmp.err"; then
 		cp_rc=0
@@ -5769,6 +5801,7 @@ probe_upstream_one() {
 	pu_boot="$3"
 	pu_qname="$4"
 	pu_qtype="$5"
+	pu_dial="$6"
 	pu_status="ok"
 	pu_rcode=""
 	pu_answer=""
@@ -5837,7 +5870,8 @@ probe_upstream_one() {
 
 	if [ "$pu_use_core" = "1" ]; then
 		pu_core_rc=0
-		core_probe_upstream "$pu_addr" "$pu_boot" "$pu_qname" "$pu_qtype" || pu_core_rc=$?
+		core_probe_upstream "$pu_addr" "$pu_boot" "$pu_qname" "$pu_qtype" \
+			"$pu_dial" || pu_core_rc=$?
 		if [ "$pu_core_rc" = "0" ]; then
 			pu_via="core"
 			pu_status="$cp_status"
@@ -5912,6 +5946,7 @@ probe_upstream_one() {
 	printf ',"host":'; json_string "$pu_host"
 	printf ',"port":'; json_string "$pu_port"
 	printf ',"bootstrap":'; json_string "$pu_boot"
+	printf ',"dial_addr":'; json_string "$pu_dial"
 	printf ',"status":'; json_string "$pu_status"
 	printf ',"rcode":'; json_string "$pu_rcode"
 	printf ',"answer":'; json_string "$pu_answer"
@@ -5951,14 +5986,261 @@ emit_upstream_probe() {
 	printf ',"truncated":'; json_bool "$UP_TRUNCATED"
 	printf ',"upstreams":['
 	up_first=1
-	sed -n '1,12p' "$UP_TMP" | while IFS="$(printf '\t')" read -r up_tag up_addr up_boot; do
+	sed -n '1,12p' "$UP_TMP" | while IFS="$(printf '\037')" read -r up_tag up_addr up_boot up_dial; do
 		[ -n "$up_addr" ] || continue
 		[ "$up_first" = "1" ] || printf ','
 		up_first=0
-		probe_upstream_one "$up_tag" "$up_addr" "$up_boot" "$QUERY_NAME" "$QUERY_TYPE"
+		probe_upstream_one "$up_tag" "$up_addr" "$up_boot" "$QUERY_NAME" \
+			"$QUERY_TYPE" "$up_dial"
 	done
 	printf ']}\n'
 	rm -f "$UP_TMP" 2>/dev/null || true
+}
+
+# ===== Full probe with the core itself =====
+# `upstream_probe` above starts with dig and only falls back to the core;
+# this path deliberately always uses `oxidns probe upstream`, so DoQ/DoH3 are
+# tested by the same client that carries traffic and every row carries the
+# core's serial verdict, pipeline verdict, target resolution and recommendation.
+valid_upstream_addr() {
+	vua_addr="$1"
+	[ -n "$vua_addr" ] || return 1
+	[ "${#vua_addr}" -le 512 ] || return 1
+	case "$vua_addr" in
+		*[!]A-Za-z0-9._:/?=\&%+[-]*) return 1 ;;
+	esac
+	return 0
+}
+
+valid_bootstrap_addr() {
+	vba_addr="$1"
+	[ -n "$vba_addr" ] || return 1
+	[ "${#vba_addr}" -le 128 ] || return 1
+	case "$vba_addr" in
+		*[!]A-Za-z0-9._:-]*) return 1 ;;
+	esac
+	return 0
+}
+
+valid_outbound_name() {
+	von_name="$1"
+	[ -n "$von_name" ] || return 1
+	[ "${#von_name}" -le 32 ] || return 1
+	case "$von_name" in
+		*[!A-Za-z0-9_-]*) return 1 ;;
+	esac
+	return 0
+}
+
+# Emit one JSON row from the core's --json report. No human text on stdout:
+# the caller concatenates these rows into an array.
+core_probe_full_one() {
+	cf_addr="$1"
+	cf_tag="$2"
+	cf_dial="$3"
+	cf_boot="$4"
+	cf_out="$5"
+	cf_qname="$6"
+	cf_qtype="$7"
+	# A shell function has no locals here: reset every field so a failed row
+	# cannot inherit the previous upstream's verdict.
+	cf_status="error"
+	cf_detail=""
+	cf_serial_verdict=""
+	cf_pipe_verdict=""
+	cf_pipe_applicable=""
+	cf_pipe_success=""
+	cf_pipe_total=""
+	cf_pipe_timeout=""
+	cf_pipe_mismatch=""
+	cf_ms=""
+	cf_pipe_ms=""
+	cf_rcode=""
+	cf_count=""
+	cf_result_error=""
+	cf_proto=""
+	cf_server=""
+	cf_port=""
+	cf_ip=""
+	cf_source=""
+	cf_reserr=""
+	cf_rec=""
+	cf_tmp="$(mktemp "$TMP_ROOT/oxidns-core-full.XXXXXX" 2>/dev/null)" || return 1
+	cf_bs="$(normalize_bootstrap_addr "$cf_boot")"
+	set -- probe upstream "$cf_addr" \
+		--qname "$cf_qname" --qtype "$cf_qtype" \
+		--timeout 2s --serial-samples 1 \
+		--pipeline-concurrency 4 --pipeline-rounds 1 --json
+	if [ -n "$cf_out" ]; then
+		set -- "$@" -c "$CONFIG_PATH" --outbound "$cf_out"
+	fi
+	if [ -n "$cf_bs" ]; then
+		set -- "$@" --bootstrap "$cf_bs"
+	fi
+	if [ -n "$cf_dial" ] && valid_dial_addr "$cf_dial"; then
+		set -- "$@" --dial-addr "$cf_dial"
+	fi
+	if "$(core_probe_bin)" "$@" >"$cf_tmp" 2>"$cf_tmp.err"; then
+		cf_rc=0
+	else
+		cf_rc=$?
+	fi
+	cf_verdict="$(probe_json_field "$cf_tmp" '@.serial.verdict')"
+	if [ "$cf_rc" -ne 0 ] && [ -z "$cf_verdict" ]; then
+		cf_msg="$(tr -d '\r' <"$cf_tmp.err" 2>/dev/null |
+			grep -m1 -v '^[[:space:]]*$' | cut -c1-200 || true)"
+		case "$cf_msg" in
+			*'unrecognized subcommand'*|*'unexpected argument'*)
+				cf_detail="the installed core has no probe command (OxiDNS 1.7.1 or newer is required)" ;;
+			*panicked*)
+				cf_detail="the core probe crashed while resolving the upstream host" ;;
+			*) cf_detail="${cf_msg:-the core probe failed}" ;;
+		esac
+		rm -f "$cf_tmp" "$cf_tmp.err" 2>/dev/null || true
+	else
+		if [ "$cf_verdict" = "reachable" ]; then
+			cf_status="ok"
+		fi
+		cf_serial_verdict="$cf_verdict"
+		cf_pipe_verdict="$(probe_json_field "$cf_tmp" '@.pipeline.verdict')"
+		cf_pipe_applicable="$(probe_json_field "$cf_tmp" '@.pipeline.applicable')"
+		cf_pipe_success="$(probe_json_field "$cf_tmp" '@.pipeline.success_count')"
+		cf_pipe_total="$(probe_json_field "$cf_tmp" '@.pipeline.total_queries')"
+		cf_pipe_timeout="$(probe_json_field "$cf_tmp" '@.pipeline.timeout_count')"
+		cf_pipe_mismatch="$(probe_json_field "$cf_tmp" '@.pipeline.mismatch_count')"
+		cf_ms="$(probe_json_field "$cf_tmp" '@.serial.average_latency_ms')"
+		cf_pipe_ms="$(probe_json_field "$cf_tmp" '@.pipeline.average_latency_ms')"
+		cf_rcode="$(probe_json_field "$cf_tmp" '@.serial.results[0].rcode')"
+		cf_count="$(probe_json_field "$cf_tmp" '@.serial.results[0].answer_count')"
+		cf_result_error="$(probe_json_field "$cf_tmp" '@.serial.results[0].error')"
+		cf_proto="$(probe_json_field "$cf_tmp" '@.target.protocol')"
+		cf_server="$(probe_json_field "$cf_tmp" '@.target.server_name')"
+		cf_port="$(probe_json_field "$cf_tmp" '@.target.port')"
+		cf_ip="$(probe_json_field "$cf_tmp" '@.target.resolved_ip')"
+		cf_source="$(probe_json_field "$cf_tmp" '@.target.resolution_source')"
+		cf_reserr="$(probe_json_field "$cf_tmp" '@.target.resolution_error')"
+		cf_rec="$(probe_json_field "$cf_tmp" '@.recommendation' | cut -c1-300)"
+		rm -f "$cf_tmp" "$cf_tmp.err" 2>/dev/null || true
+		if [ "$cf_status" = "error" ]; then
+			if [ -n "$cf_result_error" ]; then
+				cf_detail="$cf_result_error"
+			elif [ -n "$cf_reserr" ]; then
+				cf_detail="cannot resolve the upstream host: $cf_reserr"
+			else
+				cf_detail="$cf_rec"
+			fi
+		else
+			cf_detail="$cf_rec"
+		fi
+	fi
+	printf '{"tag":'; json_string "$cf_tag"
+	printf ',"addr":'; json_string "$cf_addr"
+	printf ',"dial_addr":'; json_string "$cf_dial"
+	printf ',"bootstrap":'; json_string "$cf_boot"
+	printf ',"outbound":'; json_string "$cf_out"
+	printf ',"status":'; json_string "$cf_status"
+	printf ',"protocol":'; json_string "$cf_proto"
+	printf ',"server_name":'; json_string "$cf_server"
+	printf ',"port":'; json_string "$cf_port"
+	printf ',"resolved_ip":'; json_string "$cf_ip"
+	printf ',"resolution_source":'; json_string "$cf_source"
+	printf ',"serial_verdict":'; json_string "$cf_serial_verdict"
+	printf ',"pipeline_verdict":'; json_string "$cf_pipe_verdict"
+	printf ',"pipeline_applicable":'; json_bool "$([ "$cf_pipe_applicable" = "true" ] && printf 1 || printf 0)"
+	printf ',"pipeline_success":'; json_string "$cf_pipe_success"
+	printf ',"pipeline_total":'; json_string "$cf_pipe_total"
+	printf ',"pipeline_timeouts":'; json_string "$cf_pipe_timeout"
+	printf ',"pipeline_mismatches":'; json_string "$cf_pipe_mismatch"
+	printf ',"rcode":'; json_string "$cf_rcode"
+	printf ',"answer_count":'; json_string "$cf_count"
+	printf ',"latency_ms":'; json_string "$cf_ms"
+	printf ',"pipeline_latency_ms":'; json_string "$cf_pipe_ms"
+	printf ',"recommendation":'; json_string "$cf_rec"
+	printf ',"detail":'; json_string "$cf_detail"
+	printf '}'
+}
+
+emit_core_probe() {
+	INPUT="$(cat)"
+	CPF_QNAME="$(input_value qname "$INPUT")"
+	[ -n "$CPF_QNAME" ] || CPF_QNAME="example.com"
+	CPF_QTYPE="$(input_value qtype "$INPUT")"
+	[ -n "$CPF_QTYPE" ] || CPF_QTYPE="A"
+	case "$CPF_QNAME" in
+		''|*[!A-Za-z0-9.-]*) json_error "invalid_query" "qname must contain only letters, digits, dots and hyphens"; return 1 ;;
+	esac
+	[ "${#CPF_QNAME}" -le 253 ] || { json_error "invalid_query" "qname is too long"; return 1; }
+	case "$CPF_QTYPE" in
+		A|AAAA) ;;
+		*) json_error "invalid_query" "qtype must be A or AAAA"; return 1 ;;
+	esac
+	CPF_ADDR="$(input_value addr "$INPUT")"
+	CPF_DIAL="$(input_value dial_addr "$INPUT")"
+	CPF_BOOT="$(input_value bootstrap "$INPUT")"
+	CPF_OUT="$(input_value outbound "$INPUT")"
+	[ -n "$CPF_ADDR" ] && ! valid_upstream_addr "$CPF_ADDR" && {
+		json_error "invalid_address" "addr is not a valid upstream address"; return 1
+	}
+	[ -n "$CPF_DIAL" ] && ! valid_dial_addr "$CPF_DIAL" && {
+		json_error "invalid_address" "dial_addr must be a literal IP"; return 1
+	}
+	[ -n "$CPF_BOOT" ] && ! valid_bootstrap_addr "$CPF_BOOT" && {
+		json_error "invalid_address" "bootstrap must be an IP or host with an optional port"; return 1
+	}
+	[ -n "$CPF_OUT" ] && ! valid_outbound_name "$CPF_OUT" && {
+		json_error "invalid_address" "outbound must be a profile name"; return 1
+	}
+	command -v jsonfilter >/dev/null 2>&1 || {
+		json_error "dependency_missing" "jsonfilter is not installed"; return 1
+	}
+	core_probe_bin >/dev/null 2>&1 || {
+		json_error "core_missing" "the OxiDNS core is not installed"; return 1
+	}
+	load_settings
+	CPF_LIMIT="$(input_value limit "$INPUT")"
+	[ -n "$CPF_LIMIT" ] || CPF_LIMIT=12
+	case "$CPF_LIMIT" in
+		''|*[!0-9]*) CPF_LIMIT=12 ;;
+	esac
+	[ "$CPF_LIMIT" -ge 1 ] 2>/dev/null || CPF_LIMIT=12
+	[ "$CPF_LIMIT" -le 24 ] 2>/dev/null || CPF_LIMIT=24
+
+	CPF_TMP="$(mktemp "$TMP_ROOT/oxidns-core-full-upstreams.XXXXXX" 2>/dev/null)" || {
+		json_error "temp_unavailable" "cannot create a temporary file"; return 1
+	}
+	if [ -n "$CPF_ADDR" ]; then
+		CPF_MODE="address"
+		CPF_TOTAL=1
+		printf '%s\037%s\037%s\037%s\n' \
+			'manual' "$CPF_ADDR" "$CPF_BOOT" "$CPF_DIAL" > "$CPF_TMP"
+	else
+		CPF_MODE="config"
+		if ! config_upstreams > "$CPF_TMP" 2>/dev/null; then
+			rm -f "$CPF_TMP" 2>/dev/null || true
+			json_error "config_unavailable" "config.yaml could not be read"
+			return 1
+		fi
+		CPF_TOTAL="$(wc -l < "$CPF_TMP" 2>/dev/null | awk '{ print $1 + 0 }')"
+	fi
+	CPF_TRUNCATED=0
+	[ "$CPF_TOTAL" -gt "$CPF_LIMIT" ] && CPF_TRUNCATED=1
+	printf '{"ok":true,"mode":'; json_string "$CPF_MODE"
+	printf ',"qname":'; json_string "$CPF_QNAME"
+	printf ',"qtype":'; json_string "$CPF_QTYPE"
+	printf ',"total":%s' "$CPF_TOTAL"
+	printf ',"limit":%s' "$CPF_LIMIT"
+	printf ',"truncated":'; json_bool "$CPF_TRUNCATED"
+	printf ',"upstreams":['
+	cpf_first=1
+	sed -n "1,${CPF_LIMIT}p" "$CPF_TMP" | while IFS="$(printf '\037')" read -r cpf_tag cpf_addr cpf_boot cpf_dial; do
+		[ -n "$cpf_addr" ] || continue
+		[ "$cpf_first" = "1" ] || printf ','
+		cpf_first=0
+		core_probe_full_one "$cpf_addr" "$cpf_tag" "$cpf_dial" \
+			"$cpf_boot" "$CPF_OUT" "$CPF_QNAME" "$CPF_QTYPE"
+	done
+	printf ']}\n'
+	rm -f "$CPF_TMP" 2>/dev/null || true
 }
 
 case "${1:-}" in
@@ -6003,7 +6285,8 @@ case "${1:-}" in
 		printf '"credentials_reveal":{},'
 		printf '"credentials_migrate":{"username":"string"},'
 		printf '"credentials_clear":{},'
-		printf '"upstream_probe":{"qname":"string","qtype":"string"}'
+		printf '"upstream_probe":{"qname":"string","qtype":"string"},'
+		printf '"core_probe":{"qname":"string","qtype":"string","addr":"string","dial_addr":"string","bootstrap":"string","outbound":"string","limit":"number"}'
 		printf '}\n'
 		;;
 	call)
@@ -6127,6 +6410,9 @@ case "${1:-}" in
 				;;
 			upstream_probe)
 				emit_upstream_probe
+				;;
+			core_probe)
+				emit_core_probe
 				;;
 			*)
 				json_error "unknown_method" "unknown RPC method"

@@ -17,18 +17,38 @@ var callUpstreamProbe = rpc.declare({
 	expect: {}
 });
 
+var callCoreProbe = rpc.declare({
+	object: 'luci.oxidns',
+	method: 'core_probe',
+	params: [ 'qname', 'qtype', 'addr', 'dial_addr', 'bootstrap', 'outbound', 'limit' ],
+	expect: {}
+});
+
 var BACKEND_ERRORS = {
 	log_read_failed: _('The system log could not be read.'),
 	invalid_query: _('Enter a domain name and choose A or AAAA.'),
 	temp_unavailable: _('The router could not create a temporary probe file.'),
 	dependency_missing: _('A required probe command is missing.'),
-	rpc_unavailable: _('The LuCI backend is unavailable.')
+	rpc_unavailable: _('The LuCI backend is unavailable.'),
+	core_missing: _('The OxiDNS core is not installed.'),
+	invalid_address: _('The upstream, dial, bootstrap or outbound value is invalid.'),
+	config_unavailable: _('The configuration file could not be read.')
 };
 
 var PROBE_STATUS = {
 	ok: _('Responded'),
 	error: _('Failed'),
 	unsupported: _('Not probeable')
+};
+
+var CORE_VERDICT = {
+	reachable: _('Reachable'),
+	unreachable: _('Unreachable'),
+	supported: _('Supported'),
+	unsupported: _('Unsupported'),
+	unstable: _('Unstable'),
+	inconclusive: _('Inconclusive'),
+	not_applicable: _('Not applicable')
 };
 
 var state = {
@@ -608,6 +628,95 @@ function runUpstreamProbe() {
 	});
 }
 
+function coreVerdict(value) {
+	return CORE_VERDICT[value] || value || '';
+}
+
+function renderCoreProbeResults(result) {
+	var host = document.getElementById('oxidns-core-probe-results');
+	if (!host)
+		return;
+	host.textContent = '';
+	if (!result || result.ok === false) {
+		probeText('oxidns-core-probe-status', backendMessage(result, _('Core probe failed')));
+		return;
+	}
+	if (!result.upstreams || !result.upstreams.length) {
+		probeText('oxidns-core-probe-status', _('No upstream servers were found in config.yaml.'));
+		return;
+	}
+	var summary = _('Probed %s upstreams with the core (%s / %s).').format(
+		String(result.total || result.upstreams.length), result.qname, result.qtype);
+	if (result.truncated)
+		summary += ' ' + _('Only the first %s are shown.').format(String(result.limit || 12));
+	probeText('oxidns-core-probe-status', summary);
+
+	var rows = [E('div', { 'class': 'tr cbi-section-table-titles' }, [
+		probeCell(_('Forwarder')),
+		probeCell(_('Upstream')),
+		probeCell(_('Protocol')),
+		probeCell(_('Serial')),
+		probeCell(_('Pipeline')),
+		probeCell(_('Rcode/Answers')),
+		probeCell(_('Resolved IP')),
+		probeCell(_('Latency')),
+		probeCell(_('Recommendation'))
+	])];
+	result.upstreams.forEach(function(item) {
+		var color = item.status === 'ok' ? '#2f6b4f'
+			: item.status === 'error' ? '#a32d2d' : '#9a5b00';
+		var pipeline = coreVerdict(item.pipeline_verdict);
+		if (item.pipeline_success && item.pipeline_total)
+			pipeline += ' (%s/%s)'.format(item.pipeline_success, item.pipeline_total);
+		var rcode = item.rcode || '';
+		if (item.answer_count)
+			rcode = (rcode ? rcode + ' / ' : '') + item.answer_count;
+		var resolved = item.resolved_ip || '';
+		if (item.resolution_source)
+			resolved = (resolved ? resolved + ' ' : '') + '(' + item.resolution_source + ')';
+		var latency = item.latency_ms ? '%s ms'.format(item.latency_ms) : '';
+		if (item.pipeline_latency_ms)
+			latency = (latency ? latency + ' / ' : '') + '%s ms'.format(item.pipeline_latency_ms);
+		var detail = item.detail || item.recommendation || '';
+		if (item.pipeline_timeouts && item.pipeline_timeouts !== '0')
+			detail = (detail ? detail + '; ' : '') +
+				_('%s pipeline timeouts').format(item.pipeline_timeouts);
+		if (item.pipeline_mismatches && item.pipeline_mismatches !== '0')
+			detail = (detail ? detail + '; ' : '') +
+				_('%s pipeline mismatches').format(item.pipeline_mismatches);
+		rows.push(E('div', { 'class': 'tr' }, [
+			probeCell(item.tag || ''),
+			probeCell(item.addr || ''),
+			probeCell(item.protocol || ''),
+			probeCell(coreVerdict(item.serial_verdict), 'color: ' + color),
+			probeCell(pipeline),
+			probeCell(rcode),
+			probeCell(resolved),
+			probeCell(latency),
+			probeCell(detail)
+		]));
+	});
+	host.appendChild(E('div', { 'class': 'table cbi-section-table' }, rows));
+}
+
+function runCoreProbe() {
+	probeText('oxidns-core-probe-status', _('Probing with the core...'));
+	var host = document.getElementById('oxidns-core-probe-results');
+	if (host)
+		host.textContent = '';
+	return Promise.resolve(callCoreProbe(
+		probeValue('oxidns-core-qname') || 'example.com',
+		probeValue('oxidns-core-qtype') || 'A',
+		probeValue('oxidns-core-addr'),
+		probeValue('oxidns-core-dial'),
+		probeValue('oxidns-core-bootstrap'),
+		probeValue('oxidns-core-outbound'),
+		Number(probeValue('oxidns-core-limit')) || 12
+	)).then(renderCoreProbeResults).catch(function(err) {
+		renderCoreProbeResults({ ok: false, code: err && err.code });
+	});
+}
+
 return view.extend({
 	load: function() {
 		return Promise.resolve({
@@ -637,6 +746,71 @@ return view.extend({
 			E('h2', {}, _('OxiDNS Logs')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('View recent OxiDNS entries from OpenWrt logread. Use the filters to narrow down entries by keyword, plugin, query type or response code.')),
+			E('h3', { 'id': 'core-probe' }, _('Core probe (full)')),
+			E('div', { 'class': 'cbi-map-descr' },
+				_('Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, resolved IP, RCODE, answer count, latency and the core recommendation. Every upstream uses its dial_addr, bootstrap and outbound profile from config.yaml, including DoQ and DoH3.')),
+			E('div', { 'class': 'cbi-section' }, [
+				E('div', {
+					'class': 'cbi-button-row',
+					'style': 'display: flex; flex-wrap: wrap; gap: .5em; margin-bottom: 1em;'
+				}, [
+					E('label', {}, _('Domain')),
+					E('input', {
+						'id': 'oxidns-core-qname',
+						'class': 'cbi-input-text',
+						'type': 'text',
+						'value': 'example.com'
+					}),
+					E('label', {}, _('Type')),
+					E('select', { 'id': 'oxidns-core-qtype', 'class': 'cbi-input-select' }, [
+						E('option', { 'value': 'A' }, 'A'),
+						E('option', { 'value': 'AAAA' }, 'AAAA')
+					]),
+					E('label', {}, _('Upstream address')),
+					E('input', {
+						'id': 'oxidns-core-addr',
+						'class': 'cbi-input-text',
+						'type': 'text',
+						'placeholder': _('Empty: probe every upstream in config.yaml')
+					}),
+					E('label', {}, _('Dial address (optional)')),
+					E('input', {
+						'id': 'oxidns-core-dial',
+						'class': 'cbi-input-text',
+						'type': 'text'
+					}),
+					E('label', {}, _('Bootstrap (optional)')),
+					E('input', {
+						'id': 'oxidns-core-bootstrap',
+						'class': 'cbi-input-text',
+						'type': 'text'
+					}),
+					E('label', {}, _('Outbound profile (optional)')),
+					E('input', {
+						'id': 'oxidns-core-outbound',
+						'class': 'cbi-input-text',
+						'type': 'text'
+					}),
+					E('label', {}, _('Max upstreams')),
+					E('select', { 'id': 'oxidns-core-limit', 'class': 'cbi-input-select' }, [
+						E('option', { 'value': '8' }, '8'),
+						E('option', { 'value': '12', 'selected': 'selected' }, '12'),
+						E('option', { 'value': '24' }, '24')
+					]),
+					E('button', {
+						'id': 'oxidns-core-run',
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-action',
+						'click': function(ev) { ev.preventDefault(); return runCoreProbe(); }
+					}, _('Run core probe'))
+				]),
+				E('div', {
+					'id': 'oxidns-core-probe-status',
+					'aria-live': 'polite',
+					'style': 'margin-bottom: .75em;'
+				}),
+				E('div', { 'id': 'oxidns-core-probe-results' })
+			]),
 			E('h3', { 'id': 'upstream-probe' }, _('Upstream probe')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Read every forward upstream from config.yaml and query it directly. UDP, TCP, DoT and DoH show answers, TTL and latency; DoQ and DoH3 are probed by the OxiDNS core itself, which reports the verdict, answer count and latency.')),

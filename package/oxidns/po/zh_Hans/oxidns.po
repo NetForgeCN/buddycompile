@@ -1216,3 +1216,93 @@ msgstr "默认 release tag 地址由固件内置的 SHA-256 pin 保护并始终�
 msgid "The core upload setting is invalid."
 msgstr "内核上传设置无效。"
 
+msgid "The OxiDNS core is not installed."
+msgstr "OxiDNS 内核未安装。"
+
+msgid "The upstream, dial, bootstrap or outbound value is invalid."
+msgstr "上游地址、连接地址、Bootstrap 或出站配置无效。"
+
+msgid "The configuration file could not be read."
+msgstr "配置文件无法读取。"
+
+msgid "Reachable"
+msgstr "可达"
+
+msgid "Unreachable"
+msgstr "不可达"
+
+msgid "Supported"
+msgstr "支持"
+
+msgid "Unsupported"
+msgstr "不支持"
+
+msgid "Unstable"
+msgstr "不稳定"
+
+msgid "Inconclusive"
+msgstr "无法判定"
+
+msgid "Not applicable"
+msgstr "不适用"
+
+msgid "Core probe failed"
+msgstr "内核探测失败"
+
+msgid "Probed %s upstreams with the core (%s / %s)."
+msgstr "已使用内核探测 %s 个上游（%s / %s）。"
+
+msgid "Only the first %s are shown."
+msgstr "仅显示前 %s 个。"
+
+msgid "Serial"
+msgstr "串行基线"
+
+msgid "Pipeline"
+msgstr "并发管线"
+
+msgid "Rcode/Answers"
+msgstr "响应码/答案数"
+
+msgid "Resolved IP"
+msgstr "解析 IP"
+
+msgid "Recommendation"
+msgstr "建议"
+
+msgid "%s pipeline timeouts"
+msgstr "%s 次管线超时"
+
+msgid "%s pipeline mismatches"
+msgstr "%s 次管线响应错配"
+
+msgid "Probing with the core..."
+msgstr "正在使用内核探测…"
+
+msgid "Core probe (full)"
+msgstr "内核完整探测"
+
+msgid "Always probes with the OxiDNS core itself: serial baseline, pipeline verdict, resolved IP, RCODE, answer count, latency and the core recommendation. Every upstream uses its dial_addr, bootstrap and outbound profile from config.yaml, including DoQ and DoH3."
+msgstr "始终使用 OxiDNS 内核自身的探测：串行基线、并发管线结论、解析 IP、响应码、答案数、延迟以及内核建议。每个上游都会使用 config.yaml 中的 dial_addr、bootstrap 和出站配置，DoQ / DoH3 同样覆盖。"
+
+msgid "Upstream address"
+msgstr "上游地址"
+
+msgid "Empty: probe every upstream in config.yaml"
+msgstr "留空：探测 config.yaml 中的全部上游"
+
+msgid "Dial address (optional)"
+msgstr "连接地址（可选）"
+
+msgid "Bootstrap (optional)"
+msgstr "Bootstrap（可选）"
+
+msgid "Outbound profile (optional)"
+msgstr "出站配置（可选）"
+
+msgid "Max upstreams"
+msgstr "上游数量上限"
+
+msgid "Run core probe"
+msgstr "运行内核探测"
+
