@@ -154,6 +154,22 @@ else
 		bad "failed for the wrong reason: $(tail -n 1 "$work/log6")"
 fi
 
+# --- 9b. an output that normalises back onto the input is refused ----------
+# `artifacts/../artifacts` is a different STRING but the same directory, and
+# the script wipes OUT before reading SRC. String comparison alone used to let
+# this through and delete the whole artifact tree.
+if sh "$KIT_DIR/scripts/release-assets.sh" "$work/artifacts" \
+	"$work/artifacts/../artifacts" > "$work/log5b" 2>&1; then
+	bad "allowed an output path that normalises onto the input"
+else
+	grep -q 'must differ' "$work/log5b" &&
+		ok "refuses a ../ alias of the input directory" ||
+		bad "failed for the wrong reason: $(tail -n 1 "$work/log5b")"
+fi
+[ -f "$work/artifacts/openwrt-x86-64-generic.manifest" ] &&
+	ok "the input tree survived the rejected run" ||
+	bad "the rejected run deleted the input tree"
+
 # --- 10. a tampered file is caught before publishing --------------------
 cp -a "$out" "$work/tampered"
 printf 'changed after hashing\n' >> "$work/tampered/openwrt-x86-64-generic.manifest"

@@ -30,6 +30,11 @@ check "geodata pins are 64-hex" \
   "grep -Eq '^GEOIP_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk && grep -Eq '^GEOSITE_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk"
 check "geodata package points at NetForgeCN" \
   "grep -q 'NetForgeCN/v2ray-rules-dat' package/net/v2ray-geodata/Makefile"
+# The data source is GPL-3.0 (geosite) / CC-BY-SA-4.0 (geoip), exactly as
+# NetForgeCN/Loyalsoldier's own packaging layer declares it. An earlier
+# LICENSE:=MIT understated the obligations on the data we redistribute.
+check "geodata license matches the upstream rule set" \
+  "grep -Fqx 'PKG_LICENSE:=CC-BY-SA-4.0 AND GPL-3.0' package/net/v2ray-geodata/Makefile && ! grep -q 'LICENSE:=MIT' package/net/v2ray-geodata/Makefile && test -f package/net/v2ray-geodata/NOTICE"
 check "virtual provides preserved" \
   "grep -q 'PROVIDES:=@v2ray-geodata @xray-geodata @xray-geoip' package/net/v2ray-geodata/Makefile"
 check "no build-time latest URL" \
@@ -48,11 +53,12 @@ check "four daeuniverse Makefiles present" \
   "test -f package/daeuniverse/luci-app-daeuniverse/Makefile && test -f package/daeuniverse/i18n/Makefile && test -f package/daeuniverse/honk/Makefile && test -f package/daeuniverse/dae/Makefile"
 # OpenWrt include/scan.awk deduplicates scanned package dirs by basename. Two
 # package Makefiles in dirs sharing a basename means one is silently dropped
-# from menuconfig (this happened to luci-app-lucky/lucky). Only Makefiles that
-# actually call BuildPackage/KernelPackage are scanned; kmod src/ Makefiles
-# are not, so exclude those.
-check "no duplicate scanned package basenames" \
-  "test -z \"\$(find package -name Makefile -exec grep -lE 'call (BuildPackage|KernelPackage)' {} \; | xargs -n1 dirname | xargs -n1 basename | sort | uniq -d)\""
+# from menuconfig (this happened to luci-app-lucky/lucky). LuCI apps do NOT
+# call BuildPackage themselves -- luci.mk does it for them -- so the old
+# BuildPackage-only pattern missed exactly the class of package that collided.
+# Include both forms; kmod src/ Makefiles match neither and stay excluded.
+check "no duplicate scanned package basenames (BuildPackage and luci.mk)" \
+  "test -z \"\$(find package -name Makefile -exec grep -lE 'call (BuildPackage|KernelPackage)|include .*luci[.]mk' {} \; | xargs -n1 dirname | xargs -n1 basename | sort | uniq -d)\""
 check "lucky frontend dir is luci-app-lucky, core nested inside" \
   "test -f package/luci-app-lucky/Makefile && test -f package/luci-app-lucky/lucky/Makefile && test ! -e package/lucky"
 check "pulse self-hosted snapshot present with correct dir name" \
@@ -131,13 +137,20 @@ check "CI caches dl, staging_dir and ccache" \
 # "whatever is newest" regardless of source tree or config.
 check "every cache key is bound to the pinned commit" \
   "test \$(grep -c 'steps.pin.outputs.commit' .github/workflows/build.yml) -ge 6"
-check "staging and ccache fallbacks stay inside the same commit" \
+# The old filter split each line on '-' and only looked at lines whose first
+# token was staging/ccache -- which are the restore-keys VALUE lines. The
+# `key:` lines were skipped entirely, so deleting the commit from a primary
+# key passed this check. Assert both the keys and their fallbacks.
+check "staging and ccache keys AND fallbacks stay inside the same commit" \
   "python3 - <<'EOF'
-import pathlib
-bad = [l.rstrip() for l in pathlib.Path('.github/workflows/build.yml').read_text().splitlines()
-       if l.strip().split('-')[0] in ('staging', 'ccache')
-       and 'commit' not in l and 'restore-keys' not in l]
-raise SystemExit(1 if bad else 0)
+import pathlib, re, sys
+lines = pathlib.Path('.github/workflows/build.yml').read_text().splitlines()
+primary = [l for l in lines if re.match(r'\s*key:\s*(staging|ccache)-', l)]
+fallbacks = [l for l in lines if re.match(r'\s+(staging|ccache)-', l)]
+bad = [l.rstrip() for l in primary + fallbacks if 'steps.pin.outputs.commit' not in l]
+if len(primary) < 2 or bad:
+    print('missing/unsafe cache keys:', bad or 'no primary keys', file=sys.stderr)
+    raise SystemExit(1)
 EOF"
 
 # --- workflows ------------------------------------------------------------
@@ -196,8 +209,18 @@ check "tools/install failures are surfaced" \
   "! grep -q 'tools/install >/dev/null 2>&1 || true' scripts/04-build.sh && ! grep -q 'tools/install) || true' .github/workflows/build.yml"
 check "the cp shim cannot be skipped silently" \
   "! grep -qE 'install_cp_shim[^|]*\|\|[[:space:]]*echo' scripts/prepare.sh scripts/04-build.sh && grep -q '检测到 uutils cp' scripts/prepare.sh"
-check "both defconfig call sites restore the previous config" \
-  "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh"
+check "all three defconfig call sites restore the previous config" \
+  "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh && grep -q '_restore_config' scripts/03-config.sh"
+check "CI runs every package's own static checks (including lucky)" \
+  "for p in 'package/oxidns/scripts/check.sh' 'package/hevsocks5/scripts/check.sh' 'package/luci-app-lucky/scripts/check.sh' 'package/luci-app-lucky/scripts/verify-bundle.py'; do grep -Fq \"\$p\" .github/workflows/check.yml || exit 1; done"
+# Calling the full prepare.sh here purges tmp/info right before a parallel
+# make; 04-build.sh only re-installs the shim. CI and the local build must agree.
+check "CI reinstalls only the cp shim after tools/install" \
+  "grep -q 'install_cp_shim' .github/workflows/build.yml && ! grep -A20 'tools/install 后重装 cp 垫片' .github/workflows/build.yml | grep -Fq 'sh scripts/prepare.sh'"
+check "CI download retries serially like the local build" \
+  "grep -Fq 'make -j1 V=s download' .github/workflows/build.yml"
+check "auto-generated commit messages are in Chinese" \
+  "! grep -qE 'git commit -m \"chore: [A-Za-z]' .github/workflows/pin.yml scripts/update-build.sh"
 
 # --- host dependencies -----------------------------------------------------
 # honk and dae are re-packed from upstream apks, so the toolchain upstream needs
@@ -257,6 +280,13 @@ check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh
   "sh scripts/test-openwrt-pin.sh"
 check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
   "sh scripts/test-sync-restore.sh"
+check "03-config.sh restores .config when defconfig dies (test-config-restore.sh)" \
+  "sh scripts/test-config-restore.sh"
+# The image installs geoip/geosite from the pinned rule release; OxiDNS's
+# LuCI page builds its default URL + mandatory digest from runtime-pins.json.
+# If they drift, pressing "update" downgrades the router to an older rule set.
+check "geodata pin and OxiDNS runtime trust root stay in sync (test-geodata-sync.py)" \
+  "python3 scripts/test-geodata-sync.py"
 # kconfig's package-metadata diagnostics (prosody's missing lua*5.4 deps, the
 # luci-app-weechat recursive dependency) are upstream, inert, and printed on
 # every run. Each defconfig call site sends both streams to a log; the console

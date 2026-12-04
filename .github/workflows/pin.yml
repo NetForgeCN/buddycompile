@@ -63,11 +63,11 @@ jobs:
           fi
           # Split commit message by what changed, so the log stays readable.
           if ! cmp -s "$RUNNER_TEMP/dae-pins.before" pins/daeuniverse.mk; then
-            git commit -m "chore: vendor new daeuniverse release binaries"
+            git commit -m "chore: 同步 daeuniverse 官方 release 的 vendor 二进制"
           elif ! git diff --cached --quiet -- package manifest/upstream.lock; then
-            git commit -m "chore: sync vendored source packages from upstream"
+            git commit -m "chore: 同步上游源码快照"
           else
-            git commit -m "chore: refresh geodata pins"
+            git commit -m "chore: 刷新 geodata 规则 pin"
           fi
           # A human push can land while this job runs. A bare `git push` then
           # exits non-zero and the whole refresh is thrown away, so rebase and

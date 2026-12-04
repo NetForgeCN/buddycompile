@@ -25,7 +25,42 @@ OUT=${2:?usage: release-assets.sh <artifacts-dir> <out-dir>}
 case "$OUT" in
 	/ | /*/) echo "release-assets: refusing to use '$OUT' as the output" >&2; exit 1 ;;
 esac
+[ ! -L "$OUT" ] || {
+	echo "release-assets: refusing to use a symlink as the output" >&2
+	exit 1
+}
 [ "$SRC" != "$OUT" ] || {
+	echo "release-assets: input and output must differ" >&2
+	exit 1
+}
+
+# String comparison is not enough: `artifacts/../artifacts` is a different
+# string but the SAME directory, and `rm -rf "$OUT"` would destroy the input.
+# Canonicalise both sides and reject an output that contains or is contained
+# by the input. `pwd -P` on OUT's parent folds symlinks and `..` even when OUT
+# itself does not exist yet (the usual case).
+canonical() {
+	case "$1" in
+		/*) _p=$1 ;;
+		*)  _p=$PWD/$1 ;;
+	esac
+	_d=$(dirname "$_p")
+	_b=$(basename "$_p")
+	if _c=$(cd "$_d" 2>/dev/null && pwd -P); then
+		printf '%s/%s\n' "$_c" "$_b"
+	else
+		printf '%s\n' "$_p"
+	fi
+}
+SRC_ABS=$(cd "$SRC" && pwd -P)
+OUT_ABS=$(canonical "$OUT")
+case "$OUT_ABS/" in
+	"$SRC_ABS"/*) echo "release-assets: input and output must differ (output is inside the input)" >&2; exit 1 ;;
+esac
+case "$SRC_ABS/" in
+	"$OUT_ABS"/*) echo "release-assets: input and output must differ (output is an ancestor of the input)" >&2; exit 1 ;;
+esac
+[ "$SRC_ABS" != "$OUT_ABS" ] || {
 	echo "release-assets: input and output must differ" >&2
 	exit 1
 }

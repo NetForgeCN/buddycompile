@@ -118,7 +118,13 @@ def pinned_commit(repo: str, text: str) -> str:
 
 
 def branch_head(repo: str, branch: str) -> str:
-    return fetch(f"https://api.github.com/repos/{repo}/commits/{branch}", auth=True)["sha"]
+    # The value is written into manifest/upstream.lock AND interpolated into a
+    # tarball URL, so an unexpected/odd API response would otherwise poison
+    # both. lib-pins.sh validates the OpenWrt pin; do the same here.
+    sha = fetch(f"https://api.github.com/repos/{repo}/commits/{branch}", auth=True)["sha"]
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise RuntimeError(f"{repo}@{branch}: unexpected commit sha {sha!r}")
+    return sha
 
 
 def extract_subtree(tarball: bytes, subdir: str, skip: set[str], into: pathlib.Path) -> int:

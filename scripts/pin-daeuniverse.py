@@ -50,12 +50,31 @@ PATTERNS = {
 }
 
 
+class _ApiAuthRedirect(urllib.request.HTTPRedirectHandler):
+    """Drop Authorization on cross-host redirects.
+
+    The other two pin scripts already do this. urlopen's default opener
+    forwards request headers on redirect, so a release asset redirect to
+    objects.githubusercontent.com would otherwise carry this repo's token.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not newurl.startswith("https://api.github.com/"):
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+_OPENER = urllib.request.build_opener(_ApiAuthRedirect())
+
+
 def fetch(url: str, *, auth: bool = False) -> bytes:
     headers = dict(UA)
     if auth and os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=180) as resp:
+    with _OPENER.open(req, timeout=180) as resp:
         data = resp.read(MAX + 1)
     if len(data) > MAX:
         raise RuntimeError(f"response too large: {url}")
@@ -75,8 +94,11 @@ def semantic_key(key: str, name: str) -> tuple:
     if not m:
         return ()
     if key in ("HONK", "DAE"):
-        # groups: (YYYY.MM.DD, short hash, rN)
-        return (m.group(1), m.group(2), int(m.group(3)))
+        # groups: (YYYY.MM.DD, short hash, rN). The release NUMBER is the
+        # authoritative build sequence; the hash is only a tie-breaker. Putting
+        # the hash second (old behaviour) let a lexically larger hash beat a
+        # newer -rN built on the same day.
+        return (m.group(1), int(m.group(3)), m.group(2))
     # LUCI "2.0.0-r2" / I18N "26.332.28733.2c55e81": compare numeric runs.
     return tuple(int(x) for x in re.findall(r"\d+", m.group(1)))
 
@@ -93,7 +115,13 @@ def check_tag_consistency(tag: str, found: dict[str, tuple[str, str, str]]) -> N
             rf"{key.lower()}_(\d{{4}}\.\d{{2}}\.\d{{2}})_([0-9a-f]+)", tag, re.I
         )
         if not m:
-            continue
+            # Used to `continue`, which silently disabled the whole guard the
+            # moment upstream renamed its tag. A provenance claim we cannot
+            # check must fail the refresh, not be published as DAEU_TAG.
+            raise RuntimeError(
+                f"{key}: release tag {tag!r} has no {key.lower()}_<date>_<hash> "
+                "component; refusing to publish unverifiable provenance"
+            )
         asset = found[key][0]
         am = PATTERNS[key].match(asset)
         if am.group(1) != m.group(1) or not am.group(2).startswith(m.group(2)[:7]):

@@ -28,13 +28,37 @@ cd "$OWRT_DIR"
 # (prosody's missing lua*5.4 deps, luci-app-weechat's recursive dependency) are
 # upstream, printed on every run, and inert. They go to a log file and not to
 # the console; the build output stays readable.
+#
+# A failed or interrupted defconfig can leave .config half-written. The other
+# two call sites (sync.sh, 04-build.sh) restore the pre-defconfig copy; this
+# one used to just return 1, leaving a truncated config that the next
+# `--stage build` would happily read. Keep the successful path byte-for-byte
+# as it was (no extra reconciliation output here), only add the rollback.
 run_defconfig() {
 	_log="$OWRT_DIR/.buddy-defconfig.log"
+	_prev=$(config_snapshot) || _prev=""
+	_restore_config() {
+		if [ -n "$_prev" ] && [ -f "$_prev" ]; then
+			echo "[3/4] defconfig 被中断或失败 —— 正在恢复 .config" >&2
+			if [ -s "$_prev" ]; then
+				cp "$_prev" .config 2>/dev/null || true
+			else
+				# There was no .config before this call; do not leave an
+				# empty file behind pretending to be one.
+				rm -f .config
+			fi
+		fi
+	}
+	trap _restore_config HUP INT TERM
 	if ! make defconfig >"$_log" 2>&1; then
 		echo "[3/4] defconfig 失败，完整输出如下：" >&2
 		sed 's/^/  | /' "$_log" >&2
+		_restore_config
+		trap - HUP INT TERM
 		return 1
 	fi
+	trap - HUP INT TERM
+	[ -z "$_prev" ] || rm -f "$_prev"
 }
 
 _t0=$(now_epoch)
