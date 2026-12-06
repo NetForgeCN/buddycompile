@@ -203,11 +203,11 @@ check "missing PAT skips cross-repo publishing instead of failing the build" \
   "grep -Fq 'available=false' .github/workflows/build.yml && grep -Fq 'if: steps.token.outputs.available' .github/workflows/build.yml"
 check "the PAT is exposed only to the check and upload steps" \
   "python3 scripts/test-workflow-packages.py token-scope"
-check "package releases use a fixed rolling tag on all three repos" \
+check "package releases share the version tag, defaulting to buddy-latest" \
   "python3 scripts/test-workflow-packages.py repos"
 check "tagged release forwards the PAT into the reusable build workflow" \
   "python3 scripts/test-workflow-packages.py secret-call"
-check "firmware build is one clean serial pass without a silent retry" \
+check "firmware build tries parallel first, then a real serial retry" \
   "python3 scripts/test-workflow-packages.py serial-build"
 check "package staging is exercised by its behavioural test" \
   "test -x scripts/publish-packages.sh && sh scripts/test-publish-packages.sh"

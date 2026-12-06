@@ -184,7 +184,7 @@ sh scripts/update-build.sh --refresh ../openwrt 8
 
 ### 3.5 跨库发布 apk
 
-一次编译的产物不只对固件有用：三个自有 LuCI 库需要的 apk 就是这次编译出来的同一批字节。CI 里新增独立的 `publish-packages` job，**每次固件编译成功**都把这批 apk 发到各自仓库的固定 tag `buddy-latest`，滚动更新——三个库不再需要各自跑编译，且发布物与固件内置版本永远一致。
+一次编译的产物不只对固件有用：三个自有 LuCI 库需要的 apk 就是这次编译出来的同一批字节。CI 里新增独立的 `publish-packages` job，**每次固件编译成功**都把这批 apk 发到各自仓库：**打版本 tag 时（如 `v1.0.0`）四个仓库统一使用同一版本 tag**，普通 main 构建则滚动更新固定 tag `buddy-latest`——三个库不再需要各自跑编译，且发布物与固件内置版本永远一致。
 
 **权限模型**：`build` job 保持 `contents: read`；跨库发布 job 同样**不持有** `GITHUB_TOKEN` 写权限，唯一的凭证是 `PACKAGE_PUBLISH_TOKEN` —— 一个细粒度 PAT，只在「探测凭证是否配置」和「上传资产」两个 step 的 env 里出现。`verify.sh` 断言该 job 内没有 `contents: write`、PAT 只出现两次、且 job 不依赖 `inputs.publish`（即每次成功编译都跑，不限打 tag 的发版）。
 
@@ -202,9 +202,9 @@ sh scripts/update-build.sh --refresh ../openwrt 8
 
 **打 tag 发版时的 secret 传递**：`release.yml` 用 `workflow_call` 调 `build.yml`，而 reusable workflow **默认不继承调用方的 secret**——只在 `build.yml` 里引用 `secrets.PACKAGE_PUBLISH_TOKEN` 会是空值，跨库 job 按「未配置」跳过，用户看到的就是「固件 Release 有了、三个库什么都没有」。现在 `build.yml` 在 `on.workflow_call.secrets` 声明该 secret（非必填，普通 push/手动跑不受影响），`release.yml` 用 `secrets: PACKAGE_PUBLISH_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}` 显式转交，`verify.sh` 有断言锁这条链。
 
-**发布构建为什么单线程**：v2.0 第一次编译时 `make -j4 || make -j1 V=s` 的并行 pass 在 `glib2` 上失败，第二次串行 pass 才成功；日志里第一次失败被压成 warning，而产物直接来自重试——这种做法无法证明失败是偶发竞态还是真实缺陷。现在固件编译固定 `make -j1 V=s`（`timeout-minutes: 360` 容纳冷缓存），一次干净 pass，失败即失败。`dl/` / `staging_dir/` / ccache 三层缓存已经让串行构建的耗时可接受。本地 `04-build.sh` 同样移除了自动串行重试：失败时打印真实错误，并提示用 `1` 作为并发数显式重跑。
+**发布构建先并行、失败再单线程**：固件编译优先 `make -j$(nproc)`；若并行 pass 失败，再用 `make -j1 V=s` 重试（`timeout-minutes: 360` 容纳冷缓存）。重试是完整的真实构建，日志留在 run 里，串行也失败则发版失败；不同于旧的 `make -jN || make -j1 V=s` 那种把失败压成 warning 的写法，这里至少能看清是哪一次出的产物。`dl/` / `staging_dir/` / ccache 三层缓存让重试成本可控。本地 `04-build.sh` 仍不自动重试：失败时打印真实错误，并提示用 `1` 作为并发数显式重跑。
 
-**oxidns 的联动**：`NetForgeCN/luci-app-oxidns` 的 `release.yml` 已移除 OpenWrt SDK 编译 job；`vX.Y.Z` tag 发布改为从**本仓库**的 `buddy-latest` 下载 apk 镜像到版本 tag（同仓库读取，用内置 `GITHUB_TOKEN` 即可，不需要跨库凭证），quick `.ipk` 仍由本仓库源码纯打包产出。这样版本 tag 与固件字节一致，又不再重复编译。
+**oxidns 的联动**：`NetForgeCN/luci-app-oxidns` 的 `release.yml` 已移除 OpenWrt SDK 编译 job。现在版本发布由 buddycompile 直接把 apk 发到三个库的同名版本 tag（例如 `v1.0.0`）；该库自己的 `release.yml` 仍保留「从本仓库 `buddy-latest` 镜像到 `vX.Y.Z` + 打包 quick `.ipk`」的路径，适合单独在该库打 tag 的场景。**若某个版本已由 buddycompile 发出，就不要再在该库重复打同名 tag**，否则其「版本不可变」检查会拒绝。
 
 ---
 

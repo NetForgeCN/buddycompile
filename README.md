@@ -41,7 +41,7 @@ sh scripts/build.sh --update ../openwrt 8
 
 ## 跨库发布 apk
 
-CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有库的固定 tag `buddy-latest`，滚动更新（旧资产自动清除）。这样这些库不用再各自编译，且 apk 与固件里的字节完全一致：
+CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有库：**打版本 tag（如 `v1.0.0`）时四个仓库统一使用该版本 tag**；普通 main 构建滚动更新固定 tag `buddy-latest`。旧资产自动清除，这些库不用再各自编译，且 apk 与固件里的字节完全一致：
 
 | 目标库 | 发布的 apk |
 | --- | --- |
@@ -53,7 +53,7 @@ CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有
 
 **首次启用需配置 PAT**（只需一次）：GitHub → Settings → Developer settings → Fine-grained tokens → 新建，Repository access 勾选上面三个库，权限只给 `Contents: read and write`；然后在 **buddycompile** 仓库 → Settings → Secrets and variables → Actions → New repository secret，名为 `PACKAGE_PUBLISH_TOKEN`，值为该 token。`release.yml` 通过 `workflow_call` 的 `secrets` 显式把它转交给 `build.yml`（reusable workflow 不继承调用方 secret）；未配置时该 job 会打印配置提示并跳过，不影响固件编译与发版。
 
-**发布构建固定单线程**（`make -j1 V=s`）：并行 world build 在上游包（`glib2` 的 staging 安装）有竞态，旧写法 `make -jN || make -j1 V=s` 把第一次失败压成 warning、再从重试里取产物，来源不干净。现在编译只有一次干净的完整 pass，失败即失败；本地 `04-build.sh` 同样不自动串行重试，失败时提示用 `1` 作为并发数重跑。
+**发布构建先并行、失败再单线程**：固件编译优先 `make -j$(nproc)`；若并行 pass 失败，再用 `make -j1 V=s` 重试，完整日志留在 run 里（`timeout-minutes: 360` 容纳冷缓存）。这是真实重试，不是把失败压成 warning；串行重试也失败则发版失败。本地 `04-build.sh` 仍不自动重试，失败时提示用 `1` 作为并发数重跑。
 
 ## 校验
 

@@ -279,17 +279,19 @@ jobs:
             exit 1
           }
 
-      # A parallel world build races inside some upstream packages (glib2's
-      # staging install was the one that failed in v2.0): the old
-      # `make -jN || make -j1 V=s` silently turned the failed pass into a
-      # warning and published artifacts from a retry nobody had verified.
-      # Release builds must have a single, clean build pass. Serial also makes
-      # logs reproducible; ccache/staging/dl caches keep the cost acceptable.
+      # Prefer the parallel build; some upstream packages still race (glib2's
+      # staging install failed once in v2.0), so retry serially only when the
+      # parallel pass actually fails. The retry is a real build pass, not a
+      # silent fallback: its full V=s log is in the run, and a failed serial
+      # retry fails the job. ccache/staging/dl caches keep the cost acceptable.
       - name: 编译固件
         working-directory: openwrt
         run: |
-          echo "== 开始编译固件（单线程，发布构建不用失败重试）"
-          time make -j1 V=s
+          echo "== 开始编译固件（并行 $(nproc)，失败后再单线程 V=s 重试）"
+          if ! time make -j"$(nproc)"; then
+            echo "::warning::并行编译失败，改用单线程 V=s 重试；产物来自重试，请检查日志"
+            time make -j1 V=s
+          fi
 
       # ccache 的命中率是判断「这次为什么快/慢」的唯一依据，构建失败时也要看，
       # 所以用 always()。
@@ -415,18 +417,32 @@ jobs:
             echo '```'
             echo
             echo "重建同样字节：以 \`SOURCE_DATE_EPOCH=$epoch\` 编译该 commit。"
-            echo "固定 tag，每次成功编译滚动更新；旧资产会被清除。"
+            echo "版本发布用同名 tag；普通构建滚动更新 buddy-latest；旧资产会被清除。"
           } > "$RUNNER_TEMP/package-notes.md"
 
       - name: 发布到三个自有库
         if: steps.token.outputs.available == 'true'
         env:
           GH_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -eu
+          # A version release must give every repo the SAME version tag, so
+          # `v1.0.0` means firmware v1.0.0 and apk v1.0.0 everywhere. Ordinary
+          # main-branch builds keep rolling the buddy-latest tag.
+          if [ "$REF_TYPE" = tag ] && [ -n "$REF_NAME" ]; then
+            tag=$REF_NAME
+          elif [ -n "$REQUESTED_TAG" ]; then
+            tag=$REQUESTED_TAG
+          else
+            tag=buddy-latest
+          fi
+          echo "== 跨库发布 tag：$tag"
           for repo in luci-app-oxidns luci-app-hevsocks5 luci-app-lucky; do
             sh scripts/release-packages.sh \
-              "$PWD/pkg-release/$repo" "NetForgeCN/$repo" buddy-latest \
+              "$PWD/pkg-release/$repo" "NetForgeCN/$repo" "$tag" \
               "$RUNNER_TEMP/package-notes.md"
           done
 
