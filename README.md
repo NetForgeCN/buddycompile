@@ -39,10 +39,24 @@ sh scripts/build.sh --update ../openwrt 8
 
 产物：`../openwrt/bin/targets/x86/64/`，其中 `openwrt-x86-64-generic-squashfs-combined-efi.img.gz` 是主镜像，另有 `kernel.bin`、`rootfs.tar.gz`、`sha256sums` 等；单个 apk 在 `<openwrt>/bin/packages/x86_64/<feed>/`。
 
+## 跨库发布 apk
+
+CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有库的固定 tag `buddy-latest`，滚动更新（旧资产自动清除）。这样这些库不用再各自编译，且 apk 与固件里的字节完全一致：
+
+| 目标库 | 发布的 apk |
+| --- | --- |
+| `NetForgeCN/luci-app-oxidns` | `luci-app-oxidns`、`luci-i18n-oxidns`、`oxidns-core`、`oxidns-rules-baseline` |
+| `NetForgeCN/luci-app-hevsocks5` | `luci-app-hevsocks5`、`luci-i18n-hevsocks5` |
+| `NetForgeCN/luci-app-lucky` | `luci-app-lucky`、`luci-i18n-lucky`、`lucky` |
+
+每个 release 附 `SHA256SUMS.buddy`，下载后 `sha256sum -c SHA256SUMS.buddy` 即可核验。任意一次缺少某个应有包会硬失败，不会静默发布半套。
+
+**首次启用需配置 PAT**（只需一次）：GitHub → Settings → Developer settings → Fine-grained tokens → 新建，Repository access 勾选上面三个库，权限只给 `Contents: read and write`；然后在 **buddycompile** 仓库 → Settings → Secrets and variables → Actions → New repository secret，名为 `PACKAGE_PUBLISH_TOKEN`，值为该 token。未配置时该 job 会打印配置提示并跳过，不影响固件编译与发版。
+
 ## 校验
 
 ```sh
-sh scripts/verify.sh          # 全量校验（86 项，含 13 个行为测试）；CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（93 项，含行为测试）；CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读）
 ```
