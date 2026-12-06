@@ -7,11 +7,11 @@
     "binary_sha256": "701939fc51d9d1c06bc90d8e660807f2248f039fabc243ff109d93b281f0fafb"
   },
   "geoip": {
-    "tag": "202612050435",
+    "tag": "202612060254",
     "sha256": "00e3003d790c8e28cc5a177d296226dc0f630c296382abd00e6222064ecdc5a0"
   },
   "geosite": {
-    "tag": "202612050435",
-    "sha256": "d3f449b706e0103ca51a024e3dfc8df3b8c662ebe40c7a22697c23290930eea7"
+    "tag": "202612060254",
+    "sha256": "bb5049fdad17cd9761070de28dc39eb320cacea4c8c70013a6441e77c9720883"
   }
 }
