@@ -166,9 +166,13 @@ fi
 echo "[4/4] 开始编译固件（并行 ${JOBS}，首次编译通常要 1 小时以上）"
 echo "[4/4] OpenWrt 自己的编译输出是英文的，这里不翻译；本脚本的提示都是中文"
 _t0=$(now_epoch)
+# Never hide a failed pass behind a silent serial retry: a retry can succeed
+# with artifacts from a race that nobody verified. Surface the error and let
+# the caller choose a clean single-threaded rebuild explicitly.
 if ! make -j"$JOBS"; then
-	echo "[4/4] 并行编译失败，改用串行 + V=s 重跑以暴露真实错误" >&2
-	make -j1 V=s
+	echo "[4/4] 编译失败：上面的错误是真实原因，不会自动串行重跑。" >&2
+	echo "[4/4] 需要干净的单线程重建时，用 1 作为并发数重跑本脚本。" >&2
+	exit 1
 fi
 report_elapsed "编译固件" "$_t0"
 

@@ -51,12 +51,14 @@ CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有
 
 每个 release 附 `SHA256SUMS.buddy`，下载后 `sha256sum -c SHA256SUMS.buddy` 即可核验。任意一次缺少某个应有包会硬失败，不会静默发布半套。
 
-**首次启用需配置 PAT**（只需一次）：GitHub → Settings → Developer settings → Fine-grained tokens → 新建，Repository access 勾选上面三个库，权限只给 `Contents: read and write`；然后在 **buddycompile** 仓库 → Settings → Secrets and variables → Actions → New repository secret，名为 `PACKAGE_PUBLISH_TOKEN`，值为该 token。未配置时该 job 会打印配置提示并跳过，不影响固件编译与发版。
+**首次启用需配置 PAT**（只需一次）：GitHub → Settings → Developer settings → Fine-grained tokens → 新建，Repository access 勾选上面三个库，权限只给 `Contents: read and write`；然后在 **buddycompile** 仓库 → Settings → Secrets and variables → Actions → New repository secret，名为 `PACKAGE_PUBLISH_TOKEN`，值为该 token。`release.yml` 通过 `workflow_call` 的 `secrets` 显式把它转交给 `build.yml`（reusable workflow 不继承调用方 secret）；未配置时该 job 会打印配置提示并跳过，不影响固件编译与发版。
+
+**发布构建固定单线程**（`make -j1 V=s`）：并行 world build 在上游包（`glib2` 的 staging 安装）有竞态，旧写法 `make -jN || make -j1 V=s` 把第一次失败压成 warning、再从重试里取产物，来源不干净。现在编译只有一次干净的完整 pass，失败即失败；本地 `04-build.sh` 同样不自动串行重试，失败时提示用 `1` 作为并发数重跑。
 
 ## 校验
 
 ```sh
-sh scripts/verify.sh          # 全量校验（93 项，含行为测试）；CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（95 项，含行为测试）；CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读）
 ```

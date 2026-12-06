@@ -205,6 +205,10 @@ check "the PAT is exposed only to the check and upload steps" \
   "python3 scripts/test-workflow-packages.py token-scope"
 check "package releases use a fixed rolling tag on all three repos" \
   "python3 scripts/test-workflow-packages.py repos"
+check "tagged release forwards the PAT into the reusable build workflow" \
+  "python3 scripts/test-workflow-packages.py secret-call"
+check "firmware build is one clean serial pass without a silent retry" \
+  "python3 scripts/test-workflow-packages.py serial-build"
 check "package staging is exercised by its behavioural test" \
   "test -x scripts/publish-packages.sh && sh scripts/test-publish-packages.sh"
 check "package release upload is exercised by its behavioural test" \

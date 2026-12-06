@@ -38,6 +38,12 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/build.yml
+    # A reusable workflow does NOT inherit the caller's secrets by default.
+    # Without this explicit hand-off `secrets.PACKAGE_PUBLISH_TOKEN` is empty
+    # in build.yml: the cross-repo job then reports "no PAT" and skips, so a
+    # tagged release silently ships firmware without the three package repos.
+    secrets:
+      PACKAGE_PUBLISH_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}
     with:
       publish: true
       tag: ${{ inputs.tag || '' }}

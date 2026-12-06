@@ -25,6 +25,13 @@ on:
         description: 'Release tag to create or update'
         type: string
         default: ''
+    # workflow_call does NOT inherit caller secrets. Declare the PAT so the
+    # tagged release path can pass it explicitly (see release.yml); `false`
+    # keeps manual/push runs of this workflow valid without configuring it.
+    secrets:
+      PACKAGE_PUBLISH_TOKEN:
+        description: 'PAT scoped to the three package repositories'
+        required: false
   push:
     branches: [main]
     # A cold run costs ~2h of runner time, so only changes that can alter the
@@ -81,7 +88,9 @@ jobs:
     needs: check-config
     if: needs.check-config.outputs.has_config == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    # Serial world builds take roughly 2-3x the parallel pass; 240 min was
+    # too tight for a cold ccache. Keep enough headroom for a full build.
+    timeout-minutes: 360
     steps:
       - name: 检出本库
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -270,11 +279,17 @@ jobs:
             exit 1
           }
 
+      # A parallel world build races inside some upstream packages (glib2's
+      # staging install was the one that failed in v2.0): the old
+      # `make -jN || make -j1 V=s` silently turned the failed pass into a
+      # warning and published artifacts from a retry nobody had verified.
+      # Release builds must have a single, clean build pass. Serial also makes
+      # logs reproducible; ccache/staging/dl caches keep the cost acceptable.
       - name: 编译固件
         working-directory: openwrt
         run: |
-          echo "== 开始编译固件（并行 $(nproc)）"
-          time make -j"$(nproc)" || make -j1 V=s
+          echo "== 开始编译固件（单线程，发布构建不用失败重试）"
+          time make -j1 V=s
 
       # ccache 的命中率是判断「这次为什么快/慢」的唯一依据，构建失败时也要看，
       # 所以用 always()。
