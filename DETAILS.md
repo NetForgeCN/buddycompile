@@ -200,6 +200,10 @@ sh scripts/update-build.sh --refresh ../openwrt 8
 
 **首次配置 PAT**（一次性）：GitHub → Settings → Developer settings → Fine-grained tokens → 新建；Repository access 勾选 `luci-app-oxidns` / `luci-app-hevsocks5` / `luci-app-lucky` 三个库，权限只给 `Contents: read and write`；然后在 **buddycompile** 仓库 → Settings → Secrets and variables → Actions → New repository secret，名字 `PACKAGE_PUBLISH_TOKEN`，值为该 token。secret 缺失时 job 打印中文配置提示并跳过（`rc=0`），不会让每次绿色编译变红。
 
+**打 tag 发版时的 secret 传递**：`release.yml` 用 `workflow_call` 调 `build.yml`，而 reusable workflow **默认不继承调用方的 secret**——只在 `build.yml` 里引用 `secrets.PACKAGE_PUBLISH_TOKEN` 会是空值，跨库 job 按「未配置」跳过，用户看到的就是「固件 Release 有了、三个库什么都没有」。现在 `build.yml` 在 `on.workflow_call.secrets` 声明该 secret（非必填，普通 push/手动跑不受影响），`release.yml` 用 `secrets: PACKAGE_PUBLISH_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}` 显式转交，`verify.sh` 有断言锁这条链。
+
+**发布构建为什么单线程**：v2.0 第一次编译时 `make -j4 || make -j1 V=s` 的并行 pass 在 `glib2` 上失败，第二次串行 pass 才成功；日志里第一次失败被压成 warning，而产物直接来自重试——这种做法无法证明失败是偶发竞态还是真实缺陷。现在固件编译固定 `make -j1 V=s`（`timeout-minutes: 360` 容纳冷缓存），一次干净 pass，失败即失败。`dl/` / `staging_dir/` / ccache 三层缓存已经让串行构建的耗时可接受。本地 `04-build.sh` 同样移除了自动串行重试：失败时打印真实错误，并提示用 `1` 作为并发数显式重跑。
+
 **oxidns 的联动**：`NetForgeCN/luci-app-oxidns` 的 `release.yml` 已移除 OpenWrt SDK 编译 job；`vX.Y.Z` tag 发布改为从**本仓库**的 `buddy-latest` 下载 apk 镜像到版本 tag（同仓库读取，用内置 `GITHUB_TOKEN` 即可，不需要跨库凭证），quick `.ipk` 仍由本仓库源码纯打包产出。这样版本 tag 与固件字节一致，又不再重复编译。
 
 ---
@@ -285,7 +289,7 @@ sha256sum -c SHA256SUMS.release
 ## 六、校验与排错
 
 ```sh
-sh scripts/verify.sh          # 全量校验（93 项，含下面十五个行为测试），CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（95 项，含下面十五个行为测试），CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
