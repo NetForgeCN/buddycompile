@@ -9,9 +9,9 @@ Modes:
   no-write    publish-packages must not carry contents: write
   every-build job must run after every successful build, not only tagged ones
   token-scope the PAT appears only in the check and upload step env blocks
-  repos       the three target repos and the fixed rolling tag are wired up
+  repos       the three target repos share the release tag, defaulting to buddy-latest
   secret-call the tag release workflow forwards the PAT through workflow_call
-  serial-build the firmware build step is a single clean pass, no retry fallback
+  serial-build parallel first, with a real serial retry on failure
 """
 from __future__ import annotations
 
@@ -65,7 +65,15 @@ def main() -> int:
 
     if mode == "repos":
         wanted = "for repo in luci-app-oxidns luci-app-hevsocks5 luci-app-lucky;"
-        ok = "buddy-latest" in text and wanted in text and "NetForgeCN/$repo" in text
+        # Version tags are shared by all four repos; plain builds still roll
+        # buddy-latest, so both branches must be present in the upload step.
+        ok = (
+            "buddy-latest" in text
+            and wanted in text
+            and "NetForgeCN/$repo" in text
+            and "REF_NAME" in text
+            and "REQUESTED_TAG" in text
+        )
         return 0 if ok else 1
 
     if mode == "secret-call":
@@ -80,8 +88,9 @@ def main() -> int:
         return 0 if declared and forwarded else 1
 
     if mode == "serial-build":
-        # A `make -jN || make -j1` fallback hides a failed pass and publishes
-        # artifacts from the retry. The firmware step must be one clean pass.
+        # Parallel first, then a REAL serial pass on failure. A `make -jN ||
+        # make -j1` fallback hides the failed pass; an explicit if/then retry
+        # keeps both passes visible in the log. Both commands must be present.
         build_block = job_block("build")
         steps = "\n".join(build_block)
         code = "\n".join(l for l in build_block if not l.lstrip().startswith("#"))
@@ -91,7 +100,10 @@ def main() -> int:
         if not m:
             return 1
         body = m.group(1)
-        return 0 if re.search(r"\bmake\s+-j1\s+V=s\b", body) else 1
+        return 0 if (
+            'make -j"$(nproc)"' in body
+            and re.search(r"\bmake\s+-j1\s+V=s\b", body)
+        ) else 1
 
     print(f"unknown mode: {mode}", file=sys.stderr)
     return 2
