@@ -21,7 +21,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=lucky
-PKG_RELEASE:=2
+PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=NetForgeCN
 PKG_LICENSE_FILES:=LICENSE
@@ -109,11 +109,10 @@ define Package/lucky/conffiles
 endef
 
 define Package/lucky/install
-	$(INSTALL_DIR) $(1)/usr/bin $(1)/etc/init.d $(1)/etc/config $(1)/lib/upgrade/keep.d
+	$(INSTALL_DIR) $(1)/usr/bin $(1)/etc/init.d $(1)/etc/config
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lucky $(1)/usr/bin/lucky
 	$(INSTALL_BIN) $(CURDIR)/files/lucky.init $(1)/etc/init.d/lucky
 	$(INSTALL_CONF) $(CURDIR)/files/luckyuci $(1)/etc/config/lucky
-	$(INSTALL_DATA) $(CURDIR)/files/lucky.keep.d $(1)/lib/upgrade/keep.d/lucky
 endef
 
 define Package/lucky/postinst
