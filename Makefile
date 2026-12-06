@@ -23,6 +23,8 @@ test:
 	sh scripts/test-config-path.sh
 	sh scripts/test-report.sh
 	sh scripts/test-build-reuse.sh
+	sh scripts/test-publish-packages.sh
+	sh scripts/test-release-packages.sh
 
 pin:
 	python3 scripts/pin-sources.py

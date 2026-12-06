@@ -182,6 +182,26 @@ sh scripts/update-build.sh --refresh ../openwrt 8
 
 产物由 `scripts/collect-artifacts.sh` 收集：校验清单写到目录**外面**再搬进去（旧写法先建空文件，`find` 又把自己计入，清单里出现一条哈希为空的自我引用），命名 `SHA256SUMS.all`——OpenWrt 自己生成小写 `sha256sums`，两者在大小写不敏感的文件系统（macOS）上会互相覆盖。写完还会自校验一遍才上传。
 
+### 3.5 跨库发布 apk
+
+一次编译的产物不只对固件有用：三个自有 LuCI 库需要的 apk 就是这次编译出来的同一批字节。CI 里新增独立的 `publish-packages` job，**每次固件编译成功**都把这批 apk 发到各自仓库的固定 tag `buddy-latest`，滚动更新——三个库不再需要各自跑编译，且发布物与固件内置版本永远一致。
+
+**权限模型**：`build` job 保持 `contents: read`；跨库发布 job 同样**不持有** `GITHUB_TOKEN` 写权限，唯一的凭证是 `PACKAGE_PUBLISH_TOKEN` —— 一个细粒度 PAT，只在「探测凭证是否配置」和「上传资产」两个 step 的 env 里出现。`verify.sh` 断言该 job 内没有 `contents: write`、PAT 只出现两次、且 job 不依赖 `inputs.publish`（即每次成功编译都跑，不限打 tag 的发版）。
+
+**分组映射**（`scripts/publish-packages.sh`，任何一个 glob 没匹配到就硬失败，不静默发半套）：
+
+| 目标库 | apk glob |
+| --- | --- |
+| `luci-app-oxidns` | `luci-app-oxidns-*`、`luci-i18n-oxidns-*`、`oxidns-core-*`、`oxidns-rules-baseline-*` |
+| `luci-app-hevsocks5` | `luci-app-hevsocks5-*`、`luci-i18n-hevsocks5-*` |
+| `luci-app-lucky` | `luci-app-lucky-*`、`luci-i18n-lucky-*`、`lucky-*` |
+
+`scripts/release-packages.sh` 负责每个库的发布：`--clobber` 覆盖同名资产、**删除本次未产出的旧资产**（否则包改名后旧文件仍在，而 `SHA256SUMS.buddy` 不再列出它，正确下载反而校验失败），上传前先本地 `sha256sum -c` 一遍，tag 非法或 apk 被篡改都在调用 `gh` 之前拒绝。两个脚本各有一个行为测试（假 `gh` / 假 artifact），`verify.sh` 与 `make test` 都会跑。
+
+**首次配置 PAT**（一次性）：GitHub → Settings → Developer settings → Fine-grained tokens → 新建；Repository access 勾选 `luci-app-oxidns` / `luci-app-hevsocks5` / `luci-app-lucky` 三个库，权限只给 `Contents: read and write`；然后在 **buddycompile** 仓库 → Settings → Secrets and variables → Actions → New repository secret，名字 `PACKAGE_PUBLISH_TOKEN`，值为该 token。secret 缺失时 job 打印中文配置提示并跳过（`rc=0`），不会让每次绿色编译变红。
+
+**oxidns 的联动**：`NetForgeCN/luci-app-oxidns` 的 `release.yml` 已移除 OpenWrt SDK 编译 job；`vX.Y.Z` tag 发布改为从**本仓库**的 `buddy-latest` 下载 apk 镜像到版本 tag（同仓库读取，用内置 `GITHUB_TOKEN` 即可，不需要跨库凭证），quick `.ipk` 仍由本仓库源码纯打包产出。这样版本 tag 与固件字节一致，又不再重复编译。
+
 ---
 
 ## 四、构建输出怎么看
@@ -265,7 +285,7 @@ sha256sum -c SHA256SUMS.release
 ## 六、校验与排错
 
 ```sh
-sh scripts/verify.sh          # 全量校验（含下面十三个行为测试），CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量校验（93 项，含下面十五个行为测试），CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
@@ -289,6 +309,9 @@ sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH
 | `test-config-path.sh` | `03-config.sh from`：相对路径按“你敲命令的目录”解析、绝对路径仍可用、缺文件时硬失败并打出解析后的绝对路径 |
 | `test-report.sh` | 构建报告：固件目录渲染成 `../openwrt/bin/targets/x86/64`、只列镜像不列目录、耗时格式、ccache 数据取自**源码树自己的**那份 |
 | `test-build-reuse.sh` | `--update` 的交接：`--synced` 时不重复注入/defconfig，单独 `--build` 时两者都还在，只有 `update-build.sh` 传该标记，拼错参数必须被拒 |
+| `test-publish-packages.sh` | 跨库分组：三个库各拿到自己的 apk（含 oxidns-core / rules-baseline、lucky core）、清单自校验、缺任一包硬失败、拒绝别名输出路径 |
+| `test-release-packages.sh` | 跨库发布（假 `gh`）：新库创建、已存在时 `--clobber` 并删旧资产、非法 tag 与篡改 apk 在调用 `gh` 前就被拒 |
+| `test-workflow-packages.py` | build.yml 的跨库 job：不持有 `contents: write`、每次成功编译都跑、PAT 只出现在两个 env、三个目标库与固定 tag 已接线 |
 
 Python 依赖：pin 脚本与 `lib_atomic.py` 需要 **Python ≥ 3.9**（`Path.is_relative_to`），版本不符时在 import 阶段直接报错说明，而不是抛出难定位的 `AttributeError`。
 

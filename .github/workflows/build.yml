@@ -338,8 +338,85 @@ jobs:
           path: openwrt/staging_dir
           key: ${{ steps.staging.outputs.cache-primary-key }}
 
-  # Publishing is deliberately a separate job. The build job also runs on a
-  # plain push to main; giving it `contents: write` would hand a
+  # Publish the packages this firmware built to their own repositories, so
+  # those repositories never need a separate compile and always ship exactly
+  # the bytes that are inside the firmware. This runs on EVERY successful
+  # build (not only on a tagged release) because the whole point is to keep
+  # the three package repos in lockstep with the firmware.
+  #
+  # It is a separate job with NO GITHUB_TOKEN write permission: the only
+  # credential is a PAT scoped to the three target repos, injected via env
+  # only in the steps that need it. If the secret is absent, the job reports
+  # the exact setup step and exits successfully -- a repo that hasn't
+  # configured the PAT yet must not turn every green build red.
+  publish-packages:
+    needs: [check-config, build]
+    if: needs.check-config.outputs.has_config == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 检查跨库发布凭证
+        id: token
+        env:
+          PACKAGE_PUBLISH_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}
+        run: |
+          if [ -n "$PACKAGE_PUBLISH_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 PACKAGE_PUBLISH_TOKEN，跳过跨库发布。在 buddycompile 的 Settings → Secrets and variables → Actions 里新建一个 fine-grained PAT（勾选 luci-app-oxidns / luci-app-hevsocks5 / luci-app-lucky 三个库，Contents: read and write）。"
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.token.outputs.available == 'true'
+        with:
+          name: buddycompile-x86_64-firmware
+          path: artifacts
+
+      - name: 按目标库分组 apk
+        if: steps.token.outputs.available == 'true'
+        run: sh scripts/publish-packages.sh "$PWD/artifacts" "$PWD/pkg-release"
+
+      - name: 生成发布说明
+        if: steps.token.outputs.available == 'true'
+        run: |
+          set -eu
+          epoch=$(git show -s --format=%ct HEAD)
+          {
+            echo "从 buddycompile 固件编译自动发布，与该次固件的包集逐字节一致。"
+            echo
+            echo "- buddycompile commit: \`$GITHUB_SHA\`"
+            echo "- OpenWrt: $(sed -n 's/^OPENWRT_TAG:=//p' pins/openwrt.mk)"
+            echo "- 固件配置 sha256: $(sha256sum configs/user.config | cut -d' ' -f1)"
+            echo
+            echo "下载后核验："
+            echo
+            echo '```'
+            echo "sha256sum -c SHA256SUMS.buddy"
+            echo '```'
+            echo
+            echo "重建同样字节：以 \`SOURCE_DATE_EPOCH=$epoch\` 编译该 commit。"
+            echo "固定 tag，每次成功编译滚动更新；旧资产会被清除。"
+          } > "$RUNNER_TEMP/package-notes.md"
+
+      - name: 发布到三个自有库
+        if: steps.token.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}
+        run: |
+          set -eu
+          for repo in luci-app-oxidns luci-app-hevsocks5 luci-app-lucky; do
+            sh scripts/release-packages.sh \
+              "$PWD/pkg-release/$repo" "NetForgeCN/$repo" buddy-latest \
+              "$RUNNER_TEMP/package-notes.md"
+          done
+
+  # Publishing the FIRMWARE is deliberately a separate job. The build job also
+  # runs on a plain push to main; giving it `contents: write` would hand a
   # repository-rewriting token to every step, third-party actions included.
   # Only this job gets the write permission, and it runs no build code.
   publish:

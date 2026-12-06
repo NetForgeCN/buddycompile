@@ -190,6 +190,26 @@ check "release assets are pruned and re-checksummed, not the raw artifact" \
 check "the release tag reaches the shell through the environment" \
   "grep -Fq 'REQUESTED_TAG: ' .github/workflows/build.yml && grep -Fq 'tag=\${REQUESTED_TAG' .github/workflows/build.yml"
 
+# --- cross-repository package publication ---------------------------------
+# The package job runs on every successful firmware build and publishes the
+# exact apks that went into that firmware to their own repositories. It must
+# never hold a repository write token: the only credential is a PAT scoped to
+# the three package repos, and only the steps that upload see it.
+check "cross-repo publishing is a separate job with no GITHUB_TOKEN write" \
+  "python3 scripts/test-workflow-packages.py no-write"
+check "cross-repo job runs after every successful build" \
+  "python3 scripts/test-workflow-packages.py every-build"
+check "missing PAT skips cross-repo publishing instead of failing the build" \
+  "grep -Fq 'available=false' .github/workflows/build.yml && grep -Fq 'if: steps.token.outputs.available' .github/workflows/build.yml"
+check "the PAT is exposed only to the check and upload steps" \
+  "python3 scripts/test-workflow-packages.py token-scope"
+check "package releases use a fixed rolling tag on all three repos" \
+  "python3 scripts/test-workflow-packages.py repos"
+check "package staging is exercised by its behavioural test" \
+  "test -x scripts/publish-packages.sh && sh scripts/test-publish-packages.sh"
+check "package release upload is exercised by its behavioural test" \
+  "test -x scripts/release-packages.sh && sh scripts/test-release-packages.sh"
+
 # --- OpenWrt source pin ---------------------------------------------------
 check "OpenWrt is pinned to a tag plus a 40-hex commit" \
   "grep -Eq '^OPENWRT_TAG:=v[0-9]+\.[0-9]+\.[0-9]+$' pins/openwrt.mk && grep -Eq '^OPENWRT_COMMIT:=[0-9a-f]{40}$' pins/openwrt.mk"
