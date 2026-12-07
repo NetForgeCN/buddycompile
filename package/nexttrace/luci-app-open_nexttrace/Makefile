@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-open_nexttrace
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=2
+PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0-only
 PKGARCH:=all
 
@@ -19,13 +19,6 @@ endef
 
 define Package/luci-app-open_nexttrace/description
  Browser-based NextTrace route visualization with multi-WAN interface selection.
-endef
-
-# Without this the UCI file is an ordinary package file: a package upgrade
-# overwrites it (silently resetting the user's settings) and sysupgrade does
-# not back it up, since only changed conffiles are collected.
-define Package/luci-app-open_nexttrace/conffiles
-/etc/config/open_nexttrace
 endef
 
 define Build/Prepare
