@@ -11,12 +11,12 @@ Built on the [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidn
 | Capability | What you get | Why it matters |
 |---|---|---|
 | Bundled core | `oxidns-core` packages the official binary, WebUI and default config at build time | DNS works right after flashing; no first-run core download |
-| Bundled rule baseline | `oxidns-rules-baseline` ships two rule lists (AdGuard hostlist, China domains) | First boot works offline; missing rule files are restored automatically |
+| Rules travel with the geo data | The ad and China domain lists are tags inside `geosite.dat` (`category-ads-all` / `cn`) | No separate rule package; the data refreshes every day and is never a stale snapshot |
+| Daily geo data update | The newest published release is fetched at 03:00, verified by SHA-256 and swapped in atomically | New domain lists arrive without reflashing the firmware |
 | Rule subscriptions | `Assets -> Rules` checks and applies updates with SHA256 verification, staging and rollback | One-click rule updates, validated and staged before replacement |
 | DNS prewarming | `Configuration -> Prewarm` queries A / AAAA records ahead of time and fills the cache | First visit to common domains is served from cache |
 | Core upgrades | `Assets -> Core` then `Check Update` | Upgrade the core without rebuilding firmware |
 | Log filtering | Keyword plus `plugin` / `qtype` / `rcode` filters and a live line count | Find the queries you care about, even in large logs |
-| Runtime statistics | `Services -> OxiDNS -> Statistics` summarises queries, cache, upstreams, splits, clients, domains and trends | No extra Prometheus + Grafana deployment needed to see what the resolver is doing |
 | DNS hijack | `Configuration -> DNS Hijack` redirects LAN port 53 to the local OxiDNS listener, IPv4 and IPv6 | LAN clients use OxiDNS without changing their DNS setting, with real client IPs visible |
 | CodeMirror editor | Configuration page uses a YAML syntax-highlighting editor with line numbers and an internal scroll viewport | Editing long configs no longer jumps the page |
 | Geo data management | `Assets -> Geo data` downloads/updates geoip.dat and geosite.dat; URLs are editable and restorable | Refresh geo data without rebuilding firmware; defaults use the self-maintained rule source |
@@ -25,12 +25,11 @@ Built on the [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidn
 
 ## Pages
 
-There are five top-level entries grouped by task, not by historic files: **Runtime** for state, **Statistics** for metrics, **Configuration** for behaviour, **Assets** for replaceable files and **Diagnostics** for investigation. RPCs, UCI options and ACLs are unchanged. Old URLs are kept as hidden menu nodes, so they still reach the same panels without appearing in the sidebar.
+There are four top-level entries grouped by task, not by historic files: **Runtime** for state, **Configuration** for behaviour, **Assets** for replaceable files and **Diagnostics** for investigation. RPCs, UCI options and ACLs are unchanged. Old URLs are kept as hidden menu nodes, so they still reach the same panels without appearing in the sidebar.
 
 | Entry | Tab | Purpose |
 |---|---|---|
 | `Runtime` | — | Core / service status, WebUI entry, config path, diagnostics shortcuts and the `Reload` button using `/api/reload` |
-| `Statistics` | — | Overview cards, upstream DNS table, traffic split, query trend, top clients and top domains |
 | `Configuration` | Config File | CodeMirror highlighting, validate and save `config.yaml` |
 | `Configuration` | DNS Hijack | LAN port 53 redirect switch, target port source, firewall section status |
 | `Configuration` | Settings | Repository, bundle, proxy, paths, logging and API credential management |
@@ -41,15 +40,6 @@ There are five top-level entries grouped by task, not by historic files: **Runti
 | `Diagnostics` | — | Full core probe (serial + pipeline, dial_addr / bootstrap / outbound), dig-based upstream probe (answers, TTL, latency), and log filtering |
 
 Tabs are rendered lazily on first activation, so the YAML editor never measures a hidden pane. Pollers stop when you leave a tab and resume when you return.
-
-## Statistics
-
-`Services -> OxiDNS -> Statistics` is read-only and refreshes every 15 seconds:
-
-- Query count, average response, cache hit rate and error rate come from the core `/api/metrics`; uptime, CPU and memory come from `/api/system`.
-- The upstream table uses `forward_upstream_*` metrics for requests, average latency and error rate. Acceptance is approximated as `success / query`; OxiDNS does not expose a separate consensus-winner counter.
-- Traffic split, client/domain rankings and the query trend come from `query_recorder` samples over the last 24 hours. The `query_recorder` plugin must be enabled in the config; truncated samples are marked in the page.
-- If the core API is unreachable or the recorder is disabled, only the affected sections show a notice.
 
 > Security note: core uploads are disabled by default. Enable "Allow manually uploaded cores" in `Configuration -> Settings` and make sure the logged-in user belongs to the `luci-app-oxidns-core-upload` ACL group (the default root account does). Uploaded binaries are never executed during validation; they are only run as the service core. Optional SHA-256 pins in `Assets -> Geo data` abort an update on mismatch and keep the current data.
 
@@ -89,7 +79,7 @@ Check these items before using it:
 | Item | Template default | What to change |
 |---|---|---|
 | Geo data paths | `/usr/share/v2ray/geosite.dat`, `geoip.dat` | Keep in sync with `Assets -> Geo data` |
-| Rule files | `/etc/oxidns/rules/` | Seeded by the rule baseline |
+| Allowlist | `/etc/oxidns/rules/allowlist.txt` | Managed from LuCI; a matching domain is let through |
 | Learned domains | `/var/lib/oxidns/learned-cn.txt` | Plugin-managed; do not edit by hand |
 | Privacy / security lists | empty `privacy_domains`, `manual_block` | Add your own domains; privacy queries skip logs and audit |
 | Internal and local answers | `domain:lan`, `domain:home.arpa`, `192.0.2.10` examples | Replace with your LAN domains and reserved address plan |
@@ -164,7 +154,7 @@ make menuconfig
 make package/luci-app-oxidns/compile V=s
 ```
 
-Hard dependencies selected with the app: `oxidns-core`, `oxidns-rules-baseline`, `bind-dig` (provides `dig` for prewarming), `coreutils-stat` (provides `stat` for the API credential file mode check; stripped images still fall back to `ls -ld`), plus the LuCI/rpcd base `luci-base`, `rpcd`, `jsonfilter`, `uclient-fetch` and `ca-bundle`. Artifacts appear in `bin/packages/<arch>/`.
+Hard dependencies selected with the app: `oxidns-core`, `bind-dig` (provides `dig` for prewarming), `coreutils-stat` (provides `stat` for the API credential file mode check; stripped images still fall back to `ls -ld`), plus the LuCI/rpcd base `luci-base`, `rpcd`, `jsonfilter`, `uclient-fetch` and `ca-bundle`. Artifacts appear in `bin/packages/<arch>/`.
 
 On OpenWrt 25.12 and newer, LuCI requires every JS module factory to return a `baseclass.extend()` / `view.extend()` class constructor; every view and `parts/*` module does that (LuCI's `require` instantiates the class and hands the instance to the caller).
 
@@ -188,25 +178,25 @@ cd luci-app-oxidns
 # PKG_VERSION in the root Makefile.
 ./scripts/build-luci-package.sh 0.2.0 dist
 
-# App with embedded core and rule baseline (pick the asset for your CPU)
+# App with embedded core (pick the asset for your CPU)
 curl -fL -O https://github.com/svenshi/oxidns/releases/download/v1.7.1/oxidns-x86_64-unknown-linux-musl.tar.gz
-curl -fL -O https://github.com/NetForgeCN/luci-app-oxidns/releases/download/rules-v2026.11.24.0419/oxidns-rules-baseline-2026.11.24.0419.tar.gz
 cat > sha256sums.txt <<'EOF'
 6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c  oxidns-x86_64-unknown-linux-musl.tar.gz
-1084a9aa8a7986c6159fbeba78433ff64c26567bfe0f782822fc3898023b2a6a  oxidns-rules-baseline-2026.11.24.0419.tar.gz
 EOF
 sha256sum -c sha256sums.txt
 ./scripts/build-luci-package.sh 0.2.0 dist-embedded \
 	oxidns-x86_64-unknown-linux-musl.tar.gz \
-	oxidns-rules-baseline-2026.11.24.0419.tar.gz \
-	6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c \
-	1084a9aa8a7986c6159fbeba78433ff64c26567bfe0f782822fc3898023b2a6a
+	6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c
 ```
 
 The script requires a SHA256 for each embedded archive and refuses archives
 containing absolute paths, `..`, links or device entries. When bumping the
-core or baseline version, update the hashes in `oxidns-core/Makefile` /
-`oxidns-rules-baseline/Makefile` and the checksums above together.
+core version, update the hash in `oxidns-core/Makefile` and the checksum above
+together.
+
+The rule data is no longer shipped as a package: the ad and China domain
+lists are tags inside `geosite.dat`, which `Assets -> Geo Data` or the daily
+03:00 update refreshes.
 
 Install (local packages are unsigned, so verify the generated
 `sha256sums.txt` first):
@@ -242,7 +232,7 @@ the `sha256sum -c` verification has succeeded.
 | Full config template (read-only) | `/usr/share/oxidns/config.full.yaml` |
 | Working directory | `/var/lib/oxidns` |
 | UCI config | `/etc/config/oxidns` |
-| Rule baseline (read-only) | `/usr/share/oxidns/rules-baseline` |
+| Geo data | `/usr/share/v2ray/` |
 | Rule working copy | `/etc/oxidns/rules` |
 | Prewarm list | `/etc/oxidns/prewarm.txt` |
 | Init script | `/etc/init.d/oxidns` |

@@ -2,17 +2,17 @@
 # Binaries are vendored in vendor/daeuniverse/ (immutable git objects).
 # prepare.sh copies them into OpenWrt's dl/ so builds never hit the
 # mutable upstream release. DAEU_UPSTREAM_* is provenance only.
-DAEU_TAG:=daeuniverse_2.0.0-r4_honk_2026.12.07_2c8bd11_dae_2026.12.05_6eb099a
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.0-r4_honk_2026.12.07_2c8bd11_dae_2026.12.05_6eb099a/
-DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.0-r4-openwrt-25.12.6.apk
+DAEU_TAG:=daeuniverse_2.0.0-r5_honk_2026.12.08_75ce112_dae_2026.12.05_6eb099a
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.0-r5_honk_2026.12.08_75ce112_dae_2026.12.05_6eb099a/
+DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.0-r5-openwrt-25.12.6.apk
 DAEU_VERSION_LUCI:=2.0.0
-DAEU_HASH_LUCI:=d9941ca6f334c47c287b32b4d8f84bc579d753b44616e56d3df6981ae2559d77
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.341.30569.d70ff8b-openwrt-25.12.6.apk
-DAEU_VERSION_I18N:=26.341.30569
-DAEU_HASH_I18N:=3d7d2764e1e2f4ebcb024db82d3f77869e3bb2482c3e486ffeb4494ffb57b4af
-DAEU_ASSET_HONK:=honk-2026.12.07.2c8bd11-r1-x86_64-openwrt-25.12.6.apk
-DAEU_VERSION_HONK:=2026.12.07
-DAEU_HASH_HONK:=10aa018ee5e9792d994c3187d7f0568df70c34f3c62fb579a79392f85f0767a5
+DAEU_HASH_LUCI:=173910bb768d4f4106200bdc0a7f783024c34e71a58cbcc6b2858606a8fe8919
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.342.23835.47b4263-openwrt-25.12.6.apk
+DAEU_VERSION_I18N:=26.342.23835
+DAEU_HASH_I18N:=2e9789ed2b53149c2bdfd03f5023159aecd258eb3c6dd76337d411d7846b0478
+DAEU_ASSET_HONK:=honk-2026.12.08.75ce112-r1-x86_64-openwrt-25.12.6.apk
+DAEU_VERSION_HONK:=2026.12.08
+DAEU_HASH_HONK:=8b1a714efb5d0011967b8c43d7c8709edb7a2d6f70e84d4d1600627ced3a196e
 DAEU_ASSET_DAE:=dae-2026.12.05.6eb099a-r1-x86_64-openwrt-25.12.6.apk
 DAEU_VERSION_DAE:=2026.12.05
-DAEU_HASH_DAE:=f80f812304264612bc131ff866ff60ddfeead11684daf5eef36eeba0be09aecd
+DAEU_HASH_DAE:=c0809495700759b399ed93e5d1526acaaa252d4c353ac39c5f21c9aedc5f647c
