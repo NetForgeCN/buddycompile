@@ -1,0 +1,169 @@
+#!/bin/sh
+# Offline check for the geo release resolver.
+#
+# geo_resolve_latest picks the newest published release of the geo repository
+# and takes the download URLs and the expected digests from its metadata. The
+# digest is what makes the download trustworthy, so a resolver that returns an
+# empty or malformed digest would silently disable the verification.
+#
+# The test feeds recorded GitHub API responses through the real function body
+# and checks that it produces the newest tag and the asset digests.
+#
+# The recorded responses live in scripts/fixtures/:
+#   geo-releases.json  the /releases?per_page=100 listing
+#   geo-release.json   the metadata of one release
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+FIXTURES="$SCRIPT_DIR/fixtures"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/nf-geo-resolve.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+
+command -v python3 >/dev/null 2>&1 || {
+	printf 'FAIL: python3 is required\n' >&2
+	exit 1
+}
+for name in geo-releases.json geo-release.json; do
+	[ -s "$FIXTURES/$name" ] || {
+		printf 'FAIL: missing fixture %s\n' "$name" >&2
+		exit 1
+	}
+done
+
+printf '== extract the function under test ==\n'
+python3 - "$REPO_DIR/root/usr/libexec/rpcd/luci.oxidns" "$WORK/geo-fn.sh" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines(keepends=True)
+start = None
+for index, line in enumerate(source):
+    if line.startswith("geo_resolve_latest() {"):
+        start = index
+        break
+if start is None:
+    print("FAIL: geo_resolve_latest not found", file=sys.stderr)
+    raise SystemExit(1)
+end = start
+for index in range(start, len(source)):
+    if source[index].rstrip() == "}":
+        end = index
+        break
+pathlib.Path(sys.argv[2]).write_text("".join(source[start:end + 1]), encoding="utf-8")
+print("extracted geo_resolve_latest")
+PY
+
+printf '== the resolver returns the newest tag and the asset digests ==\n'
+cat > "$WORK/run.sh" <<'RUNNER'
+set -eu
+GITHUB_API_BASE="https://api.github.com"
+GEO_REPOSITORY="NetForgeCN/v2ray-rules-dat"
+WORK_DIR="$1"
+TMP_ROOT="$WORK_DIR"
+core_progress_log() { :; }
+valid_sha256() { case "$1" in *[!0-9a-f]*) return 1 ;; esac; [ "${#1}" -eq 64 ]; }
+version_sort() { sort -t. -k1,1n -k2,2n -k3,3n; }
+download_file() {
+	case "$1" in
+		*'/releases?per_page=100'*) cp "$WORK_DIR/geo-releases.json" "$2" ;;
+		*'/releases/tags/'*)       cp "$WORK_DIR/geo-release.json" "$2" ;;
+		*) return 1 ;;
+	esac
+}
+select_release_asset() {
+	RELEASE_FILE="$1"; WANT_ASSET="$2"
+	SELECT_TAG=""; SELECT_ASSET_NAME=""; SELECT_URL=""; SELECT_SHA256=""; SELECT_SIZE=""
+	SELECT_TAG="$(python3 -c "import json;print(json.load(open('$RELEASE_FILE')).get('tag_name',''))")"
+	[ -n "$SELECT_TAG" ] || return 1
+	python3 - "$RELEASE_FILE" "$WANT_ASSET" > "$WORK_DIR/.sel" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+for asset in data.get("assets", []):
+    if asset["name"] == sys.argv[2]:
+        print(asset["name"])
+        print(asset["browser_download_url"])
+        print((asset.get("digest") or "").replace("sha256:", ""))
+        print(asset["size"])
+        break
+else:
+    sys.exit(1)
+PY
+	SELECT_ASSET_NAME="$(sed -n '1p' "$WORK_DIR/.sel")"
+	SELECT_URL="$(sed -n '2p' "$WORK_DIR/.sel")"
+	SELECT_SHA256="$(sed -n '3p' "$WORK_DIR/.sel" | sed 's/^sha256://')"
+	SELECT_SIZE="$(sed -n '4p' "$WORK_DIR/.sel")"
+	rm -f "$WORK_DIR/.sel"
+	[ -n "$SELECT_ASSET_NAME" ] && [ -n "$SELECT_URL" ]
+}
+. "$WORK_DIR/geo-fn.sh"
+geo_resolve_latest "$WORK_DIR"
+printf 'TAG=%s\n' "$GEO_LATEST_TAG"
+printf 'IP_SHA=%s\n' "$GEO_LATEST_IP_SHA256"
+printf 'SITE_SHA=%s\n' "$GEO_LATEST_SITE_SHA256"
+printf 'IP_URL=%s\n' "$GEO_LATEST_IP_URL"
+printf 'SITE_URL=%s\n' "$GEO_LATEST_SITE_URL"
+RUNNER
+
+cp "$FIXTURES/geo-releases.json" "$FIXTURES/geo-release.json" "$WORK/"
+RESULT="$(sh "$WORK/run.sh" "$WORK")"
+printf '%s\n' "$RESULT" | sed 's/^/  /'
+
+# The newest 12-digit tag in the listing is the one the resolver must pick.
+EXPECTED_TAG="$(python3 - "$FIXTURES/geo-releases.json" <<'PY'
+import json
+import re
+import sys
+tags = [
+    release.get("tag_name", "")
+    for release in json.load(open(sys.argv[1]))
+    if re.fullmatch(r"[0-9]{12}", release.get("tag_name", ""))
+]
+print(sorted(tags)[-1] if tags else "")
+PY
+)"
+GOT_TAG="$(printf '%s\n' "$RESULT" | sed -n 's/^TAG=//p')"
+[ "$GOT_TAG" = "$EXPECTED_TAG" ] || {
+	printf 'FAIL: expected tag %s, got %s\n' "$EXPECTED_TAG" "$GOT_TAG" >&2
+	exit 1
+}
+
+# The digests must match the recorded release metadata exactly. A resolver that
+# strips the "sha256:" prefix twice ends up with an empty digest here, and the
+# download would then run without verification.
+for asset in geoip.dat geosite.dat; do
+	EXPECTED="$(python3 - "$FIXTURES/geo-release.json" "$asset" <<'PY'
+import json
+import sys
+data = json.load(open(sys.argv[1]))
+for asset in data.get("assets", []):
+    if asset["name"] == sys.argv[2]:
+        print((asset.get("digest") or "").replace("sha256:", ""))
+        break
+else:
+    print("")
+PY
+)"
+	case "$asset" in
+		geoip.dat) KEY=IP_SHA ;;
+		geosite.dat) KEY=SITE_SHA ;;
+	esac
+	GOT="$(printf '%s\n' "$RESULT" | sed -n "s/^$KEY=//p")"
+	[ -n "$GOT" ] || {
+		printf 'FAIL: %s digest is empty\n' "$asset" >&2
+		exit 1
+	}
+	[ "$GOT" = "$EXPECTED" ] || {
+		printf 'FAIL: %s digest mismatch (expected %s, got %s)\n' "$asset" "$EXPECTED" "$GOT" >&2
+		exit 1
+	}
+done
+
+printf '== the resolver does not consult the firmware pin ==\n'
+if awk '/^geo_resolve_latest\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	"$REPO_DIR/root/usr/libexec/rpcd/luci.oxidns" | grep -q 'runtime_pin'; then
+	printf 'FAIL: geo_resolve_latest must not read the firmware pin\n' >&2
+	exit 1
+fi
+
+printf 'ALL GEO RESOLVER CHECKS PASSED\n'
