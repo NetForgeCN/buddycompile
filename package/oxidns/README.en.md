@@ -16,6 +16,7 @@ Built on the [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidn
 | DNS prewarming | `Configuration -> Prewarm` queries A / AAAA records ahead of time and fills the cache | First visit to common domains is served from cache |
 | Core upgrades | `Assets -> Core` then `Check Update` | Upgrade the core without rebuilding firmware |
 | Log filtering | Keyword plus `plugin` / `qtype` / `rcode` filters and a live line count | Find the queries you care about, even in large logs |
+| Runtime statistics | `Services -> OxiDNS -> Statistics` summarises queries, cache, upstreams, splits, clients, domains and trends | No extra Prometheus + Grafana deployment needed to see what the resolver is doing |
 | DNS hijack | `Configuration -> DNS Hijack` redirects LAN port 53 to the local OxiDNS listener, IPv4 and IPv6 | LAN clients use OxiDNS without changing their DNS setting, with real client IPs visible |
 | CodeMirror editor | Configuration page uses a YAML syntax-highlighting editor with line numbers and an internal scroll viewport | Editing long configs no longer jumps the page |
 | Geo data management | `Assets -> Geo data` downloads/updates geoip.dat and geosite.dat; URLs are editable and restorable | Refresh geo data without rebuilding firmware; defaults use the self-maintained rule source |
@@ -24,11 +25,12 @@ Built on the [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidn
 
 ## Pages
 
-There are four top-level entries grouped by task, not by historic files: **Runtime** for state, **Configuration** for behaviour, **Assets** for replaceable files and **Diagnostics** for investigation. RPCs, UCI options and ACLs are unchanged. Old URLs are kept as hidden menu nodes, so they still reach the same panels without appearing in the sidebar.
+There are five top-level entries grouped by task, not by historic files: **Runtime** for state, **Statistics** for metrics, **Configuration** for behaviour, **Assets** for replaceable files and **Diagnostics** for investigation. RPCs, UCI options and ACLs are unchanged. Old URLs are kept as hidden menu nodes, so they still reach the same panels without appearing in the sidebar.
 
 | Entry | Tab | Purpose |
 |---|---|---|
 | `Runtime` | — | Core / service status, WebUI entry, config path, diagnostics shortcuts and the `Reload` button using `/api/reload` |
+| `Statistics` | — | Overview cards, upstream DNS table, traffic split, query trend, top clients and top domains |
 | `Configuration` | Config File | CodeMirror highlighting, validate and save `config.yaml` |
 | `Configuration` | DNS Hijack | LAN port 53 redirect switch, target port source, firewall section status |
 | `Configuration` | Settings | Repository, bundle, proxy, paths, logging and API credential management |
@@ -39,6 +41,15 @@ There are four top-level entries grouped by task, not by historic files: **Runti
 | `Diagnostics` | — | Full core probe (serial + pipeline, dial_addr / bootstrap / outbound), dig-based upstream probe (answers, TTL, latency), and log filtering |
 
 Tabs are rendered lazily on first activation, so the YAML editor never measures a hidden pane. Pollers stop when you leave a tab and resume when you return.
+
+## Statistics
+
+`Services -> OxiDNS -> Statistics` is read-only and refreshes every 15 seconds:
+
+- Query count, average response, cache hit rate and error rate come from the core `/api/metrics`; uptime, CPU and memory come from `/api/system`.
+- The upstream table uses `forward_upstream_*` metrics for requests, average latency and error rate. Acceptance is approximated as `success / query`; OxiDNS does not expose a separate consensus-winner counter.
+- Traffic split, client/domain rankings and the query trend come from `query_recorder` samples over the last 24 hours. The `query_recorder` plugin must be enabled in the config; truncated samples are marked in the page.
+- If the core API is unreachable or the recorder is disabled, only the affected sections show a notice.
 
 > Security note: core uploads are disabled by default. Enable "Allow manually uploaded cores" in `Configuration -> Settings` and make sure the logged-in user belongs to the `luci-app-oxidns-core-upload` ACL group (the default root account does). Uploaded binaries are never executed during validation; they are only run as the service core. Optional SHA-256 pins in `Assets -> Geo data` abort an update on mismatch and keep the current data.
 

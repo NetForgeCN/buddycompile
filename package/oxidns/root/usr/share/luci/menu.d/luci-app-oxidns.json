@@ -20,6 +20,17 @@
 			"acl": [ "luci-app-oxidns" ]
 		}
 	},
+	"admin/services/oxidns/stats": {
+		"title": "Statistics",
+		"order": 15,
+		"action": {
+			"type": "view",
+			"path": "oxidns/stats"
+		},
+		"depends": {
+			"acl": [ "luci-app-oxidns" ]
+		}
+	},
 	"admin/services/oxidns/config": {
 		"title": "Configuration",
 		"order": 20,

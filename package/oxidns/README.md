@@ -16,6 +16,7 @@
 | 域名预热 | `Configuration -> 预热` 按 A / AAAA 提前查询并写入缓存 | 常用域名首次访问直接使用缓存，减少等待 |
 | 内核在线升级 | `Assets -> 内核` 的 `Check Update` | 不用重新编译固件即可升级内核 |
 | 日志筛选 | 关键词 + `plugin` / `qtype` / `rcode` 过滤，实时行数 | 快速定位某类查询，日志再多也能看 |
+| 运行统计 | `Services -> OxiDNS -> Statistics` 汇总查询/缓存/上游/分流/客户端/域名与趋势 | 不用额外部署 Prometheus + Grafana，也能在 LuCI 里看运行数据 |
 | DNS 劫持 | `Configuration -> DNS Hijack` 一键把 LAN 53 端口重定向到本机 OxiDNS，IPv4/IPv6 全覆盖 | 局域网设备无需改 DNS 即可走 OxiDNS，能看到真实客户端 IP |
 | CodeMirror 编辑器 | 配置页用 YAML 语法高亮编辑器，带行号、内部滚动 | 编辑长配置不跳屏，改配置更直观 |
 | Geo 数据管理 | `Assets -> Geo 数据` 在线下载/更新 geoip.dat 与 geosite.dat，地址可改可还原 | 数据更新不用重新编译固件，默认走自建规则源 |
@@ -24,11 +25,12 @@
 
 ## 页面一览
 
-顶部只有 4 个一级入口，按用户任务而非历史文件分组：**Runtime 看状态、Configuration 改行为、Assets 换资源、Diagnostics 查问题**。RPC、UCI 配置和 ACL 都没有变化；旧地址以隐藏菜单节点保留，仍可直达对应面板，但不再显示在侧栏。
+顶部只有 5 个一级入口，按用户任务而非历史文件分组：**Runtime 看状态、Statistics 看指标、Configuration 改行为、Assets 换资源、Diagnostics 查问题**。RPC、UCI 配置和 ACL 都没有变化；旧地址以隐藏菜单节点保留，仍可直达对应面板，但不再显示在侧栏。
 
 | 一级入口 | 子标签 | 用途 |
 |---|---|---|
 | `Runtime` | — | 内核 / 服务状态、WebUI 入口、配置路径、诊断快捷入口，以及 `Reload` 原地重载按钮 |
+| `Statistics` | — | 概览卡片、上游 DNS 统计、分流占比、查询趋势、客户端与域名排行 |
 | `Configuration` | 配置文件 | CodeMirror 高亮编辑、校验、保存 `config.yaml` |
 | `Configuration` | DNS Hijack | LAN 53 端口重定向开关、目标端口来源、防火墙段状态 |
 | `Configuration` | Settings | 仓库、bundle、代理、路径、日志与 API 凭据管理 |
@@ -39,6 +41,15 @@
 | `Diagnostics` | — | 内核完整探测（串行基线 + 管线、dial_addr / bootstrap / outbound）、dig 上游探测，以及日志过滤和刷新 |
 
 子标签采用懒渲染：只有首次切到该标签时才构建界面，避免编辑器在隐藏面板里量到零宽度；切走的标签会停止轮询，再次进入时恢复。
+
+## 统计（Statistics）
+
+`Services -> OxiDNS -> Statistics` 是只读页面，每 15 秒自动刷新：
+
+- 查询数、平均响应、缓存命中率和错误率来自核心 `/api/metrics`；运行时间、CPU 和内存来自 `/api/system`。
+- 上游表按 `forward_upstream_*` 指标展示请求数、平均延迟和错误率；采纳率是 `success / query` 的近似值，OxiDNS 没有单独的 consensus 胜出计数。
+- 分流占比、客户端与域名排行、查询趋势来自 `query_recorder` 最近 24 小时的样本，需要配置里启用 `query_recorder` 插件；样本超限时页面会标注。
+- 核心 API 不可达或 recorder 未启用时，对应区块会显示提示，不影响其他数据展示。
 
 > 安全提示：上传内核默认关闭。需要在 `Configuration -> Settings` 勾选“允许手动上传内核”，并且登录用户具备 `luci-app-oxidns-core-upload` ACL 组权限（默认 root 账号具备）；上传的二进制不会在校验阶段执行，仅作为服务内核运行。上传安装的二进制必须与固件内置的 `/usr/share/oxidns/runtime-pins.json` 中 `core.binary_sha256` 逐字节一致，否则拒绝安装并写 syslog；没有 pin 文件时同样拒绝。`Assets -> Geo 数据` 可填写可选 SHA-256 校验值，下载内容校验失败会保留现有数据。
 

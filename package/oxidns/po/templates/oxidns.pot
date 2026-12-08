@@ -59,6 +59,12 @@ msgstr ""
 msgid "API credentials"
 msgstr ""
 
+msgid "Acceptance (approx.)"
+msgstr ""
+
+msgid "Acceptance is approximated by successful responses divided by attempts; OxiDNS does not expose a consensus-winner counter."
+msgstr ""
+
 msgid "Actions"
 msgstr ""
 
@@ -107,6 +113,12 @@ msgstr ""
 msgid "Available"
 msgstr ""
 
+msgid "Avg latency"
+msgstr ""
+
+msgid "Avg response"
+msgstr ""
+
 msgid "Baseline version"
 msgstr ""
 
@@ -128,6 +140,12 @@ msgstr ""
 msgid "Bundled"
 msgstr ""
 
+msgid "CPU"
+msgstr ""
+
+msgid "Cache hit rate"
+msgstr ""
+
 msgid "Cancel"
 msgstr ""
 
@@ -147,6 +165,15 @@ msgid "Clear configured GitHub token"
 msgstr ""
 
 msgid "Clear configured download proxy"
+msgstr ""
+
+msgid "Client"
+msgstr ""
+
+msgid "Client and domain rankings come from the query recorder over the last 24 hours."
+msgstr ""
+
+msgid "Clients"
 msgstr ""
 
 msgid "Close"
@@ -284,6 +311,9 @@ msgstr ""
 msgid "Could not refresh rule status. Use Refresh to try again."
 msgstr ""
 
+msgid "Counters come from the core /api/metrics and /api/system endpoints."
+msgstr ""
+
 msgid "Credential file removed."
 msgstr ""
 
@@ -312,6 +342,9 @@ msgid "DNS hijack disabled."
 msgstr ""
 
 msgid "DNS hijack enabled. LAN port 53 requests are redirected to OxiDNS."
+msgstr ""
+
+msgid "Data notes"
 msgstr ""
 
 msgid "Delete configuration file"
@@ -411,6 +444,12 @@ msgid "Error"
 msgstr ""
 
 msgid "Error code"
+msgstr ""
+
+msgid "Error rate"
+msgstr ""
+
+msgid "Errors"
 msgstr ""
 
 msgid "Example: http://127.0.0.1:7890"
@@ -626,6 +665,9 @@ msgstr ""
 msgid "Max upstreams"
 msgstr ""
 
+msgid "Memory"
+msgstr ""
+
 msgid "Migrate UCI password"
 msgstr ""
 
@@ -656,10 +698,22 @@ msgstr ""
 msgid "No legacy UCI password was found."
 msgstr ""
 
+msgid "No recorded clients yet"
+msgstr ""
+
+msgid "No recorded domains yet"
+msgstr ""
+
 msgid "No rule update available."
 msgstr ""
 
 msgid "No target port available (source: %s)."
+msgstr ""
+
+msgid "No traffic samples yet"
+msgstr ""
+
+msgid "No upstream metrics yet"
 msgstr ""
 
 msgid "No upstream servers were found in config.yaml."
@@ -702,6 +756,9 @@ msgid "Operation failed"
 msgstr ""
 
 msgid "Optional. The token is never shown after saving."
+msgstr ""
+
+msgid "Other"
 msgstr ""
 
 msgid "Outbound profile (optional)"
@@ -824,10 +881,19 @@ msgstr ""
 msgid "QType"
 msgstr ""
 
+msgid "Queries"
+msgstr ""
+
 msgid "Query"
 msgstr ""
 
+msgid "Query recorder is unavailable or has no history."
+msgstr ""
+
 msgid "Query timeout"
+msgstr ""
+
+msgid "Query trend"
 msgstr ""
 
 msgid "RCode"
@@ -861,6 +927,9 @@ msgid "Redirect LAN DNS requests on port 53 (TCP and UDP, IPv4 and IPv6) to the 
 msgstr ""
 
 msgid "Refresh"
+msgstr ""
+
+msgid "Refresh failed"
 msgstr ""
 
 msgid "Release asset"
@@ -906,6 +975,9 @@ msgid "Reports serial and pipeline verdicts, answer IPs, RCODE, latency and the 
 msgstr ""
 
 msgid "Repository"
+msgstr ""
+
+msgid "Requests"
 msgstr ""
 
 msgid "Reset"
@@ -995,6 +1067,9 @@ msgstr ""
 msgid "SHA-256"
 msgstr ""
 
+msgid "Sample is truncated; showing the newest records."
+msgstr ""
+
 msgid "Save"
 msgstr ""
 
@@ -1064,6 +1139,9 @@ msgstr ""
 msgid "Settings saved."
 msgstr ""
 
+msgid "Share"
+msgstr ""
+
 msgid "Size"
 msgstr ""
 
@@ -1092,6 +1170,9 @@ msgid "Starting download..."
 msgstr ""
 
 msgid "State"
+msgstr ""
+
+msgid "Statistics"
 msgstr ""
 
 msgid "Status"
@@ -1182,6 +1263,9 @@ msgid "The configuration path is invalid."
 msgstr ""
 
 msgid "The configured GeoIP URL, GeoSite URL, directory or SHA-256 checksum is invalid."
+msgstr ""
+
+msgid "The core API is unreachable. Start OxiDNS or check the API credentials."
 msgstr ""
 
 msgid "The core bundle must be full, standard or minimal."
@@ -1295,6 +1379,21 @@ msgstr ""
 msgid "Timed out with dial_addr %s; retried without the pinned IP."
 msgstr ""
 
+msgid "Top clients"
+msgstr ""
+
+msgid "Top queried domains"
+msgstr ""
+
+msgid "Total"
+msgstr ""
+
+msgid "Traffic split"
+msgstr ""
+
+msgid "Traffic split uses recorder plugin samples; a plugin may handle more than one query, so shares are indicative."
+msgstr ""
+
 msgid "Type"
 msgstr ""
 
@@ -1355,6 +1454,9 @@ msgstr ""
 msgid "Upstream"
 msgstr ""
 
+msgid "Upstream DNS statistics"
+msgstr ""
+
 msgid "Upstream address"
 msgstr ""
 
@@ -1365,6 +1467,9 @@ msgid "Upstream probe details"
 msgstr ""
 
 msgid "Upstream probe failed"
+msgstr ""
+
+msgid "Uptime"
 msgstr ""
 
 msgid "Use a manual port"

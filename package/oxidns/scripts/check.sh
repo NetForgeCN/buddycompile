@@ -30,7 +30,9 @@ for (const file of [
 	'htdocs/luci-static/resources/view/oxidns/data.js',
 	'htdocs/luci-static/resources/view/oxidns/logs.js',
 	'htdocs/luci-static/resources/view/oxidns/modal.js',
+	'htdocs/luci-static/resources/view/oxidns/stats.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/overview.js',
+	'htdocs/luci-static/resources/view/oxidns/parts/stats.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/core.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/config.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/settings.js',
@@ -55,8 +57,8 @@ for (const entry of Object.values(menu)) {
 }
 const menuPaths = Object.keys(menu).filter(k => k !== 'admin/services/oxidns');
 const viewPaths = menuPaths.filter(k => menu[k].hidden !== true);
-if (viewPaths.length !== 4)
-	throw new Error(`expected 4 visible consolidated views, found ${viewPaths.length}: ${viewPaths.join(', ')}`);
+if (viewPaths.length !== 5)
+	throw new Error(`expected 5 visible consolidated views, found ${viewPaths.length}: ${viewPaths.join(', ')}`);
 const compatPaths = [
 	'core', 'settings', 'rules', 'geo', 'hijack', 'prewarm'
 ].map(name => `admin/services/oxidns/${name}`);
@@ -193,6 +195,17 @@ grep -q 'upstream-probe' htdocs/luci-static/resources/view/oxidns/parts/overview
 grep -q '"core_probe"' root/usr/libexec/rpcd/luci.oxidns
 grep -q '"core_probe"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
 grep -q 'core-probe' htdocs/luci-static/resources/view/oxidns/logs.js
+# [Statistics] keep the standalone view, menu, ACL, proxy and renderer wired.
+# Recorder stats endpoints reject requests without an explicit 24h range, so
+# the shell proxy must always send since_ms/until_ms.
+grep -q '"stats"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
+grep -q 'admin/services/oxidns/stats' root/usr/share/luci/menu.d/luci-app-oxidns.json
+grep -q 'emit_stats' root/usr/libexec/rpcd/luci.oxidns
+grep -q 'ST_RANGE="since_ms=' root/usr/libexec/rpcd/luci.oxidns
+grep -Fq "printf '\\037'" root/usr/libexec/rpcd/luci.oxidns
+grep -q "method: 'stats'" htdocs/luci-static/resources/view/oxidns/parts/stats.js
+grep -q 'forward_upstream_query_total' htdocs/luci-static/resources/view/oxidns/parts/stats.js
+grep -q 'Traffic split' htdocs/luci-static/resources/view/oxidns/parts/stats.js
 # [Dialogs] every panel must go through the shared modal helper. Native confirm
 # and raw ui.showModal/hideModal calls bypass focus trapping and focus restore.
 # Check each file separately: `grep -q pattern *.js` only proves that ONE of
