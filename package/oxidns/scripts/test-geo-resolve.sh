@@ -66,8 +66,8 @@ valid_sha256() { case "$1" in *[!0-9a-f]*) return 1 ;; esac; [ "${#1}" -eq 64 ];
 version_sort() { sort -t. -k1,1n -k2,2n -k3,3n; }
 download_file() {
 	case "$1" in
-		*'/releases?per_page=100'*) cp "$WORK_DIR/geo-releases.json" "$2" ;;
-		*'/releases/tags/'*)       cp "$WORK_DIR/geo-release.json" "$2" ;;
+		*'/releases?per_page=100'*) cp "$WORK_DIR/fixture-releases.json" "$2" ;;
+		*'/releases/tags/'*)       cp "$WORK_DIR/fixture-release.json" "$2" ;;
 		*) return 1 ;;
 	esac
 }
@@ -105,7 +105,16 @@ printf 'IP_URL=%s\n' "$GEO_LATEST_IP_URL"
 printf 'SITE_URL=%s\n' "$GEO_LATEST_SITE_URL"
 RUNNER
 
-cp "$FIXTURES/geo-releases.json" "$FIXTURES/geo-release.json" "$WORK/"
+# geo_resolve_latest writes the API responses to $WORK/geo-releases.json and
+# $WORK/geo-release.json. The fixtures must NOT be pre-placed under those
+# names: download_file() would then become `cp a a`, which GNU cp (CI) rejects
+# while BSD cp (macOS) silently accepts -- a green local run and a red CI.
+cp "$FIXTURES/geo-releases.json" "$WORK/fixture-releases.json"
+cp "$FIXTURES/geo-release.json" "$WORK/fixture-release.json"
+if [ -e "$WORK/geo-releases.json" ] || [ -e "$WORK/geo-release.json" ]; then
+	printf 'FAIL: fixtures must not shadow the resolver output files\n' >&2
+	exit 1
+fi
 RESULT="$(sh "$WORK/run.sh" "$WORK")"
 printf '%s\n' "$RESULT" | sed 's/^/  /'
 
