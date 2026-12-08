@@ -131,6 +131,13 @@ if [ "$KERNEL_CHANGED" = 1 ]; then
 	make target/linux/clean || echo "[4/4] 警告：target/linux/clean 失败" >&2
 fi
 
+# Normalise the file timestamps inside the package staging directory. Without
+# this the apk packages carry the build time of each install rule, so two
+# builds of the same commit produced byte-different apks with identical
+# contents. The patch is idempotent, so a reused build tree is fine.
+echo "[4/4] 归一化 apk 包的 mtime（可复现打包）"
+sh "$KIT_DIR/scripts/apk-mtime.sh" "$OWRT_DIR"
+
 echo "[4/4] 下载源码（并行 ${JOBS}）"
 _t0=$(now_epoch)
 if ! make -j"$JOBS" download; then

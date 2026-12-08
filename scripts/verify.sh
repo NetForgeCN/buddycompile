@@ -128,6 +128,13 @@ check "pin scripts publish through the atomic staging helper" \
 check "reproducible build env wired into 04-build.sh and CI" \
   "test -f scripts/lib-repro.sh && test -x scripts/repro-env.sh && grep -q 'lib-repro.sh' scripts/04-build.sh && grep -q 'repro_init' scripts/04-build.sh && grep -q 'repro-env.sh' .github/workflows/build.yml && grep -q 'SOURCE_DATE_EPOCH' scripts/lib-repro.sh && grep -q 'GZIP' scripts/lib-repro.sh"
 
+# The apk packages were the one place where OpenWrt did not normalise the
+# file timestamps, so two builds of the same commit produced byte-different
+# packages with identical contents. The patch must stay wired into both the
+# local build and CI, and must remain idempotent.
+check "apk package mtimes are normalised for reproducible packaging" \
+  "test -x scripts/apk-mtime.sh && grep -q 'apk-mtime.sh' scripts/04-build.sh && grep -q 'apk-mtime.sh' .github/workflows/build.yml && grep -q 'SOURCE_DATE_EPOCH' scripts/apk-mtime.sh && grep -q 'package-pack.mk' scripts/apk-mtime.sh && grep -q 'touch -hcd' scripts/apk-mtime.sh"
+
 # --- CI caching ------------------------------------------------------------
 check "CI caches dl, staging_dir and ccache" \
   "grep -q 'path: openwrt/dl' .github/workflows/build.yml && grep -q 'path: openwrt/staging_dir' .github/workflows/build.yml && grep -q 'path: openwrt/.ccache' .github/workflows/build.yml && test \$(grep -c 'actions/cache' .github/workflows/build.yml) -ge 5"
@@ -302,6 +309,8 @@ check "release file set is pruned and re-checksummed (test-release-assets.sh)" \
   "sh scripts/test-release-assets.sh"
 check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh)" \
   "sh scripts/test-openwrt-pin.sh"
+check "apk package mtimes are normalised and the patch stays idempotent (test-apk-mtime.sh)" \
+  "sh scripts/test-apk-mtime.sh"
 check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
   "sh scripts/test-sync-restore.sh"
 check "03-config.sh restores .config when defconfig dies (test-config-restore.sh)" \
