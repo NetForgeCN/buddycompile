@@ -215,6 +215,14 @@ jobs:
               echo "target/linux/clean 失败（全新源码树可忽略）"
           fi
 
+      - name: 归一化 apk 包的 mtime
+        run: |
+          set -eu
+          # Without this the apk packages carry the build time of each install
+          # rule, so two builds of the same commit produced byte-different
+          # packages with identical contents. The patch is idempotent.
+          ./scripts/apk-mtime.sh "$PWD/openwrt"
+
       - name: 下载源码
         working-directory: openwrt
         run: |

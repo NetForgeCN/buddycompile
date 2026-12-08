@@ -2,7 +2,7 @@
 # Behavioural test for scripts/publish-packages.sh -- the staging step that
 # feeds cross-repository package releases. Proves:
 #   1. every target repository gets exactly its own apks, including the
-#      non-obvious ones (oxidns-core, rules-baseline, lucky core);
+#      non-obvious ones (oxidns-core, lucky core);
 #   2. SHA256SUMS.buddy covers exactly those apks and self-verifies;
 #   3. a missing package is a hard failure, not a silent omission;
 #   4. an output path aliasing the input is refused before anything is wiped.
@@ -25,7 +25,6 @@ mk() { : > "$artifact/packages/x86_64/base/$1"; }
 mk luci-app-oxidns-0.2.0-r34.apk
 mk luci-i18n-oxidns-zh-cn-0.apk
 mk oxidns-core-1.7.1-r1.apk
-mk oxidns-rules-baseline-2026.12.03.2013-r2.apk
 mk luci-app-hevsocks5-1.0.0-r5.apk
 mk luci-i18n-hevsocks5-zh-cn-0.apk
 mk luci-app-lucky-1.0.0-r6.apk
@@ -54,7 +53,7 @@ for repo in luci-app-oxidns luci-app-hevsocks5 luci-app-lucky; do
 	fi
 done
 
-expected_oxidns=4
+expected_oxidns=3
 expected_hev=2
 expected_lucky=3
 for pair in "luci-app-oxidns:$expected_oxidns" "luci-app-hevsocks5:$expected_hev" "luci-app-lucky:$expected_lucky"; do

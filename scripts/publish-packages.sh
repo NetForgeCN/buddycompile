@@ -60,8 +60,8 @@ mkdir -p "$OUT"
 
 # Each line: <target-repo>|<glob>|<glob>...  Every glob must match at least one
 # file; a package that disappeared from the build is a release blocker, not
-# something to silently omit. `oxidns-core` and `oxidns-rules-baseline` are
-# part of the OxiDNS product even though they come from separate Makefiles.
+# something to silently omit. `oxidns-core` is part of the OxiDNS product even
+# though it comes from a separate Makefile.
 copy_group() {
 	repo=$1
 	shift
@@ -104,8 +104,7 @@ copy_group() {
 copy_group luci-app-oxidns \
 	'luci-app-oxidns-*.apk' \
 	'luci-i18n-oxidns-*.apk' \
-	'oxidns-core-*.apk' \
-	'oxidns-rules-baseline-*.apk'
+	'oxidns-core-*.apk'
 copy_group luci-app-hevsocks5 \
 	'luci-app-hevsocks5-*.apk' \
 	'luci-i18n-hevsocks5-*.apk'
