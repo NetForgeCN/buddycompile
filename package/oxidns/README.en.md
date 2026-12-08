@@ -12,7 +12,7 @@ Built on the [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidn
 |---|---|---|
 | Bundled core | `oxidns-core` packages the official binary, WebUI and default config at build time | DNS works right after flashing; no first-run core download |
 | Rules travel with the geo data | The ad and China domain lists are tags inside `geosite.dat` (`category-ads-all` / `cn`) | No separate rule package; the data refreshes every day and is never a stale snapshot |
-| Daily geo data update | The newest published release is fetched at 03:00, verified by SHA-256 and swapped in atomically | New domain lists arrive without reflashing the firmware |
+| Daily geo data update | The newest published release is fetched at 03:00 via the releases/latest pointer and swapped in atomically | New domain lists arrive without reflashing the firmware |
 | DNS prewarming | `Configuration -> Prewarm` queries A / AAAA records ahead of time and fills the cache | First visit to common domains is served from cache |
 | Core upgrades | `Assets -> Core` then `Check Update` | Upgrade the core without rebuilding firmware |
 | Log filtering | Keyword plus `plugin` / `qtype` / `rcode` filters and a live line count | Find the queries you care about, even in large logs |
@@ -39,7 +39,7 @@ There are four top-level entries grouped by task, not by historic files: **Runti
 
 Tabs are rendered lazily on first activation, so the YAML editor never measures a hidden pane. Pollers stop when you leave a tab and resume when you return.
 
-> Security note: core uploads are disabled by default. Enable "Allow manually uploaded cores" in `Configuration -> Settings` and make sure the logged-in user belongs to the `luci-app-oxidns-core-upload` ACL group (the default root account does). Uploaded binaries are never executed during validation; they are only run as the service core. A custom geo URL requires its own 64-hex SHA-256 pin; the default URLs are verified against the newest release asset's own digest, and a missing or mismatched digest aborts the update and keeps the current data.
+> Security note: core uploads are disabled by default. Enable "Allow manually uploaded cores" in `Configuration -> Settings` and make sure the logged-in user belongs to the `luci-app-oxidns-core-upload` ACL group (the default root account does). Uploaded binaries are never executed during validation; they are only run as the service core. Geo data is a data channel: the default URLs are GitHub releases/latest pointers and neither they nor custom URLs use a SHA-256 pin. A failed or truncated download is discarded and the installed files are kept.
 
 ## Quick start
 

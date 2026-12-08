@@ -6,7 +6,7 @@ PKG_VERSION:=0.2.0
 # is gone. The config no longer reads a rule file, the Rules page and its rpcd
 # methods were removed, the Geo data now follows the newest published release
 # and refreshes itself at 03:00.
-PKG_RELEASE:=35
+PKG_RELEASE:=36
 
 # CodeMirror (htdocs/luci-static/resources/oxidns-codemirror) is MIT licensed;
 # both license texts are shipped in the package metadata.

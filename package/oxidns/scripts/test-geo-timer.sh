@@ -2,8 +2,8 @@
 # Behaviour checks for the daily geo updater.
 #
 # The timer only decides *when* to ask rpcd for the newest geo release; rpcd
-# owns the download, the digest check and the atomic swap. Two properties
-# matter and both are easy to get wrong:
+# owns the download and the atomic swap (geo data has no digest check). Two
+# properties matter and both are easy to get wrong:
 #
 #   1. `ubus call` exits 0 as soon as the call reaches the method, even when
 #      the method answers {"ok":false}. A timer that trusts the exit code
