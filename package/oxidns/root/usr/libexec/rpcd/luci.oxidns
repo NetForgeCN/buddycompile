@@ -11,6 +11,9 @@ PERSIST_DIR="/etc/oxidns/core"
 PERSIST_BIN="$PERSIST_DIR/oxidns"
 PERSIST_WEBUI="$PERSIST_DIR/webui"
 TARGETS_FILE="${OXIDNS_TARGETS_FILE:-/usr/share/oxidns/targets.json}"
+# T1: runtime trust root. The path is read early because the geo default URL
+# uses the firmware's provenance tag; the policy itself is applied later.
+RUNTIME_PINS_FILE="${OXIDNS_RUNTIME_PINS_FILE:-/usr/share/oxidns/runtime-pins.json}"
 DEFAULT_CONFIG_PATH="/etc/oxidns/config.yaml"
 DEFAULT_WORKING_DIR="/var/lib/oxidns"
 DEFAULT_SERVICE_NAME="oxidns"
@@ -57,14 +60,24 @@ PREWARM_MAX_LINES=1000
 # Geo data (geoip.dat / geosite.dat). Defaults point at the self-maintained
 # NetForgeCN/v2ray-rules-dat release assets: Loyalsoldier full set plus the
 # extra netforge-* ad tags used by the config's geosite_ads / cn_all providers.
-# G1: unlike core/rules, geo data used to follow /releases/latest with an
-# optional hash. The firmware pin manifest is now authoritative: the default
-# URL is built from a fixed tag and the digest is mandatory. load_settings()
-# overrides the tag from runtime-pins.json when that manifest is present.
+# G2: the update channel follows the newest published release; both the URL
+# and the digest are resolved at download time (see geo_resolve_latest). The
+# tag below is only the stable "default/restore" value shown to the UI and the
+# fallback URL for a file whose partner is customized. When the firmware ships
+# a pin manifest it seeds that value, so a freshly flashed image shows the
+# release it actually carries -- provenance, not the update target.
 # Landing dir matches the config providers (/usr/share/v2ray) and the
 # v2ray-geodata package.
 GEO_REPOSITORY="${OXIDNS_GEO_REPOSITORY:-NetForgeCN/v2ray-rules-dat}"
-DEFAULT_GEO_TAG="${OXIDNS_GEO_TAG:-202611280340}"
+DEFAULT_GEO_TAG="${OXIDNS_GEO_TAG:-}"
+if [ -z "$DEFAULT_GEO_TAG" ] && [ -r "$RUNTIME_PINS_FILE" ] && command -v jsonfilter >/dev/null 2>&1; then
+	DEFAULT_GEO_TAG="$(jsonfilter -i "$RUNTIME_PINS_FILE" -e '@.geoip.tag' 2>/dev/null | tr -d '"' || true)"
+fi
+# Keep a valid release tag even on an image without the pin manifest. The
+# actual download path replaces this with the newest published tag.
+case "$DEFAULT_GEO_TAG" in
+	''|*[!0-9A-Za-z._-]*) DEFAULT_GEO_TAG="202612080705" ;;
+esac
 DEFAULT_GEOIP_URL="${OXIDNS_GEOIP_URL:-https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$DEFAULT_GEO_TAG/geoip.dat}"
 DEFAULT_GEOSITE_URL="${OXIDNS_GEOSITE_URL:-https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$DEFAULT_GEO_TAG/geosite.dat}"
 DEFAULT_GEO_DIR="${OXIDNS_GEO_DIR:-/usr/share/v2ray}"
@@ -109,11 +122,11 @@ ALLOW_CORE_UPLOAD_DEFAULT=0		# S2: uploaded cores are opt-in (UCI allow_core_upl
 
 # T1: runtime trust root. A firmware ships a read-only pin manifest built from
 # the same fixed hashes used at build time (see pins/runtime-pins.json in the
-# downstream firmware kit). When present, core/rules updates resolve the fixed
-# tag and require the asset hash to match the pin; GitHub's own asset digest is
-# no longer the sole trust root. When absent, updates fail closed unless the
-# operator explicitly opts in to unpinned latest via UCI.
-RUNTIME_PINS_FILE="${OXIDNS_RUNTIME_PINS_FILE:-/usr/share/oxidns/runtime-pins.json}"
+# downstream firmware kit). When present, core updates resolve the fixed tag
+# and require the asset hash to match the pin; GitHub's own asset digest is no
+# longer the sole trust root. When absent, updates fail closed unless the
+# operator explicitly opts in to unpinned latest via UCI. Geo data does not
+# use this policy: it follows the newest published release.
 ALLOW_UNPINNED_RELEASE_DEFAULT=0	# T1: latest/per_page=100 needs explicit opt-in
 
 # C3: fail with a structured JSON error instead of an empty ubus reply when a
@@ -4312,6 +4325,21 @@ geo_resolve_latest() {
 	return 0
 }
 
+# G2: a channel that still uses the default URL takes both its URL and digest
+# from the newest published release. A channel with a custom URL keeps the
+# operator-supplied URL and UCI digest, so one default side and one custom side
+# can be downloaded together.
+geo_apply_latest() {
+	if [ "$GEOIP_CUSTOM_URL" -eq 0 ]; then
+		EFF_IP="$GEO_LATEST_IP_URL"
+		GEOIP_SHA256="$GEO_LATEST_IP_SHA256"
+	fi
+	if [ "$GEOSITE_CUSTOM_URL" -eq 0 ]; then
+		EFF_SITE="$GEO_LATEST_SITE_URL"
+		GEOSITE_SHA256="$GEO_LATEST_SITE_SHA256"
+	fi
+}
+
 # R3/R4: the running file is only trusted when its pid is alive. A stale pid
 # also allows the matching geo lock to be reclaimed by acquire_dir_lock().
 geo_running() {
@@ -4779,11 +4807,12 @@ run_geo_download_job() {
 			fi
 			GEO_PIN=""
 			if [ "$GEO_KIND" = "geoip" ]; then GEO_PIN="$GEOIP_SHA256"; else GEO_PIN="$GEOSITE_SHA256"; fi
-			# G1: a digest is no longer optional. Firmware pins are used for
-			# default URLs; custom URLs must carry an explicit UCI digest.
+			# G1: a digest is no longer optional. A default URL takes it
+			# from the release metadata; a custom URL must carry an explicit
+			# UCI digest.
 			if ! valid_sha256 "$GEO_PIN"; then
 				GEO_FAILED=1
-				core_progress_log "error" "$GEO_KIND.dat has no valid SHA-256 pin (firmware pin missing or custom URL without pin)"
+				core_progress_log "error" "$GEO_KIND.dat has no valid SHA-256 digest (custom URL without a pin, or release metadata without a digest)"
 				break
 			fi
 			GEO_ACTUAL="$(sha256_file "$GEO_FILE")"
@@ -4882,10 +4911,12 @@ emit_geo_download() {
 	EFF_IP="${GEOIP_URL:-$DEFAULT_GEOIP_URL}"
 	EFF_SITE="${GEOSITE_URL:-$DEFAULT_GEOSITE_URL}"
 	EFF_DIR="${GEO_DIR:-$DEFAULT_GEO_DIR}"
-	# G2: with the default URLs, resolve the newest published release and
-	# take both the download URLs and the expected digests from its metadata.
-	# A custom URL keeps using the operator-supplied UCI digest.
-	if [ "$GEOIP_CUSTOM_URL" -eq 0 ] && [ "$GEOSITE_CUSTOM_URL" -eq 0 ]; then
+	# G2: a side still on its default URL resolves the newest published
+	# release and takes both the download URL and the expected digest from its
+	# metadata. A custom side keeps the operator-supplied UCI digest. Resolve
+	# whenever at least one side is default; geo_apply_latest() overrides only
+	# those sides.
+	if [ "$GEOIP_CUSTOM_URL" -eq 0 ] || [ "$GEOSITE_CUSTOM_URL" -eq 0 ]; then
 		RESOLVE_WORK="$TMP_ROOT/oxidns-geo-resolve.$$"
 		mkdir -p "$RESOLVE_WORK" 2>/dev/null || {
 			json_error "geo_resolve_failed" "cannot create a temporary directory"
@@ -4897,10 +4928,7 @@ emit_geo_download() {
 			return 1
 		fi
 		rm -rf "$RESOLVE_WORK" 2>/dev/null || true
-		EFF_IP="$GEO_LATEST_IP_URL"
-		EFF_SITE="$GEO_LATEST_SITE_URL"
-		GEOIP_SHA256="$GEO_LATEST_IP_SHA256"
-		GEOSITE_SHA256="$GEO_LATEST_SITE_SHA256"
+		geo_apply_latest
 	fi
 	if ! valid_geo_url "$EFF_IP" || ! valid_geo_url "$EFF_SITE" || ! valid_geo_dir "$EFF_DIR"; then
 		json_error "invalid_geo_settings" "configured geo url or directory is invalid"

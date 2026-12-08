@@ -7,7 +7,9 @@
 # empty or malformed digest would silently disable the verification.
 #
 # The test feeds recorded GitHub API responses through the real function body
-# and checks that it produces the newest tag and the asset digests.
+# and checks that it produces the newest tag and the asset digests. It also
+# exercises the mixed case: one side default (must follow the release) and one
+# side custom (must keep its operator-supplied URL and digest).
 #
 # The recorded responses live in scripts/fixtures/:
 #   geo-releases.json  the /releases?per_page=100 listing
@@ -31,27 +33,33 @@ for name in geo-releases.json geo-release.json; do
 	}
 done
 
-printf '== extract the function under test ==\n'
+printf '== extract the functions under test ==\n'
 python3 - "$REPO_DIR/root/usr/libexec/rpcd/luci.oxidns" "$WORK/geo-fn.sh" <<'PY'
 import pathlib
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines(keepends=True)
-start = None
-for index, line in enumerate(source):
-    if line.startswith("geo_resolve_latest() {"):
-        start = index
-        break
-if start is None:
-    print("FAIL: geo_resolve_latest not found", file=sys.stderr)
-    raise SystemExit(1)
-end = start
-for index in range(start, len(source)):
-    if source[index].rstrip() == "}":
-        end = index
-        break
-pathlib.Path(sys.argv[2]).write_text("".join(source[start:end + 1]), encoding="utf-8")
-print("extracted geo_resolve_latest")
+chunks = []
+for target in ("geo_resolve_latest() {", "geo_apply_latest() {"):
+    start = None
+    for index, line in enumerate(source):
+        if line.startswith(target):
+            start = index
+            break
+    if start is None:
+        print(f"FAIL: {target} not found", file=sys.stderr)
+        raise SystemExit(1)
+    end = None
+    for index in range(start, len(source)):
+        if source[index].rstrip() == "}":
+            end = index
+            break
+    if end is None:
+        print(f"FAIL: {target} has no closing brace", file=sys.stderr)
+        raise SystemExit(1)
+    chunks.append("".join(source[start:end + 1]))
+    print(f"extracted {target[:-4]}")
+pathlib.Path(sys.argv[2]).write_text("\n".join(chunks), encoding="utf-8")
 PY
 
 printf '== the resolver returns the newest tag and the asset digests ==\n'
@@ -103,6 +111,27 @@ printf 'IP_SHA=%s\n' "$GEO_LATEST_IP_SHA256"
 printf 'SITE_SHA=%s\n' "$GEO_LATEST_SITE_SHA256"
 printf 'IP_URL=%s\n' "$GEO_LATEST_IP_URL"
 printf 'SITE_URL=%s\n' "$GEO_LATEST_SITE_URL"
+
+# A mixed configuration must resolve only the default side and leave the
+# custom side (URL and UCI digest) untouched.
+CUSTOM_IP_URL="https://example.net/custom/geoip.dat"
+CUSTOM_SITE_URL="https://example.net/custom/geosite.dat"
+CUSTOM_IP_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+CUSTOM_SITE_SHA="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+EFF_IP="stale-default-ip"; EFF_SITE="$CUSTOM_SITE_URL"
+GEOIP_SHA256=""; GEOSITE_SHA256="$CUSTOM_SITE_SHA"
+GEOIP_CUSTOM_URL=0; GEOSITE_CUSTOM_URL=1
+geo_apply_latest
+printf 'MIX_IP=%s\nMIX_SITE=%s\nMIX_IP_SHA=%s\nMIX_SITE_SHA=%s\n' \
+	"$EFF_IP" "$EFF_SITE" "$GEOIP_SHA256" "$GEOSITE_SHA256"
+
+EFF_IP="$CUSTOM_IP_URL"; EFF_SITE="stale-default-site"
+GEOIP_SHA256="$CUSTOM_IP_SHA"; GEOSITE_SHA256=""
+GEOIP_CUSTOM_URL=1; GEOSITE_CUSTOM_URL=0
+geo_apply_latest
+printf 'REV_IP=%s\nREV_SITE=%s\nREV_IP_SHA=%s\nREV_SITE_SHA=%s\n' \
+	"$EFF_IP" "$EFF_SITE" "$GEOIP_SHA256" "$GEOSITE_SHA256"
 RUNNER
 
 # geo_resolve_latest writes the API responses to $WORK/geo-releases.json and
@@ -167,6 +196,35 @@ PY
 		exit 1
 	}
 done
+
+printf '== mixed default/custom sides ==\n'
+CUSTOM_IP_URL="https://example.net/custom/geoip.dat"
+CUSTOM_SITE_URL="https://example.net/custom/geosite.dat"
+CUSTOM_IP_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+CUSTOM_SITE_SHA="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+IP_URL="$(printf '%s\n' "$RESULT" | sed -n 's/^IP_URL=//p')"
+SITE_URL="$(printf '%s\n' "$RESULT" | sed -n 's/^SITE_URL=//p')"
+IP_SHA="$(printf '%s\n' "$RESULT" | sed -n 's/^IP_SHA=//p')"
+SITE_SHA="$(printf '%s\n' "$RESULT" | sed -n 's/^SITE_SHA=//p')"
+
+check_eq() {
+	[ "$2" = "$3" ] || {
+		printf 'FAIL: %s: expected %s, got %s\n' "$1" "$3" "$2" >&2
+		exit 1
+	}
+}
+
+# GeoIP default + GeoSite custom: only GeoIP moves to the release.
+check_eq "mixed GeoIP URL" "$(printf '%s\n' "$RESULT" | sed -n 's/^MIX_IP=//p')" "$IP_URL"
+check_eq "mixed GeoIP digest" "$(printf '%s\n' "$RESULT" | sed -n 's/^MIX_IP_SHA=//p')" "$IP_SHA"
+check_eq "mixed GeoSite URL" "$(printf '%s\n' "$RESULT" | sed -n 's/^MIX_SITE=//p')" "$CUSTOM_SITE_URL"
+check_eq "mixed GeoSite digest" "$(printf '%s\n' "$RESULT" | sed -n 's/^MIX_SITE_SHA=//p')" "$CUSTOM_SITE_SHA"
+
+# GeoIP custom + GeoSite default: the reverse must hold too.
+check_eq "mixed GeoSite URL (reverse)" "$(printf '%s\n' "$RESULT" | sed -n 's/^REV_SITE=//p')" "$SITE_URL"
+check_eq "mixed GeoSite digest (reverse)" "$(printf '%s\n' "$RESULT" | sed -n 's/^REV_SITE_SHA=//p')" "$SITE_SHA"
+check_eq "mixed GeoIP URL (reverse)" "$(printf '%s\n' "$RESULT" | sed -n 's/^REV_IP=//p')" "$CUSTOM_IP_URL"
+check_eq "mixed GeoIP digest (reverse)" "$(printf '%s\n' "$RESULT" | sed -n 's/^REV_IP_SHA=//p')" "$CUSTOM_IP_SHA"
 
 printf '== the resolver does not consult the firmware pin ==\n'
 if awk '/^geo_resolve_latest\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \

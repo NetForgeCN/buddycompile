@@ -1117,8 +1117,8 @@ msgstr "内核上传设置无效。"
 msgid "The credential file has unsafe permissions. It was ignored."
 msgstr "凭据文件权限不安全，已被忽略。"
 
-msgid "The default release-tag URL is covered by the firmware SHA-256 pin and is always verified. A custom URL requires its own 64-hex SHA-256 pin; a missing or mismatched digest aborts the update and keeps the current data."
-msgstr "默认 release tag 地址由固件内置的 SHA-256 pin 保护并始终校验。自定义地址必须填写自己的 64 位十六进制 SHA-256 校验值；缺失或不匹配都会中止更新并保留现有数据。"
+msgid "Default URLs follow the newest published release and are verified against that release asset's SHA-256. A custom URL requires its own 64-hex SHA-256 pin; a missing or mismatched digest aborts the update and keeps the current data."
+msgstr "默认地址跟随最新发布，并按该发布资产自带的 SHA-256 校验。自定义地址必须填写自己的 64 位十六进制 SHA-256 校验值；缺失或不匹配都会中止更新并保留现有数据。"
 
 msgid "The geo data directory could not be created."
 msgstr "无法创建 Geo 数据目录。"

@@ -316,9 +316,11 @@ check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
 check "03-config.sh restores .config when defconfig dies (test-config-restore.sh)" \
   "sh scripts/test-config-restore.sh"
 # The image installs geoip/geosite from the pinned rule release; OxiDNS's
-# LuCI page builds its default URL + mandatory digest from runtime-pins.json.
-# If they drift, pressing "update" downgrades the router to an older rule set.
-check "geodata pin and OxiDNS runtime trust root stay in sync (test-geodata-sync.py)" \
+# runtime-pins.json records that same tag/hashes as the firmware's geo
+# provenance (used to show/restore the default and to state what the image
+# carries). The update channel follows the newest release on its own, so this
+# check only guards the provenance entry from drifting out of sync.
+check "geodata pin and OxiDNS geo provenance stay in sync (test-geodata-sync.py)" \
   "python3 scripts/test-geodata-sync.py"
 # kconfig's package-metadata diagnostics (prosody's missing lua*5.4 deps, the
 # luci-app-weechat recursive dependency) are upstream, inert, and printed on
