@@ -1116,6 +1116,16 @@ sh -n scripts/build-luci-package.sh
 sh -n scripts/integration-check.sh
 sh -n scripts/service-check.sh
 sh -n scripts/release-check.sh
+sh -n scripts/test-geo-resolve.sh
+
+# The Geo resolver is what makes the daily update trustworthy: it picks the
+# newest release and takes the expected digest from the release metadata. A
+# resolver that returns an empty digest would silently disable the
+# verification, so it is exercised against recorded API responses.
+sh scripts/test-geo-resolve.sh || {
+	echo "the Geo release resolver must return the newest tag and the asset digests" >&2
+	exit 1
+}
 
 # [cache lookup removed] Keep the page and its RPC surface gone. A stale menu
 # entry or ACL method would leave a dead view in LuCI, so fail if any of them

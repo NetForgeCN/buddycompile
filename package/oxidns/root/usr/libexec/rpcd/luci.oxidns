@@ -4287,7 +4287,8 @@ geo_resolve_latest() {
 		return 1
 	fi
 	GEO_LATEST_IP_URL="$SELECT_URL"
-	GEO_LATEST_IP_SHA256="$(printf '%s' "$SELECT_SHA256" | sed -n 's/^sha256://p')"
+	# select_release_asset already strips the "sha256:" prefix.
+	GEO_LATEST_IP_SHA256="$SELECT_SHA256"
 	valid_sha256 "$GEO_LATEST_IP_SHA256" || GEO_LATEST_IP_SHA256=""
 
 	SELECT_RC=0
@@ -4298,7 +4299,7 @@ geo_resolve_latest() {
 		return 1
 	fi
 	GEO_LATEST_SITE_URL="$SELECT_URL"
-	GEO_LATEST_SITE_SHA256="$(printf '%s' "$SELECT_SHA256" | sed -n 's/^sha256://p')"
+	GEO_LATEST_SITE_SHA256="$SELECT_SHA256"
 	valid_sha256 "$GEO_LATEST_SITE_SHA256" || GEO_LATEST_SITE_SHA256=""
 
 	# A digest is not optional: without it the download could not be
