@@ -61,6 +61,12 @@ msgstr "当前已配置 Token。输入新值可替换现有 Token。"
 msgid "API credentials"
 msgstr "API 凭据"
 
+msgid "Acceptance (approx.)"
+msgstr "采纳率（近似）"
+
+msgid "Acceptance is approximated by successful responses divided by attempts; OxiDNS does not expose a consensus-winner counter."
+msgstr "采纳率按成功响应数除以尝试数估算；OxiDNS 未暴露 consensus 胜出计数。"
+
 msgid "Actions"
 msgstr "操作"
 
@@ -109,6 +115,12 @@ msgstr "自动模式先用 UDP；仅当整轮 UDP 都没有应答时才用 TCP �
 msgid "Available"
 msgstr "可用"
 
+msgid "Avg latency"
+msgstr "平均延迟"
+
+msgid "Avg response"
+msgstr "平均响应"
+
 msgid "Baseline version"
 msgstr "内置基线版本"
 
@@ -130,6 +142,12 @@ msgstr "Bundle"
 msgid "Bundled"
 msgstr "内置"
 
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Cache hit rate"
+msgstr "缓存命中率"
+
 msgid "Cancel"
 msgstr "取消"
 
@@ -150,6 +168,15 @@ msgstr "清除已配置的 GitHub Token"
 
 msgid "Clear configured download proxy"
 msgstr "清除已配置的下载代理"
+
+msgid "Client"
+msgstr "客户端"
+
+msgid "Client and domain rankings come from the query recorder over the last 24 hours."
+msgstr "客户端与域名排行来自查询记录器最近 24 小时的样本。"
+
+msgid "Clients"
+msgstr "客户端数"
 
 msgid "Close"
 msgstr "关闭"
@@ -286,6 +313,9 @@ msgstr "无法刷新规则状态，正在重试..."
 msgid "Could not refresh rule status. Use Refresh to try again."
 msgstr "无法刷新规则状态，请点击“刷新”重试。"
 
+msgid "Counters come from the core /api/metrics and /api/system endpoints."
+msgstr "计数器来自核心 /api/metrics 与 /api/system 接口。"
+
 msgid "Credential file removed."
 msgstr "凭据文件已删除。"
 
@@ -315,6 +345,9 @@ msgstr "DNS 劫持已关闭。"
 
 msgid "DNS hijack enabled. LAN port 53 requests are redirected to OxiDNS."
 msgstr "DNS 劫持已开启。局域网 53 端口的请求会被重定向到 OxiDNS。"
+
+msgid "Data notes"
+msgstr "数据说明"
 
 msgid "Delete configuration file"
 msgstr "删除配置文件"
@@ -414,6 +447,12 @@ msgstr "错误"
 
 msgid "Error code"
 msgstr "错误码"
+
+msgid "Error rate"
+msgstr "错误率"
+
+msgid "Errors"
+msgstr "错误数"
 
 msgid "Example: http://127.0.0.1:7890"
 msgstr "示例：http://127.0.0.1:7890"
@@ -628,6 +667,9 @@ msgstr "在 LuCI 中管理 OxiDNS 运行时、服务、配置和日志。"
 msgid "Max upstreams"
 msgstr "上游数量上限"
 
+msgid "Memory"
+msgstr "内存"
+
 msgid "Migrate UCI password"
 msgstr "迁移 UCI 密码"
 
@@ -658,11 +700,23 @@ msgstr "未配置凭据"
 msgid "No legacy UCI password was found."
 msgstr "未找到旧版 UCI 密码。"
 
+msgid "No recorded clients yet"
+msgstr "暂无客户端记录"
+
+msgid "No recorded domains yet"
+msgstr "暂无域名记录"
+
 msgid "No rule update available."
 msgstr "没有可用的规则更新。"
 
 msgid "No target port available (source: %s)."
 msgstr "没有可用的目标端口（来源：%s）。"
+
+msgid "No traffic samples yet"
+msgstr "暂无流量样本"
+
+msgid "No upstream metrics yet"
+msgstr "暂无上游指标"
 
 msgid "No upstream servers were found in config.yaml."
 msgstr "config.yaml 中未找到上游服务器。"
@@ -705,6 +759,9 @@ msgstr "操作失败"
 
 msgid "Optional. The token is never shown after saving."
 msgstr "可选。保存后不会再显示 Token。"
+
+msgid "Other"
+msgstr "其他"
 
 msgid "Outbound profile (optional)"
 msgstr "出站配置（可选）"
@@ -826,11 +883,20 @@ msgstr "协议"
 msgid "QType"
 msgstr "查询类型"
 
+msgid "Queries"
+msgstr "查询数"
+
 msgid "Query"
 msgstr "查询"
 
+msgid "Query recorder is unavailable or has no history."
+msgstr "查询记录器不可用或暂无历史记录。"
+
 msgid "Query timeout"
 msgstr "查询超时"
+
+msgid "Query trend"
+msgstr "查询趋势"
 
 msgid "RCode"
 msgstr "响应码"
@@ -864,6 +930,9 @@ msgstr "将局域网 53 端口的 DNS 请求（TCP 和 UDP、IPv4 和 IPv6）重
 
 msgid "Refresh"
 msgstr "刷新"
+
+msgid "Refresh failed"
+msgstr "刷新失败"
 
 msgid "Release asset"
 msgstr "发布资源"
@@ -909,6 +978,9 @@ msgstr "同时给出串行与管线结论、应答 IP、响应码、延迟和内
 
 msgid "Repository"
 msgstr "仓库"
+
+msgid "Requests"
+msgstr "请求数"
 
 msgid "Reset"
 msgstr "重置"
@@ -997,6 +1069,9 @@ msgstr "运行状态"
 msgid "SHA-256"
 msgstr "SHA-256"
 
+msgid "Sample is truncated; showing the newest records."
+msgstr "样本已截断，仅展示最新记录。"
+
 msgid "Save"
 msgstr "保存"
 
@@ -1066,6 +1141,9 @@ msgstr "设置"
 msgid "Settings saved."
 msgstr "设置已保存。"
 
+msgid "Share"
+msgstr "占比"
+
 msgid "Size"
 msgstr "大小"
 
@@ -1095,6 +1173,9 @@ msgstr "正在开始下载..."
 
 msgid "State"
 msgstr "状态"
+
+msgid "Statistics"
+msgstr "统计"
 
 msgid "Status"
 msgstr "状态"
@@ -1185,6 +1266,9 @@ msgstr "配置路径无效。"
 
 msgid "The configured GeoIP URL, GeoSite URL, directory or SHA-256 checksum is invalid."
 msgstr "配置的 GeoIP URL、GeoSite URL、目录或 SHA-256 校验值无效。"
+
+msgid "The core API is unreachable. Start OxiDNS or check the API credentials."
+msgstr "核心 API 无法访问。请启动 OxiDNS 或检查 API 凭据。"
 
 msgid "The core bundle must be full, standard or minimal."
 msgstr "内核类型必须为 full、standard 或 minimal。"
@@ -1297,6 +1381,21 @@ msgstr "该端口与 OxiDNS 监听口（%s）不一致。查询到这里不会�
 msgid "Timed out with dial_addr %s; retried without the pinned IP."
 msgstr "使用 dial_addr %s 超时；已去掉钉住的 IP 重试。"
 
+msgid "Top clients"
+msgstr "客户端排行"
+
+msgid "Top queried domains"
+msgstr "查询域名排行"
+
+msgid "Total"
+msgstr "总数"
+
+msgid "Traffic split"
+msgstr "分流占比"
+
+msgid "Traffic split uses recorder plugin samples; a plugin may handle more than one query, so shares are indicative."
+msgstr "分流占比基于记录器的插件样本；一个插件可能处理多次查询，占比仅供参考。"
+
 msgid "Type"
 msgstr "类型"
 
@@ -1357,6 +1456,9 @@ msgstr "上传已取消"
 msgid "Upstream"
 msgstr "上游"
 
+msgid "Upstream DNS statistics"
+msgstr "上游 DNS 统计"
+
 msgid "Upstream address"
 msgstr "上游地址"
 
@@ -1368,6 +1470,9 @@ msgstr "上游探测详情"
 
 msgid "Upstream probe failed"
 msgstr "上游探测失败"
+
+msgid "Uptime"
+msgstr "运行时间"
 
 msgid "Use a manual port"
 msgstr "手动指定端口"

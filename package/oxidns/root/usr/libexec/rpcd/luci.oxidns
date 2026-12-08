@@ -1865,6 +1865,182 @@ core_api_reload() {
 	return 0
 }
 
+# Discover the tag of the query_recorder plugin from config.yaml. The recorder
+# registers its stats routes under /api/plugins/<tag>/stats/*, so a renamed or
+# absent recorder must not be hard-coded here.
+stats_recorder_tag() {
+	[ -r "$CONFIG_PATH" ] || return 0
+	awk '
+function indent(s) { match(s, /[^ ]/); return RSTART ? RSTART - 1 : length(s) }
+function clean(v) { gsub(/["\047]/, "", v); sub(/[[:space:]]*(#.*)?$/, "", v); return v }
+function start_item(ind) { n++; iind[n] = ind; tags[n] = ""; types[n] = "" }
+function set_field(field, value) {
+	if (field == "tag") tags[n] = clean(value); else types[n] = clean(value)
+}
+/^plugins:[[:space:]]*$/ { inplug = 1; pind = -1; next }
+inplug && /^[^[:space:]#][^:]*:/ { inplug = 0 }
+inplug && /^[[:space:]]*-[[:space:]]*/ {
+	ind = indent($0)
+	if (pind < 0 || ind <= pind) {
+		pind = ind
+		start_item(ind)
+		line = $0; sub(/^[[:space:]]*-[[:space:]]*/, "", line)
+		if (line ~ /^(tag|type):[[:space:]]*/) {
+			field = line; sub(/:.*$/, "", field)
+			value = line; sub(/^[^:]*:[[:space:]]*/, "", value)
+			set_field(field, value)
+		}
+	}
+	next
+}
+inplug && n > 0 && /^[[:space:]]*tag:[[:space:]]*/ {
+	v = $0; sub(/^[[:space:]]*tag:[[:space:]]*/, "", v); set_field("tag", v); next
+}
+inplug && n > 0 && /^[[:space:]]*type:[[:space:]]*/ {
+	v = $0; sub(/^[[:space:]]*type:[[:space:]]*/, "", v); set_field("type", v); next
+}
+END {
+	for (i = 1; i <= n; i++)
+		if (types[i] == "query_recorder" && tags[i] != "") {
+			print tags[i]; exit
+		}
+}
+' "$CONFIG_PATH"
+}
+
+# Fetch one API path into a file, using the shared Basic Auth config already
+# prepared by emit_stats. Sets ST_HTTP to the response code; returns 0 only on
+# HTTP 200 so callers can mark individual data sources unavailable.
+stats_api_fetch() {
+	SAF_PATH="$1"
+	SAF_OUT="$2"
+	ST_HTTP="$(curl -sS -K "$ST_AUTH" --connect-timeout 2 --max-time 4 \
+		-o "$SAF_OUT" -w '%{http_code}' "http://$ST_HOST$SAF_PATH" 2>/dev/null || true)"
+	[ "$ST_HTTP" = "200" ]
+}
+
+# Statistics proxy. The core owns the counters and the recorder owns the query
+# history; rpcd only relays their payloads as escaped strings and lets the
+# browser do the arithmetic. Parsing Prometheus text in busybox awk used to
+# lose label values and break the JSON envelope, so the raw text is returned
+# verbatim and parsed by the view instead.
+emit_stats() {
+	load_settings
+	if ! command -v curl >/dev/null 2>&1; then
+		json_error "missing_curl" "curl is not installed on the router"
+		return 1
+	fi
+
+	ST_LISTEN="$(api_listen_addr || true)"
+	[ -n "$ST_LISTEN" ] || ST_LISTEN="127.0.0.1:9199"
+	case "$ST_LISTEN" in
+		:*|0.0.0.0:*) ST_HOST="127.0.0.1:${ST_LISTEN##*:}" ;;
+		*)            ST_HOST="$ST_LISTEN" ;;
+	esac
+
+	ST_AUTH="$(mktemp "$TMP_ROOT/oxidns-stats-auth.XXXXXX")" || {
+		json_error "temp_unavailable" "cannot create a temporary auth file"
+		return 1
+	}
+	chmod 600 "$ST_AUTH" 2>/dev/null || true
+	ST_U="$(printf '%s' "${OXIDNS_API_USER:-}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+	ST_P="$(printf '%s' "${OXIDNS_API_PASS:-}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+	printf 'user = "%s:%s"\n' "$ST_U" "$ST_P" > "$ST_AUTH"
+
+	ST_DIR="$(mktemp -d "$TMP_ROOT/oxidns-stats.XXXXXX")" || {
+		rm -f "$ST_AUTH"
+		json_error "temp_unavailable" "cannot create a temporary directory"
+		return 1
+	}
+	ST_TAG="$(stats_recorder_tag || true)"
+
+	# Every recorder statistics endpoint requires an explicit range. Use the
+	# widest range the API accepts (24h) and let the view aggregate it; the
+	# recorder itself only keeps two days of samples.
+	ST_NOW_S="$(date +%s 2>/dev/null || printf '0')"
+	case "$ST_NOW_S" in ''|*[!0-9]*) ST_NOW_S=0 ;; esac
+	ST_NOW_MS=$((ST_NOW_S * 1000))
+	ST_SINCE_MS=$((ST_NOW_MS - 86400000))
+	ST_RANGE="since_ms=$ST_SINCE_MS&until_ms=$ST_NOW_MS"
+
+	ST_METRICS=0; ST_SYSTEM=0; ST_RECORDER=0
+	if stats_api_fetch "/api/metrics" "$ST_DIR/metrics"; then ST_METRICS=1; fi
+	if stats_api_fetch "/api/system" "$ST_DIR/system"; then ST_SYSTEM=1; fi
+	if [ -n "$ST_TAG" ]; then
+		ST_RECORDER=1
+		stats_api_fetch "/api/plugins/$ST_TAG/stats/plugins?$ST_RANGE" "$ST_DIR/plugins" || ST_RECORDER=0
+		stats_api_fetch "/api/plugins/$ST_TAG/stats/top_clients?$ST_RANGE&limit=1000" "$ST_DIR/clients" || ST_RECORDER=0
+		stats_api_fetch "/api/plugins/$ST_TAG/stats/top_qnames?$ST_RANGE&limit=1000" "$ST_DIR/qnames" || ST_RECORDER=0
+		stats_api_fetch "/api/plugins/$ST_TAG/stats/timeseries?$ST_RANGE&bucket=minute&buckets=60" "$ST_DIR/timeseries" || ST_RECORDER=0
+	fi
+	rm -f "$ST_AUTH"
+
+	if [ "$ST_METRICS" -eq 0 ] && [ "$ST_SYSTEM" -eq 0 ]; then
+		rm -rf "$ST_DIR"
+		printf '{"ok":false,"code":"core_api_unavailable","message":'
+		json_string "the core API is not reachable at $ST_HOST"
+		printf ',"host":'
+		json_string "$ST_HOST"
+		printf '}\n'
+		return 1
+	fi
+
+	printf '{"ok":true,'
+	printf '"available":'
+	json_bool 1
+	printf ',"host":'
+	json_string "$ST_HOST"
+	printf ',"metrics":'
+	json_file_string "$ST_DIR/metrics"
+	printf ',"system":'
+	json_file_string "$ST_DIR/system"
+	printf ',"recorder":{'
+	printf '"tag":'
+	json_string "$ST_TAG"
+	printf ',"available":'
+	json_bool "$ST_RECORDER"
+	printf ',"plugins":'
+	json_file_string "$ST_DIR/plugins"
+	printf ',"clients":'
+	json_file_string "$ST_DIR/clients"
+	printf ',"qnames":'
+	json_file_string "$ST_DIR/qnames"
+	printf ',"timeseries":'
+	json_file_string "$ST_DIR/timeseries"
+	printf '},"upstreams":['
+	ST_FIRST=1
+	# config_upstreams emits ASCII Unit Separator (decimal 31, octal 037).
+	config_upstreams 2>/dev/null | while IFS="$(printf '\037')" read -r SU_TAG SU_ADDR SU_BOOT SU_DIAL; do
+		[ -n "$SU_TAG" ] || continue
+		SU_GROUP="${SU_TAG%%/*}"
+		SU_NAME="${SU_TAG##*/}"
+		SU_TYPE=""
+		if parse_upstream_addr "$SU_ADDR" >/dev/null 2>&1; then
+			case "$pa_scheme" in
+				https) SU_TYPE="DoH" ;;
+				tls)   SU_TYPE="DoT" ;;
+				quic)  SU_TYPE="DoQ" ;;
+				h3)    SU_TYPE="DoH3" ;;
+				tcp)   SU_TYPE="TCP" ;;
+				*)     SU_TYPE="UDP" ;;
+			esac
+		fi
+		[ "$ST_FIRST" -eq 1 ] || printf ','
+		ST_FIRST=0
+		printf '{"group":'
+		json_string "$SU_GROUP"
+		printf ',"name":'
+		json_string "$SU_NAME"
+		printf ',"type":'
+		json_string "$SU_TYPE"
+		printf ',"addr":'
+		json_string "$SU_ADDR"
+		printf '}'
+	done
+	printf ']}\n'
+	rm -rf "$ST_DIR"
+}
+
 emit_service_reload() {
 	load_settings
 	if core_api_reload; then
@@ -6700,6 +6876,7 @@ case "${1:-}" in
 		printf '"geo_download":{"restart":"boolean"},'
 		printf '"geo_progress":{},'
 		printf '"logs_recent":{"limit":"number"},'
+		printf '"stats":{},'
 		printf '"credentials_status":{},'
 		printf '"credentials_generate":{},'
 		printf '"credentials_set":{"username":"string","password":"string"},'
@@ -6813,6 +6990,9 @@ case "${1:-}" in
 				;;
 			logs_recent)
 				emit_logs_recent
+				;;
+			stats)
+				emit_stats
 				;;
 			credentials_status)
 				emit_credentials_status
