@@ -1117,6 +1117,7 @@ sh -n scripts/integration-check.sh
 sh -n scripts/service-check.sh
 sh -n scripts/release-check.sh
 sh -n scripts/test-geo-resolve.sh
+sh -n scripts/test-geo-timer.sh
 
 # The Geo resolver is what makes the daily update trustworthy: it picks the
 # newest release and takes the expected digest from the release metadata. A
@@ -1124,6 +1125,14 @@ sh -n scripts/test-geo-resolve.sh
 # verification, so it is exercised against recorded API responses.
 sh scripts/test-geo-resolve.sh || {
 	echo "the Geo release resolver must return the newest tag and the asset digests" >&2
+	exit 1
+}
+
+# The daily updater must not record a refused download as done: ubus exits 0
+# even when the rpcd method answers {"ok":false}, so only the response tells
+# the truth. These tests run the real timer against mocked commands.
+sh scripts/test-geo-timer.sh || {
+	echo "the daily geo updater must retry refused updates and mark accepted ones" >&2
 	exit 1
 }
 
@@ -1225,6 +1234,18 @@ for method in rules_status rules_check rules_update rules_restore; do
 		exit 1
 	fi
 done
+# The retired baseline also had a scheduled workflow that rebuilt it from the
+# two old upstream lists every morning. It referenced the deleted builder and
+# package Makefile, so it would fail on every run. The rule data now lives in
+# geosite.dat and is published by the geo repository instead.
+test ! -e .github/workflows/rules-release.yml || {
+	echo "the retired rules-baseline workflow must stay removed (r35)" >&2
+	exit 1
+}
+if grep -rq 'build-rules-baseline\|oxidns-rules-baseline\|rules-v' .github 2>/dev/null; then
+	echo "no workflow may rebuild the retired rules baseline (r35)" >&2
+	exit 1
+fi
 
 # [r35] The daily Geo update must stay wired: the timer asks rpcd to fetch the
 # newest release once a day, and the init script starts it as its own procd
@@ -1532,15 +1553,14 @@ const fs = require('fs');
 const pins = JSON.parse(fs.readFileSync('root/usr/share/oxidns/runtime-pins.json', 'utf8'));
 const sha = /^[0-9a-f]{64}$/;
 for (const key of ['core', 'geoip', 'geosite']) {
-  if (!pins[key] || !/^(?:rules-v)?v?[0-9][0-9A-Za-z.\-_]*$/.test(String(pins[key].tag)))
+  if (!pins[key] || !/^v?[0-9][0-9A-Za-z.\-_]*$/.test(String(pins[key].tag)))
     throw new Error(`${key}.tag missing or invalid`);
   if (!sha.test(pins[key].sha256))
     throw new Error(`${key}.sha256 must be 64 lowercase hex`);
 }
-// Rules are a data channel and must never be pinned to the firmware again: a
-// pinned rules tag makes the Rules page resolve the newest release to the
-// shipped baseline, see no difference and report "no update" until the whole
-// firmware is rebuilt.
+// Domain rules are a data channel and must never be pinned to the firmware:
+// they live in geosite.dat, which follows the newest published release. A
+// pinned rules tag would freeze the data until the whole firmware is rebuilt.
 if (pins.rules)
   throw new Error('runtime-pins.json must not pin rules; the channel follows the newest published release');
 if (!sha.test(pins.core.binary_sha256))
