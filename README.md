@@ -7,7 +7,7 @@ OpenWrt **v25.12.6** / x86_64 可复现固件编译库。官方源码树 + 本�
 | 模块 | 提供的包 | 来源与构建方式 |
 | --- | --- | --- |
 | daeuniverse | `luci-app-daeuniverse`、`honk`、`dae`、`luci-i18n-daeuniverse-zh-cn` | 官方 25.12.6 x86_64 apk 原样重打包，payload 与上游逐字节一致 |
-| oxidns | `luci-app-oxidns`、`oxidns-core`、`oxidns-rules-baseline` | 官方 core + 规则归档，hash 固定 |
+| oxidns | `luci-app-oxidns`、`oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | geodata | `v2ray-geoip`、`v2ray-geosite`、`v2ray-geosite-ir` | `NetForgeCN/v2ray-rules-dat` 固定 tag + SHA-256 |
 | lucky | `luci-app-lucky`、`lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
@@ -45,7 +45,7 @@ CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有
 
 | 目标库 | 发布的 apk |
 | --- | --- |
-| `NetForgeCN/luci-app-oxidns` | `luci-app-oxidns`、`luci-i18n-oxidns`、`oxidns-core`、`oxidns-rules-baseline` |
+| `NetForgeCN/luci-app-oxidns` | `luci-app-oxidns`、`luci-i18n-oxidns`、`oxidns-core` |
 | `NetForgeCN/luci-app-hevsocks5` | `luci-app-hevsocks5`、`luci-i18n-hevsocks5` |
 | `NetForgeCN/luci-app-lucky` | `luci-app-lucky`、`luci-i18n-lucky`、`lucky` |
 

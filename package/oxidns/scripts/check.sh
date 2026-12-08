@@ -860,6 +860,15 @@ grep -q '+coreutils-stat' Makefile || {
 	echo "LUCI_DEPENDS must include +coreutils-stat for the credential mode check" >&2
 	exit 1
 }
+# The shipped config reads /usr/share/v2ray/{geoip,geosite}.dat through
+# file-backed providers; a missing file aborts the whole resolver. A standalone
+# install must therefore pull both data packages, not just the firmware kit.
+for dep in v2ray-geoip v2ray-geosite; do
+	grep -q "+$dep" Makefile || {
+		echo "LUCI_DEPENDS must include +$dep for the shipped geo providers" >&2
+		exit 1
+	}
+done
 AUTH_MODE_FN="$(awk '/^auth_file_mode\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
 	root/usr/libexec/oxidns-auth)"
 MODE_TMP="$(mktemp -d)"
@@ -1246,6 +1255,14 @@ if grep -rq 'build-rules-baseline\|oxidns-rules-baseline\|rules-v' .github 2>/de
 	echo "no workflow may rebuild the retired rules baseline (r35)" >&2
 	exit 1
 fi
+# Docs are read by operators and by the next agent; they must not point at the
+# removed Rules page or the retired baseline package. Keep this scoped to the
+# user-facing files so source comments can still explain the removal.
+if grep -nE 'oxidns-rules-baseline|Assets[[:space:]]*->[[:space:]]*Rules|`Rules`|[Rr]ule subscriptions?|规则订阅' \
+	README.md README.en.md AGENTS.md 2>/dev/null; then
+	echo "documentation must not reference the retired rules baseline or Rules page (r35)" >&2
+	exit 1
+fi
 
 # [r35] The daily Geo update must stay wired: the timer asks rpcd to fetch the
 # newest release once a day, and the init script starts it as its own procd
@@ -1602,6 +1619,24 @@ if ! grep -q 'GEO_LATEST_IP_URL' root/usr/libexec/rpcd/luci.oxidns ||
 	echo "the geo download must use the resolved latest URLs and digests" >&2
 	exit 1
 fi
+# G2: a default side must resolve independently of a custom side. The helper
+# only overrides the channels whose custom flag is still 0, and the download
+# path must call it.
+if ! awk '/^geo_apply_latest\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -q 'GEOIP_CUSTOM_URL'; then
+	echo "geo_apply_latest must guard the GeoIP default side (r36)" >&2
+	exit 1
+fi
+if ! awk '/^geo_apply_latest\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -q 'GEOSITE_CUSTOM_URL'; then
+	echo "geo_apply_latest must guard the GeoSite default side (r36)" >&2
+	exit 1
+fi
+if ! awk '/^emit_geo_download\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns | grep -q 'geo_apply_latest'; then
+	echo "the geo download must apply the resolved defaults per side (r36)" >&2
+	exit 1
+fi
 if ! grep -q 'release_pin_required' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "runtime updates must fail closed when no pin is available" >&2
 	exit 1
@@ -1612,8 +1647,8 @@ if grep -q '/releases/latest/download/' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "geo defaults must use a pinned release tag, not releases/latest" >&2
 	exit 1
 fi
-if ! grep -q 'has no valid SHA-256 pin' root/usr/libexec/rpcd/luci.oxidns; then
-	echo "geo downloads must fail closed when the SHA-256 pin is missing" >&2
+if ! grep -q 'has no valid SHA-256 digest' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "geo downloads must fail closed when the SHA-256 digest is missing" >&2
 	exit 1
 fi
 if ! grep -q 'custom GeoIP URL requires' root/usr/libexec/rpcd/luci.oxidns; then

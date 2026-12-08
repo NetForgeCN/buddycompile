@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behaviour test: the geodata pin and OxiDNS's runtime trust root agree.
+"""Behaviour test: the geodata pin and OxiDNS's provenance entry agree.
 
 A static grep cannot prove that a refresh rewrites BOTH the tag and the two
 digests, or that it leaves the unrelated `core` pin alone. This drives the real
@@ -73,12 +73,13 @@ with tempfile.TemporaryDirectory() as td:
     try:
         mod.runtime_pins_payload(path, TAG, HASHES)
     except RuntimeError:
-        check(True, "a malformed trust root is refused, not silently skipped")
+        check(True, "a malformed geo provenance block is refused, not silently skipped")
     else:
-        check(False, "a malformed trust root is refused, not silently skipped")
+        check(False, "a malformed geo provenance block is refused, not silently skipped")
 
 # The committed files must agree: the image installs these exact .dat files,
-# and the LuCI page builds its default URL/digest from the trust root.
+# and runtime-pins.json records which release the firmware carries. The runtime
+# update channel resolves the newest release independently of this entry.
 pins_text = (ROOT / "pins" / "rules-dat.mk").read_text(encoding="utf-8")
 
 
@@ -105,7 +106,7 @@ src = (ROOT / "scripts" / "pin-geodata.py").read_text(encoding="utf-8")
 check("hashlib.sha256(blob).hexdigest()" in src and "bytes hash to" in src,
       "pin-geodata hashes the .dat payloads before publishing")
 check("stage.write_file(RUNTIME_PINS" in src,
-      "the trust root is published inside the same Stage transaction")
+      "the provenance entry is published inside the same Stage transaction")
 
 if failures:
     print(f"test-geodata-sync: {len(failures)} check(s) failed", file=sys.stderr)

@@ -10,12 +10,13 @@ The .dat payloads are downloaded and hashed here too. Trusting the checksum
 asset without checking the bytes it describes would publish a pin that only
 fails later, on somebody else's `make download`.
 
-The same transaction also refreshes OxiDNS's firmware trust root
+The same transaction also records the geo provenance in OxiDNS's pin manifest
 (package/oxidns/root/usr/share/oxidns/runtime-pins.json). The image installs
-this exact geoip.dat/geosite.dat through v2ray-geodata, so the LuCI "Geo data"
-page must default to the very same tag and digests -- otherwise pressing
-"update" silently downgrades the router to an older rule set. The oxidns
-README states this requirement explicitly. pin-sources.py replaces the whole
+this exact geoip.dat/geosite.dat through v2ray-geodata, and the LuCI page uses
+the pinned tag/digests as its stable default/restore values, so the firmware can
+state which release it carries. The update channel itself follows the newest
+published release and verifies that release asset's own digest; the manifest
+entry is provenance, not the update target. pin-sources.py replaces the whole
 package/oxidns tree, so this script (which runs after it, both in `make pin`
 and in the daily workflow) owns the synchronisation.
 """
@@ -70,12 +71,14 @@ def fetch(url: str, *, auth: bool = False, limit: int = MAX) -> bytes:
 
 
 def runtime_pins_payload(path: pathlib.Path, tag: str, hashes: dict[str, str]) -> bytes:
-    """Return the OxiDNS trust root with its geo defaults aligned to ``tag``.
+    """Return the OxiDNS pin manifest with its geo provenance aligned to ``tag``.
 
     Only geoip/geosite are touched: `core` is a different executable with a
     different release cadence, and any extra keys an upstream oxidns snapshot
-    adds must survive verbatim. A malformed manifest is an error, not a reason
-    to quietly leave the defaults stale.
+    adds must survive verbatim. The entries record which release this firmware
+    ships; the runtime geo channel resolves the newest release independently.
+    A malformed manifest is still an error: the packager must be able to state
+    what the image carries.
     """
     doc = json.loads(path.read_text(encoding="utf-8"))
     for name in ("geoip", "geosite"):
@@ -116,10 +119,10 @@ def main() -> int:
         f"GEOIP_SHA256:={hashes['geoip.dat']}\n"
         f"GEOSITE_SHA256:={hashes['geosite.dat']}\n"
     )
-    # Both pin files, and the OxiDNS trust root, are published through the same
-    # transaction: a build that reads pins/rules-dat.mk, one that reads the
-    # vendored copy in package/net/v2ray-geodata/, and a router reading its
-    # runtime-pins.json must never disagree about the tag/hashes.
+    # Both pin files and the OxiDNS manifest are published through the same
+    # transaction, so every artifact records the same build-time tag/hashes:
+    # pins/rules-dat.mk, the vendored package/net/v2ray-geodata/pins.mk, and
+    # the provenance entry in package/oxidns/.../runtime-pins.json.
     with Stage(ROOT) as stage:
         for out in OUTS:
             stage.write_file(out, content.encode("utf-8"))

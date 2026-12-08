@@ -31,7 +31,7 @@ OpenWrt 25.12.6 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 | --- | --- | --- |
 | nexttrace | `luci-app-open_nexttrace`, `open-nexttrace-core` | 前端原样打包；核心用上游预编译 ELF，hash 固定 |
 | daeuniverse | `luci-app-daeuniverse`, `honk`, `dae`, `luci-i18n-daeuniverse-zh-cn` | 只重打包官方 25.12.6 x86_64 apk；解包后不打本地补丁，payload 与上游逐字节一致 |
-| oxidns | `luci-app-oxidns`, `oxidns-core`, `oxidns-rules-baseline` | 官方 core + 规则归档，hash 固定 |
+| oxidns | `luci-app-oxidns`, `oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | lucky | `luci-app-lucky`, `lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
 | pulse | `luci-app-pulse`（含 zh_Hans/ko 语言） | 纯 LuCI 自持源码快照，不跟随 openwrt-suite |
@@ -192,7 +192,7 @@ sh scripts/update-build.sh --refresh ../openwrt 8
 
 | 目标库 | apk glob |
 | --- | --- |
-| `luci-app-oxidns` | `luci-app-oxidns-*`、`luci-i18n-oxidns-*`、`oxidns-core-*`、`oxidns-rules-baseline-*` |
+| `luci-app-oxidns` | `luci-app-oxidns-*`、`luci-i18n-oxidns-*`、`oxidns-core-*` |
 | `luci-app-hevsocks5` | `luci-app-hevsocks5-*`、`luci-i18n-hevsocks5-*` |
 | `luci-app-lucky` | `luci-app-lucky-*`、`luci-i18n-lucky-*`、`lucky-*` |
 
@@ -313,7 +313,7 @@ sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH
 | `test-config-path.sh` | `03-config.sh from`：相对路径按“你敲命令的目录”解析、绝对路径仍可用、缺文件时硬失败并打出解析后的绝对路径 |
 | `test-report.sh` | 构建报告：固件目录渲染成 `../openwrt/bin/targets/x86/64`、只列镜像不列目录、耗时格式、ccache 数据取自**源码树自己的**那份 |
 | `test-build-reuse.sh` | `--update` 的交接：`--synced` 时不重复注入/defconfig，单独 `--build` 时两者都还在，只有 `update-build.sh` 传该标记，拼错参数必须被拒 |
-| `test-publish-packages.sh` | 跨库分组：三个库各拿到自己的 apk（含 oxidns-core / rules-baseline、lucky core）、清单自校验、缺任一包硬失败、拒绝别名输出路径 |
+| `test-publish-packages.sh` | 跨库分组：三个库各拿到自己的 apk（含 oxidns-core、lucky core）、清单自校验、缺任一包硬失败、拒绝别名输出路径 |
 | `test-release-packages.sh` | 跨库发布（假 `gh`）：新库创建、已存在时 `--clobber` 并删旧资产、非法 tag 与篡改 apk 在调用 `gh` 前就被拒 |
 | `test-workflow-packages.py` | build.yml 的跨库 job：不持有 `contents: write`、每次成功编译都跑、PAT 只出现在两个 env、三个目标库与固定 tag 已接线 |
 
