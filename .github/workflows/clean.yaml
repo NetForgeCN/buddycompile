@@ -4,13 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       keep_releases:
-        description: '保留最新 Release 和 Tag 的数量'
+        description: '保留最新固件 Release / Tag 的数量'
         required: true
-        default: '3'
+        default: '5'
       keep_runs:
-        description: '保留最新 Workflow Runs 的数量（最少为 1，以防报错）'
+        description: '保留最新「已完成」Workflow Run 的数量'
         required: true
-        default: '1'
+        default: '20'
+      dry_run:
+        description: 'true = 只打印待删清单不执行；false = 真正删除'
+        required: true
+        default: 'true'
 
 permissions:
   actions: write
@@ -27,107 +31,167 @@ jobs:
     env:
       # 显式传入，避免把 ${{ github.repository }} 直接插进 shell 脚本
       GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      KEEP_RELEASES: ${{ github.event.inputs.keep_releases }}
+      KEEP_RUNS: ${{ github.event.inputs.keep_runs }}
+      DRY_RUN: ${{ github.event.inputs.dry_run }}
     steps:
-      - name: Delete Old Releases and Associated Tags
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KEEP_COUNT: ${{ github.event.inputs.keep_releases }}
+      - name: Clean build artifacts only
+        shell: bash
         run: |
           set -euo pipefail
-          # 校验输入：必须是 >=1 的数字，防止手滑输入 0 删光全部 Release
-          case "$KEEP_COUNT" in
-            ''|*[!0-9]*)
-              echo "❌ keep_releases 必须是数字，当前值：'$KEEP_COUNT'"
+
+          # --- 输入校验 -----------------------------------------------------
+          for pair in "keep_releases:$KEEP_RELEASES" "keep_runs:$KEEP_RUNS"; do
+            name=${pair%%:*}
+            value=${pair#*:}
+            case "$value" in
+              ''|*[!0-9]*)
+                echo "::error::$name 必须是数字，当前值 '$value'"
+                exit 1
+                ;;
+            esac
+            if [ "$value" -lt 1 ]; then
+              echo "::error::$name 至少为 1，防止误删全部内容"
+              exit 1
+            fi
+          done
+          case "$DRY_RUN" in
+            true|false) ;;
+            *)
+              echo "::error::dry_run 只能是 true 或 false"
               exit 1
               ;;
           esac
-          if [ "$KEEP_COUNT" -lt 1 ]; then
-            echo "❌ keep_releases 至少为 1，防止误删全部 Release"
-            exit 1
+
+          # --- 白名单：只清理构建产物 ---------------------------------------
+          # 曾经按 tag 名字典序 sort|reverse 清理「所有非 backup-* tag」，
+          # 结果把 v1.0.0（字典序排在 v2.0 / v2026.* 之后）当成最旧的孤立 tag
+          # 删掉，而它的 Draft release 还在，造成 release/tag 分离。
+          # v1.0.0 / v2.0 是 DETAILS.md 约定的跨库版本发布锚点，backup-*、
+          # buddy-latest、pre-audit-* 是备份或滚动发布引用，都不能碰。
+          # 现在反过来：只有能明确识别为固件构建产物的 tag 才是候选。
+          BUILD_TAG_RE='^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7,}$'
+          echo "保护规则：只处理匹配 $BUILD_TAG_RE 的构建产物"
+          echo "语义版本 tag / backup-* / buddy-latest / pre-* / Draft / Latest 一律不动"
+          echo "dry_run=$DRY_RUN，保留 Release $KEEP_RELEASES 个、已完成 Run $KEEP_RUNS 个"
+
+          failures=0
+          planned=0
+          note_failure() {
+            echo "::warning::删除失败：$1"
+            failures=$((failures + 1))
+          }
+
+          delete_release_and_tag() {
+            tag=$1
+            planned=$((planned + 1))
+            if [ "$DRY_RUN" = true ]; then
+              echo "[dry-run] 将删除 Release + Tag: $tag"
+              return 0
+            fi
+            echo "删除 Release: $tag"
+            if ! gh release delete "$tag" --repo "$GH_REPO" -y; then
+              note_failure "release $tag"
+              return 0
+            fi
+            if ! gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" >/dev/null; then
+              note_failure "tag $tag"
+            fi
+          }
+
+          delete_orphan_tag() {
+            tag=$1
+            planned=$((planned + 1))
+            if [ "$DRY_RUN" = true ]; then
+              echo "[dry-run] 将删除孤立构建 Tag: $tag"
+              return 0
+            fi
+            echo "删除孤立构建 Tag: $tag"
+            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" >/dev/null \
+              || note_failure "orphan tag $tag"
+          }
+
+          # --- 数据获取：--paginate --jq 逐页输出，用 jq -s 汇总后再排序 ---
+          # 之前的写法把 jq 的 sort 放在 --paginate 的每一页里，跨页顺序是错的。
+          releases_json=$(gh api "repos/$GH_REPO/releases" --paginate --jq \
+            '.[] | {tag: .tag_name, created: .created_at, draft: .draft}' \
+            | jq -s '.')
+          all_tags=$(gh api "repos/$GH_REPO/tags" --paginate --jq '.[].name')
+          latest_tag=$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name' \
+            2>/dev/null || true)
+
+          # --- 固件 Release + 关联 Tag ---------------------------------------
+          echo "=== 固件 Release：保留最新 $KEEP_RELEASES 个 ==="
+          kept_tags=$(printf '%s' "$releases_json" | jq -r \
+            --argjson keep "$KEEP_RELEASES" --arg re "$BUILD_TAG_RE" \
+            '[.[] | select(.draft|not) | select(.tag | test($re))]
+             | sort_by(.created) | reverse | .[0:$keep][].tag')
+          candidates=$(printf '%s' "$releases_json" | jq -r \
+            --argjson keep "$KEEP_RELEASES" --arg re "$BUILD_TAG_RE" \
+            '[.[] | select(.draft|not) | select(.tag | test($re))]
+             | sort_by(.created) | reverse | .[$keep:][].tag')
+          if [ -n "$latest_tag" ]; then
+            kept_tags=$(printf '%s\n%s\n' "$kept_tags" "$latest_tag")
           fi
 
-          echo "=== 开始清理 Releases，保留最新 ${KEEP_COUNT} 个 ==="
-
-          # 按 createdAt 倒序（API 返回顺序无保证）；永不碰 backup-* 不可变备份
-          releases_json=$(gh release list --repo "$GH_REPO" --limit 1000 --json tagName,createdAt)
-          releases_to_delete=$(printf '%s' "$releases_json" |
-            jq -r --argjson keep "$KEEP_COUNT" \
-              'sort_by(.createdAt) | reverse | map(select(.tagName | startswith("backup-") | not)) | .[$keep:][].tagName')
-
-          if [ -z "$releases_to_delete" ]; then
-            echo "没有需要删除的 Release"
+          if [ -z "$candidates" ]; then
+            echo "没有需要清理的固件 Release"
           else
             while IFS= read -r tag; do
               [ -n "$tag" ] || continue
-              echo "正在删除 Release: $tag"
-              gh release delete "$tag" --repo "$GH_REPO" -y || true
-
-              echo "正在强制彻底删除远端 Git Tag: $tag"
-              gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" || true
-            done <<< "$releases_to_delete"
+              delete_release_and_tag "$tag"
+            done <<< "$candidates"
           fi
 
-      - name: Delete Orphan/Remaining Old Git Tags
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KEEP_COUNT: ${{ github.event.inputs.keep_releases }}
-        run: |
-          set -euo pipefail
-          echo "=== 检查并清理孤立的旧 Git Tags（保留最新的 ${KEEP_COUNT} 个 Tag）==="
-
-          case "$KEEP_COUNT" in
-            ''|*[!0-9]*)
-              echo "❌ keep_releases 必须是数字，当前值：'$KEEP_COUNT'"
-              exit 1
-              ;;
-          esac
-          if [ "$KEEP_COUNT" -lt 1 ]; then
-            echo "❌ keep_releases 至少为 1"
-            exit 1
-          fi
-
-          # 先按 tag 名排序（OpenWrt-YYYYMMDD-HHMM 可按时序排），再排除 backup-*，
-          # 最后只保留最新 KEEP_COUNT 个；tag 名含空格/元字符时用 read -r 逐行读取。
-          tags_to_delete=$(gh api "repos/$GH_REPO/tags" --paginate --jq \
-            '[.[].name] | sort | reverse | map(select(startswith("backup-") | not)) | .['"${KEEP_COUNT}"':][]')
-
-          if [ -z "$tags_to_delete" ]; then
-            echo "没有多余的 Git Tag 需要清理"
+          # --- 孤立构建 Tag --------------------------------------------------
+          # 不再按所有 tag 的名字典序排。构建 tag 自带 YYYY.MM.DD，同一格式下
+          # 字典序即时序；且只删「不在保留集合里」的构建 tag，其它 tag 一概跳过。
+          echo "=== 孤立构建 Tag ==="
+          all_build_tags=$(printf '%s\n' "$all_tags" | grep -E "$BUILD_TAG_RE" || true)
+          if [ -z "$all_build_tags" ]; then
+            echo "没有构建产物 Tag"
           else
             while IFS= read -r tag; do
               [ -n "$tag" ] || continue
-              echo "正在删除残留 Git Tag: $tag"
-              gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" || true
-            done <<< "$tags_to_delete"
+              if printf '%s\n' "$kept_tags" | grep -qxF "$tag"; then
+                continue
+              fi
+              delete_orphan_tag "$tag"
+            done <<< "$all_build_tags"
           fi
 
-      - name: Delete Old Workflow Runs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KEEP_COUNT: ${{ github.event.inputs.keep_runs }}
-        run: |
-          set -euo pipefail
-          echo "=== 开始清理 Workflow Runs，保留最新 ${KEEP_COUNT} 个 ==="
-
-          case "$KEEP_COUNT" in
-            ''|*[!0-9]*)
-              echo "❌ keep_runs 必须是数字，当前值：'$KEEP_COUNT'"
-              exit 1
-              ;;
-          esac
-          if [ "$KEEP_COUNT" -lt 1 ]; then
-            echo "❌ keep_runs 至少为 1，防止误删"
-            exit 1
-          fi
-
-          runs_to_delete=$(gh api "repos/$GH_REPO/actions/runs" --paginate --jq '.workflow_runs[].id' | tail -n +$((KEEP_COUNT + 1)))
-
-          if [ -z "$runs_to_delete" ]; then
-            echo "没有需要删除的 Workflow Run"
+          # --- 已完成 Workflow Runs -----------------------------------------
+          # 只删 completed：删除运行中/排队中的 run 会返回 403，过去被 || true
+          # 吞掉、step 仍显示 success。按 created_at 显式倒序，跨页统一排序。
+          echo "=== 已完成 Workflow Runs：保留最新 $KEEP_RUNS 个 ==="
+          run_ids=$(gh api "repos/$GH_REPO/actions/runs" --paginate --jq \
+            '.workflow_runs[] | select(.status == "completed") | {created: .created_at, id: .id}' \
+            | jq -s -r --argjson keep "$KEEP_RUNS" \
+              'sort_by(.created) | reverse | .[$keep:][].id')
+          if [ -z "$run_ids" ]; then
+            echo "没有需要清理的已完成 Run"
           else
             while IFS= read -r run_id; do
               [ -n "$run_id" ] || continue
-              echo "正在删除 Run ID: $run_id"
-              gh api -X DELETE "repos/$GH_REPO/actions/runs/$run_id" || true
-            done <<< "$runs_to_delete"
+              planned=$((planned + 1))
+              if [ "$DRY_RUN" = true ]; then
+                echo "[dry-run] 将删除已完成的 Run: $run_id"
+                continue
+              fi
+              echo "删除已完成的 Run: $run_id"
+              gh api -X DELETE "repos/$GH_REPO/actions/runs/$run_id" >/dev/null \
+                || note_failure "run $run_id"
+            done <<< "$run_ids"
+          fi
+
+          # --- 汇总 ---------------------------------------------------------
+          echo "=== 汇总：待处理 $planned 项，失败 $failures 项（dry_run=$DRY_RUN）==="
+          if [ "$DRY_RUN" = true ]; then
+            echo "本次仅预览，未做任何删除。确认清单后把 dry_run 设为 false 再运行。"
+            exit 0
+          fi
+          if [ "$failures" -gt 0 ]; then
+            echo "::error::$failures 项删除失败，请检查上方 warning"
+            exit 1
           fi
