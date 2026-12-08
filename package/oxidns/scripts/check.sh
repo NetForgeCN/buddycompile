@@ -1627,6 +1627,12 @@ if ! grep -q 'GEO_MIN_BYTES' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "geo downloads must reject truncated payloads" >&2
 	exit 1
 fi
+# A sysupgrade keeps /etc/config/oxidns: dated URLs written by older builds
+# must be normalized back to the default pointer.
+if ! grep -q 'geo_is_legacy_default' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "dated legacy geo URLs must be migrated to the latest default" >&2
+	exit 1
+fi
 if ! grep -q 'release_pin_required' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "runtime updates must fail closed when no pin is available" >&2
 	exit 1

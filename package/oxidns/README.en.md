@@ -132,7 +132,7 @@ There is no separate rule package or rules page. The ad and China domain lists a
 | `cn` | China domains used by the `geosite_cn` provider |
 | `category-ads-all` | Ad and tracking domains; the self-hosted `NetForgeCN/v2ray-rules-dat` merges anti-AD, AdRules, neoDevHost and netforge-ads into it |
 
-The data follows the newest published release and is refreshed daily from `Assets -> Geo data` (or the 03:00 timer). To unblock a false positive, use `allowlist.txt` (it runs before the ad layer); AdGuard `@@` exceptions only apply within their own provider and cannot unblock a domain matched by geosite.
+The data follows the newest published release and is refreshed daily from `Assets -> Geo data` (or the 03:00 timer). A dated default URL left in UCI by an older build is normalized back to the latest pointer after a config-preserving upgrade; genuinely custom URLs are left alone. To unblock a false positive, use `allowlist.txt` (it runs before the ad layer); AdGuard `@@` exceptions only apply within their own provider and cannot unblock a domain matched by geosite.
 
 ## Build and install
 

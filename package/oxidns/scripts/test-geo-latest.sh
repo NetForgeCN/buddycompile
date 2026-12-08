@@ -18,6 +18,8 @@ LATEST_IP="https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/downloa
 LATEST_SITE="https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/download/geosite.dat"
 CUSTOM_IP="https://example.org/geoip.dat"
 CUSTOM_SITE="https://example.org/geosite.dat"
+LEGACY_IP="https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/202611280340/geoip.dat"
+LEGACY_SITE="https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/202611280340/geosite.dat"
 
 fail() {
 	printf 'FAIL: %s\n' "$*" >&2
@@ -31,8 +33,10 @@ printf 'rpcd syntax OK\n'
 # Pull just the two functions under test out of the real rpcd.
 awk '/^emit_geo_download\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RPCD" > "$TMP/emit.sh"
 awk '/^run_geo_download_job\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RPCD" > "$TMP/job.sh"
+awk '/^geo_is_legacy_default\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RPCD" > "$TMP/legacy.sh"
 grep -q '^emit_geo_download()' "$TMP/emit.sh" || fail 'cannot extract emit_geo_download'
 grep -q '^run_geo_download_job()' "$TMP/job.sh" || fail 'cannot extract run_geo_download_job'
+grep -q '^geo_is_legacy_default()' "$TMP/legacy.sh" || fail 'cannot extract geo_is_legacy_default'
 
 printf '== the defaults are releases/latest pointers ==\n'
 grep -q "DEFAULT_GEOIP_URL=.*releases/latest/download/geoip.dat" "$RPCD" || \
@@ -70,6 +74,9 @@ DEFAULT_GEO_DIR="$NF_GEO_DIR"
 load_settings() {
 	GEOIP_URL="$NF_IP_URL"
 	GEOSITE_URL="$NF_SITE_URL"
+	# The real migration helper: dated legacy UCI values become defaults.
+	if geo_is_legacy_default "$GEOIP_URL" geoip.dat; then GEOIP_URL=""; fi
+	if geo_is_legacy_default "$GEOSITE_URL" geosite.dat; then GEOSITE_URL=""; fi
 	GEO_DIR="$NF_GEO_DIR"
 }
 geo_running() { return 1; }
@@ -90,6 +97,7 @@ run_geo_download_job() {
 	printf '%s\n' "$3" > "$NF_RESULT/site"
 	printf '%s\n' "$1" > "$NF_RESULT/dir"
 }
+. "$NF_LEGACY"
 . "$NF_EMIT"
 printf '{"restart":true}' > "$NF_RESULT/input"
 emit_geo_download < "$NF_RESULT/input"
@@ -109,6 +117,7 @@ run_case() {
 		NF_PROGRESS_LOG="$dir/geo-progress.log" \
 		NF_GEO_DIR="$dir/geo" \
 		NF_EMIT="$TMP/emit.sh" \
+		NF_LEGACY="$TMP/legacy.sh" \
 		NF_LATEST_IP="$LATEST_IP" \
 		NF_LATEST_SITE="$LATEST_SITE" \
 		NF_IP_URL="$ip" \
@@ -137,5 +146,35 @@ run_case default '' '' "$LATEST_IP" "$LATEST_SITE"
 printf '== a custom side keeps its URL, the other still follows latest ==\n'
 run_case custom-ip "$CUSTOM_IP" '' "$CUSTOM_IP" "$LATEST_SITE"
 run_case custom-site '' "$CUSTOM_SITE" "$LATEST_IP" "$CUSTOM_SITE"
+
+printf '== the legacy-URL migration only matches dated defaults ==\n'
+cat > "$TMP/legacy-check.sh" <<'CHECK'
+#!/bin/sh
+set -eu
+. "$NF_LEGACY"
+check() {
+	if geo_is_legacy_default "$1" "$2"; then got=0; else got=1; fi
+	[ "$got" = "$3" ] || {
+		printf 'FAIL: %s (%s) expected rc %s, got %s\n' "$1" "$2" "$3" "$got" >&2
+		exit 1
+	}
+}
+BASE="https://github.com/NetForgeCN/v2ray-rules-dat/releases/download"
+check "$BASE/202611280340/geoip.dat" geoip.dat 0
+check "$BASE/202612080705/geosite.dat" geosite.dat 0
+check "$NF_LATEST_IP" geoip.dat 1
+check "$NF_LATEST_SITE" geosite.dat 1
+check "$NF_CUSTOM_IP" geoip.dat 1
+check "$BASE/202611280340/geoip.dat" geosite.dat 1
+check "$BASE/2026112803/geoip.dat" geoip.dat 1
+check "$BASE/abcdefghijkl/geoip.dat" geoip.dat 1
+printf 'migration matcher OK\n'
+CHECK
+env NF_LEGACY="$TMP/legacy.sh" NF_LATEST_IP="$LATEST_IP" \
+	NF_LATEST_SITE="$LATEST_SITE" NF_CUSTOM_IP="$CUSTOM_IP" \
+	sh "$TMP/legacy-check.sh" || fail 'the legacy URL matcher is wrong'
+
+printf '== dated legacy UCI values follow latest after a sysupgrade ==\n'
+run_case legacy "$LEGACY_IP" "$LEGACY_SITE" "$LATEST_IP" "$LATEST_SITE"
 
 printf '\nALL GEO LATEST CHECKS PASSED\n'

@@ -180,7 +180,7 @@ dig @127.0.0.1 -p 5333 youtube.com A   # 验证监听口在应答（端口以 co
 
 `Geo Data` 页管理 OxiDNS 的 `geosite.dat` 与 `geoip.dat`（供配置里的 `geosite_cn` / `geoip_cn` 等 provider 使用，落点 `/usr/share/v2ray`）。
 
-默认地址是 **`NetForgeCN/v2ray-rules-dat`** 的 `releases/latest/download/` 指针，GitHub 在下载时把它重定向到**最新发布的** release，无需查询 release API、无需固件 pin：数据以 Loyalsoldier 全集为基础，额外合并 `netforge-antiad` / `netforge-adrules` / `netforge-neodev` / `netforge-ads` 广告标签（都并入 `category-ads-all`）。没有 SHA-256 校验，Geo 数据按数据通道处理；下载成功且文件非空、不小于 64 KiB 才暂存并原子替换，任何失败都保留现有文件。自定义 URL 仍允许，也不需要校验和。GeoIP 与 GeoSite 各自独立：一侧保持默认、另一侧自定义时，默认侧仍然跟随最新发布。`runtime-pins.json` 里的 geo tag/hash 只是固件自带数据的出处，不参与运行时更新。
+默认地址是 **`NetForgeCN/v2ray-rules-dat`** 的 `releases/latest/download/` 指针，GitHub 在下载时把它重定向到**最新发布的** release，无需查询 release API、无需固件 pin：数据以 Loyalsoldier 全集为基础，额外合并 `netforge-antiad` / `netforge-adrules` / `netforge-neodev` / `netforge-ads` 广告标签（都并入 `category-ads-all`）。没有 SHA-256 校验，Geo 数据按数据通道处理；下载成功且文件非空、不小于 64 KiB 才暂存并原子替换，任何失败都保留现有文件。自定义 URL 仍允许，也不需要校验和。GeoIP 与 GeoSite 各自独立：一侧保持默认、另一侧自定义时，默认侧仍然跟随最新发布。`runtime-pins.json` 里的 geo tag/hash 只是固件自带数据的出处，不参与运行时更新。保留配置升级时，若 UCI 里残留旧版写入的带日期默认地址，会自动识别为默认值并回到 `releases/latest`；真正手动改过的自定义地址不受影响。
 
 | 项目 | 默认值 |
 |---|---|
