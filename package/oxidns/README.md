@@ -50,11 +50,11 @@
 | `core.tag` / `core.sha256` | 内核更新固定到该 release tag，并要求发布资产 digest 与 pin 一致；不匹配则拒绝 |
 | `core.binary_sha256` | 上传内核安装前校验解包后 ELF 的 SHA-256；不匹配或无 pin 则拒绝（上传=root 执行） |
 | `geoip.tag` / `geoip.sha256` | 记录随固件分发的 GeoIP 出处，并用于回显/恢复默认地址；更新目标由最新发布决定，不读取此 pin |
-| `geosite.tag` / `geosite.sha256` | 记录随固件分发的 GeoSite 出处，并用于回显/恢复默认地址；更新目标由最新发布决定，不读取此 pin |
+| `geosite.tag` / `geosite.sha256` | 只记录随固件分发的 Geo 数据出处（溯源用）；运行时不读取，更新目标由 `releases/latest` 决定 |
 
-**规则数据刻意不做 pin。** 规则是数据，不是可执行文件：广告与国内域名都在 `geosite.dat`（`category-ads-all` / `cn` 标签）里，Geo 数据每次更新都解析**最新发布的** release，只校验该 release 资产自带的 SHA-256，然后暂存、内容校验、原子替换并回滚保护。旧版曾把 tag 写进固件，结果是页面把“最新”解析成打包时的那份、与已安装版本相同，于是永远显示“无更新”，换一份广告域名列表都得重刷整机——这条 pin 已移除。
+**规则数据刻意不做 pin。** 规则是数据，不是可执行文件：广告与国内域名都在 `geosite.dat`（`category-ads-all` / `cn` 标签）里。Geo 数据的默认地址是 GitHub 的 `releases/latest/download/` 指针，由 GitHub 在下载时重定向到**最新发布的** release，全程不查询 release API、也不做 SHA-256 校验。完整性靠 HTTP 成功、非空且不小于 64 KiB、暂存后原子替换与失败保留旧文件保障。旧版曾把 tag 写进固件，结果是页面把“最新”解析成打包时的那份、与已安装版本相同，于是永远显示“无更新”，换一份广告域名列表都得重刷整机——这条 pin 已移除。
 
-**默认 fail-closed（仅内核）**：没有有效 core pin 时，`Core -> Check Update` 和内核上传会被拒绝，除非显式设置 `UCI oxidns.main.allow_unpinned_release=1` 选择信任可变的 `releases/latest`。**Geo 数据不适用该 opt-in**：默认 URL 跟随最新发布并用 release 自带的 digest 校验；自定义 URL 必须自带 64-hex digest，否则保存阶段即拒绝。显式 opt-in 时若 core pin 存在仍然强制校验。所有 pin 命中、失配与 opt-in 都写入 syslog（`luci-app-oxidns` tag）。
+**默认 fail-closed（仅内核）**：没有有效 core pin 时，`Core -> Check Update` 和内核上传会被拒绝，除非显式设置 `UCI oxidns.main.allow_unpinned_release=1` 选择信任可变的 `releases/latest`。**Geo 数据不适用该 opt-in**：默认 URL 就是 `releases/latest` 指针，不使用 SHA-256 pin；自定义 URL 同样不需要填写校验和，页面上也没有校验和输入框。显式 opt-in 时若 core pin 存在仍然强制校验。所有 pin 命中、失配与 opt-in 都写入 syslog（`luci-app-oxidns` tag）。
 
 **更新 pin 的流程**（升级内核时必须同步更新；Geo 数据跟随最新发布，不需要手工同步）：
 1. 从 `svenshi/oxidns` 对应 tag 下载 `oxidns-<target>.tar.gz`，`sha256sum` 得到 archive hash → `core.sha256`；
@@ -158,10 +158,10 @@ dig @127.0.0.1 -p 5333 youtube.com A   # 验证监听口在应答（端口以 co
 
 自建的 `NetForgeCN/v2ray-rules-dat` 负责生产这两个标签：AdGuard 过滤器由专用解析器提取（支持 `||domain^`、`||domain^$modifier`、`||domain^.`、`.domain^`、`|domain^` 全部形态，并跳过 `@@` 例外、`$badfilter`、URL 规则与裸 IP），国内域名来自 dnsmasq-china-list。
 
-更新有两条路，都先校验再替换，校验不通过时自动保留上一版：
+更新有两条路，都先做完整性检查再替换，下载失败或文件不完整时自动保留上一版：
 
 - 手动：`Assets -> Geo 数据` 点下载；
-- 自动：每天凌晨 3 点自动拉取最新发布（`/usr/libexec/oxidns-geo-timer`），SHA-256 校验后原子替换。
+- 自动：每天凌晨 3 点自动拉取最新发布（`/usr/libexec/oxidns-geo-timer`），确认文件非空且不小于 64 KiB 后原子替换。
 
 放行误杀请写 `/etc/oxidns/rules/allowlist.txt`（它在广告层之前）。
 
@@ -180,16 +180,16 @@ dig @127.0.0.1 -p 5333 youtube.com A   # 验证监听口在应答（端口以 co
 
 `Geo Data` 页管理 OxiDNS 的 `geosite.dat` 与 `geoip.dat`（供配置里的 `geosite_cn` / `geoip_cn` 等 provider 使用，落点 `/usr/share/v2ray`）。
 
-默认更新在下载时解析 **`NetForgeCN/v2ray-rules-dat`** 的**最新发布**，并从该 release 资产自带的 metadata 读取下载地址与 SHA-256：以 Loyalsoldier 全集为基础，额外合并 `netforge-antiad` / `netforge-adrules` / `netforge-neodev` / `netforge-ads` 广告标签（都并入 `category-ads-all`）。页面回显的默认地址来自固件 `runtime-pins.json` 的 geo 出处（用于稳定展示和“恢复默认”），**不会把更新目标固定在那个 tag**。自定义 URL 仍允许，但必须同时填写 64 位十六进制 SHA-256 pin；未填会在保存阶段被拒绝。GeoIP 与 GeoSite 各自独立判断：一侧保持默认、另一侧自定义时，默认侧仍然跟随最新发布。
+默认地址是 **`NetForgeCN/v2ray-rules-dat`** 的 `releases/latest/download/` 指针，GitHub 在下载时把它重定向到**最新发布的** release，无需查询 release API、无需固件 pin：数据以 Loyalsoldier 全集为基础，额外合并 `netforge-antiad` / `netforge-adrules` / `netforge-neodev` / `netforge-ads` 广告标签（都并入 `category-ads-all`）。没有 SHA-256 校验，Geo 数据按数据通道处理；下载成功且文件非空、不小于 64 KiB 才暂存并原子替换，任何失败都保留现有文件。自定义 URL 仍允许，也不需要校验和。GeoIP 与 GeoSite 各自独立：一侧保持默认、另一侧自定义时，默认侧仍然跟随最新发布。`runtime-pins.json` 里的 geo tag/hash 只是固件自带数据的出处，不参与运行时更新。
 
 | 项目 | 默认值 |
 |---|---|
-| GeoIP 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/<newest-published-tag>/geoip.dat`（下载时解析） |
-| GeoSite 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/<newest-published-tag>/geosite.dat`（下载时解析） |
+| GeoIP 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/download/geoip.dat` |
+| GeoSite 地址 | `https://github.com/NetForgeCN/v2ray-rules-dat/releases/latest/download/geosite.dat` |
 | 存储目录 | `/usr/share/v2ray` |
-| SHA-256 | 默认取最新 release 资产自带的 digest；自定义 URL 使用 UCI 中填写的 pin |
+| SHA-256 | 不校验；页面「已安装文件」仍显示现有文件的实际哈希，仅用于诊断 |
 
-下载地址与存储目录都可在页面修改并一键恢复默认；下载先写临时文件再原子替换，失败时保留现有文件，勾选「下载后重启」可在成功后让新数据立即生效。`runtime-pins.json` 的 geo tag/hash 只记录固件自带数据的出处，由 `buddycompile` 的 `pin-geodata.py` 与 `pins/rules-dat.mk` 一起同步，不再是运行时更新目标。
+下载地址与存储目录都可在页面修改并一键恢复默认（恢复默认即删除 UCI 中的自定义值，回到 `releases/latest`）；下载先写临时文件再原子替换，失败时保留现有文件，勾选「下载后重启」可在成功后让新数据立即生效。`runtime-pins.json` 的 geo tag/hash 只记录固件自带数据的出处，由 `buddycompile` 的 `pin-geodata.py` 与 `pins/rules-dat.mk` 一起同步，不再是运行时更新目标。
 
 ## 构建与安装
 

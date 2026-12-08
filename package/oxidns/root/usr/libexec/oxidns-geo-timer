@@ -14,8 +14,8 @@
 # window does not trigger it twice.
 #
 # The download itself is delegated to rpcd (ubus object luci.oxidns, method
-# geo_download), which owns the lock, the staging directory, the digest check
-# and the atomic swap. This script only decides *when*.
+# geo_download), which owns the lock, the staging directory, the payload
+# sanity checks and the atomic swap. This script only decides *when*.
 #
 # Failures
 # --------
