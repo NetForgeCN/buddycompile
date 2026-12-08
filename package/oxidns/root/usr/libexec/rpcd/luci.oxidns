@@ -552,6 +552,23 @@ uci_delete_if_present() {
 # only at service start under a lock; calling it from a read path could rewrite
 # the config merely because the UI polled status.
 
+# Older firmwares wrote their pinned "/releases/download/<12-digit tag>/"
+# URL into UCI when the Geo page was saved. A sysupgrade keeps that value,
+# which would silently freeze the device on a dated tag. Treat such a URL as
+# "no custom URL" so the default releases/latest pointer wins. Pure shell:
+# busybox grep has no reliable {n} interval support here.
+geo_is_legacy_default() {
+	case "$1" in
+		https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/*) ;;
+		*) return 1 ;;
+	esac
+	LEGACY_TAG="${1##*/download/}"
+	LEGACY_TAG="${LEGACY_TAG%%/*}"
+	[ "${#LEGACY_TAG}" -eq 12 ] || return 1
+	case "$LEGACY_TAG" in *[!0-9]*) return 1 ;; esac
+	[ "${1##*/}" = "$2" ]
+}
+
 load_settings() {
 	SERVICE_NAME="$DEFAULT_SERVICE_NAME"
 	CONFIG_PATH="${OXIDNS_CONFIG_PATH:-$(uci_get config_path "$DEFAULT_CONFIG_PATH")}"
@@ -591,6 +608,9 @@ load_settings() {
 	# URL is still allowed; no SHA-256 pin is required for either side.
 	GEOIP_URL="$(uci_get geoip_url '')"
 	GEOSITE_URL="$(uci_get geosite_url '')"
+	# Migrate the dated defaults that older firmwares persisted into UCI.
+	if geo_is_legacy_default "$GEOIP_URL" geoip.dat; then GEOIP_URL=""; fi
+	if geo_is_legacy_default "$GEOSITE_URL" geosite.dat; then GEOSITE_URL=""; fi
 	GEO_DIR="$(uci_get geo_dir '')"
 	# Remember whether the operator set a custom URL (used by the status view).
 	GEOIP_CUSTOM_URL=0
