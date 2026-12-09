@@ -146,6 +146,15 @@ grep -q 'OXIDNS_API_USER=\$API_USER' root/etc/init.d/oxidns
 grep -q 'OXIDNS_API_PASS=\$API_PASS' root/etc/init.d/oxidns
 grep -q 'export OXIDNS_API_USER' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'export OXIDNS_API_PASS' root/usr/libexec/rpcd/luci.oxidns
+# Every rpcd method that calls the core API must resolve credentials through
+# the shared helper. load_api_credentials() only fills API_USER/API_PASS, so a
+# method reading OXIDNS_API_* right after it sends an empty Basic Auth header;
+# the metrics proxy then returned api_auth on an authenticated core and every
+# panel silently rendered as zero.
+grep -q '^resolve_api_credentials()' root/usr/libexec/rpcd/luci.oxidns
+test "$(grep -c '^[[:space:]]*resolve_api_credentials$' root/usr/libexec/rpcd/luci.oxidns)" -ge 2
+awk '/^metrics_core_get\(\)/{f=1} f&&/resolve_api_credentials/{ok=1} f&&/^}/{exit ok?0:1}' root/usr/libexec/rpcd/luci.oxidns
+awk '/^metrics_core_get\(\)/{f=1} f&&/load_api_credentials/{bad=1} f&&/^}/{exit bad?1:0}' root/usr/libexec/rpcd/luci.oxidns
 # Boot self-heal: missing/unsafe/incomplete credential files must be
 # regenerated before procd builds the env, otherwise a fresh firmware with an
 # unresolvable ${OXIDNS_API_USER}/${OXIDNS_API_PASS} leaves the API/WebUI dead.

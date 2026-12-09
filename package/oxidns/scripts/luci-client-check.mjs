@@ -110,6 +110,11 @@ const RECORDER = {
 };
 
 let RECORDER_FAIL = false;
+// The rpcd proxy answers API failures at the TOP level (no `body` field at
+// all): { ok:false, code:'api_auth', message:'core API rejected credentials' }.
+// LuCI's expect handling would turn that into '' if the view asked for a
+// `body` key, hiding the cause behind "empty or unparseable response".
+let RECORDER_TOP_FAIL = false;
 
 function ubusReply(obj, method, params) {
 	switch (`${obj}.${method}`) {
@@ -122,6 +127,8 @@ function ubusReply(obj, method, params) {
 	case 'luci.oxidns.credentials_reveal': return GENERATED;
 	case 'luci.oxidns.settings_save': return Object.assign({}, settings, { download_proxy_set: true, github_token_set: true });
 	case 'luci.oxidns.recorder_stats':
+		if (RECORDER_TOP_FAIL && params && params.kind === 'plugins')
+			return { ok: false, code: 'api_auth', message: 'core API rejected credentials' };
 		if (RECORDER_FAIL && params && params.kind === 'plugins')
 			return { ok: true, body: JSON.stringify({ ok: false, code: 'invalid_query', message: 'kind must be one of plugins, timeseries, latency, qtype, rcode, top_clients, top_qnames' }) };
 		return { ok: true, body: JSON.stringify(RECORDER[params && params.kind] || { ok: false }) };
@@ -507,6 +514,22 @@ check('metrics: rpcd ok:false raises the failure banner', !!banner && /invalid_q
 	banner && banner.textContent);
 check('metrics: failed channel names its cause', (failedData.errors || []).some(e => /^plugins: /.test(e)),
 	JSON.stringify(failedData.errors));
+
+// The exact case reported after flashing firmware: authenticated core, proxy
+// returns top-level api_auth, page must say api_auth — not "empty response".
+RECORDER_TOP_FAIL = true;
+const authFailData = await metricsView.load();
+RECORDER_TOP_FAIL = false;
+const authFailNode = metricsView.render(authFailData);
+const authBanner = authFailNode.querySelector('.alert-message');
+check('metrics: top-level api_auth is shown verbatim', !!authBanner && /api_auth/.test(authBanner.textContent),
+	authBanner && authBanner.textContent);
+check('metrics: top-level failure is not mislabelled as empty',
+	!authBanner || !/empty or unparseable/.test(authBanner.textContent),
+	authBanner && authBanner.textContent);
+check('metrics: top-level failure names its channel',
+	(authFailData.errors || []).some(e => /^plugins: api_auth/.test(e)),
+	JSON.stringify(authFailData.errors));
 
 const failed = results.filter(r => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

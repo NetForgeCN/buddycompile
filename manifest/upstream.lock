@@ -5,7 +5,7 @@
 package/nexttrace/luci-app-open_nexttrace <- haohaoget/luci-app-open_nexttrace@29aba19def95fa206f41bc854b5878cf36c6259e (main)
 package/nexttrace/open-nexttrace-core <- haohaoget/luci-app-open_nexttrace@29aba19def95fa206f41bc854b5878cf36c6259e (main)
 
-package/oxidns <- NetForgeCN/luci-app-oxidns@98ebc685da73e6d042ef04cda2e4e87b1f02fbc8 (main)
+package/oxidns <- NetForgeCN/luci-app-oxidns@1545d9d8c8a3cad13d7e77a2a1a5dfe4cb26c706 (main)
 # Frontend dir is luci-app-lucky (NOT lucky): the core sub-package lives at
 # luci-app-lucky/lucky. Naming the frontend "lucky" makes both Makefiles share
 # the basename "lucky", and OpenWrt scan.awk deduplicates them by basename --

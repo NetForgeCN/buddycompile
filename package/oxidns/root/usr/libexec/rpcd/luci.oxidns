@@ -43,6 +43,21 @@ load_api_credentials() {
 }
 [ -r "$AUTH_LIB" ] && . "$AUTH_LIB"
 
+# load_api_credentials() (from oxidns-auth) only fills API_USER / API_PASS.
+# Every rpcd method that calls the core API must resolve these into
+# OXIDNS_API_USER / OXIDNS_API_PASS through this helper; reading the exported
+# variables directly sends an empty Basic Auth header to an authenticated
+# core, which answers 401 and leaves every metrics panel at zero.
+resolve_api_credentials() {
+	load_api_credentials
+	if [ -z "${OXIDNS_API_USER:-}" ] && [ -n "$API_USER" ]; then
+		OXIDNS_API_USER="$API_USER"
+	fi
+	if [ -z "${OXIDNS_API_PASS:-}" ]; then
+		OXIDNS_API_PASS="${API_PASS:-$(uci_get api_pass '')}"
+	fi
+}
+
 # The rule working copy. Only the operator's own allowlist lives here; the
 # dynamic_domain_set provider creates and manages that file itself. The rule
 # subscriptions themselves are part of the geo data (the category-ads-all and
@@ -579,13 +594,7 @@ load_settings() {
 	# same values. Precedence: root-only credential file, then already-exported
 	# env, then legacy UCI password. Empty/absent stays unset on purpose:
 	# oxidns must fail closed instead of running with a weak password.
-	load_api_credentials
-	if [ -z "${OXIDNS_API_USER:-}" ] && [ -n "$API_USER" ]; then
-		OXIDNS_API_USER="$API_USER"
-	fi
-	if [ -z "${OXIDNS_API_PASS:-}" ]; then
-		OXIDNS_API_PASS="${API_PASS:-$(uci_get api_pass '')}"
-	fi
+	resolve_api_credentials
 	# Only export non-empty values: an exported-but-empty variable would be
 	# seen as "defined" by oxidns and yield an empty credential.
 	if [ -n "${OXIDNS_API_USER:-}" ]; then
@@ -5367,7 +5376,7 @@ metrics_core_get() {
 		:*|0.0.0.0:*|'::'*) MCG_HOST="127.0.0.1:${MCG_HOST##*:}" ;;
 	esac
 
-	load_api_credentials
+	resolve_api_credentials
 	MCG_AUTH="$(mktemp "$TMP_ROOT/oxidns-metrics-auth.XXXXXX")" || {
 		json_error "temp_unavailable" "cannot create auth file"; return 1;
 	}
