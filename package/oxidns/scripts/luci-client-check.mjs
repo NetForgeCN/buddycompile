@@ -329,6 +329,10 @@ check('generate credentials button rendered', !!genBtn);
 if (genBtn) {
 	const m = await openDialog(genBtn, 'Save these credentials now');
 	check('generate dialog opened', !!m);
+	const genButtons = m ? Array.from(m.querySelectorAll('button')).map(b => b.textContent.trim()) : [];
+	check('generate dialog puts cancel before save',
+		genButtons.indexOf('Cancel') >= 0 && genButtons.indexOf('Cancel') < genButtons.indexOf('Save credentials'),
+		genButtons.join(' | '));
 	const genPw = m && m.querySelector('#oxidns-generated-password');
 	check('generated password input rendered', !!genPw);
 	if (genPw) {
@@ -347,21 +351,15 @@ check('view credentials button rendered', !!revealBtn);
 if (revealBtn) {
 	const m = await openDialog(revealBtn, 'Current credentials');
 	check('view credentials dialog opened', !!m);
-	const shownPw = m && m.querySelector('#oxidns-revealed-password');
-	check('revealed password input rendered', !!shownPw);
-	if (shownPw) {
-		assertMaskedRow('revealed password', shownPw, GENERATED.password);
-		check('revealed password stays readonly', !!shownPw.getAttribute('readonly'));
-		const group = shownPw.closest('.control-group');
-		const reveal = group && group.children[1];
-		if (reveal) {
-			reveal.click();
-			check('unmasking a revealed password keeps it readonly',
-				shownPw.type === 'text' && !!shownPw.getAttribute('readonly'),
-				`${shownPw.type} / readonly=${shownPw.getAttribute('readonly')}`);
-			reveal.click();
-		}
-	}
+	const values = m ? Array.from(m.querySelectorAll('.oxidns-readonly-value')).map(n => n.textContent.trim()) : [];
+	check('revealed username is read-only text', values.includes(GENERATED.username), values.join(' | '));
+	check('revealed password is read-only text', values.includes(GENERATED.password), values.join(' | '));
+	const inputs = m ? m.querySelectorAll('input').length : -1;
+	check('read-only dialog contains no input controls', inputs === 0, inputs);
+	const copyButtons = m ? m.querySelectorAll('.oxidns-copy-button').length : 0;
+	check('copy buttons rendered for both values', copyButtons >= 2, copyButtons);
+	check('view credentials button uses a theme class',
+		!!revealBtn && /cbi-button/.test(revealBtn.className), revealBtn && revealBtn.className);
 	ui.hideModal();
 	await sleep(100);
 }

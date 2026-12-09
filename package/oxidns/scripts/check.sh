@@ -29,6 +29,7 @@ for (const file of [
 	'htdocs/luci-static/resources/view/oxidns/config.js',
 	'htdocs/luci-static/resources/view/oxidns/data.js',
 	'htdocs/luci-static/resources/view/oxidns/logs.js',
+	'htdocs/luci-static/resources/view/oxidns/metrics.js',
 	'htdocs/luci-static/resources/view/oxidns/modal.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/overview.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/core.js',
@@ -56,7 +57,7 @@ const viewPaths = menuPaths.filter(k => menu[k].hidden !== true);
 if (viewPaths.length !== 4)
 	throw new Error(`expected 4 visible consolidated views, found ${viewPaths.length}: ${viewPaths.join(', ')}`);
 const compatPaths = [
-	'core', 'settings', 'hijack', 'prewarm'
+	'core', 'data', 'settings', 'hijack', 'prewarm'
 ].map(name => `admin/services/oxidns/${name}`);
 for (const path of compatPaths) {
 	const entry = menu[path];
@@ -155,15 +156,17 @@ grep -q 'auth_write_file()' root/usr/libexec/oxidns-auth
 grep -q 'ensure_api_credentials' root/etc/init.d/oxidns
 grep -q 'uci -q delete "$UCI_PACKAGE.$UCI_SECTION.api_pass"' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'api-credentials' htdocs/luci-static/resources/view/oxidns/parts/settings.js
-# [Credential UI] 密码框必须按 LuCI 自带控件渲染：cbi-input-password 星号 +
-# .control-group 里的显示按钮紧随输入框。之前生成/查看凭据用的是明文 input，
-# 一次性密码直接以光文出现在弹窗里。
+# [Credential UI] 生成弹窗里的密码框按 LuCI 自带控件渲染：cbi-input-password
+# 星号 + .control-group 里的显隐按钮。查看弹窗则是纯文本只读值 + 复制按钮，
+# 不能出现伪装成可编辑的 readonly input。
 SETTINGS=htdocs/luci-static/resources/view/oxidns/parts/settings.js
 grep -q 'function passwordField(input)' "$SETTINGS"
 grep -q 'cbi-input-password' "$SETTINGS"
 grep -q 'cbi-button cbi-button-neutral' "$SETTINGS"
 grep -A1 "passwordField(E('input', {" "$SETTINGS" | grep -q 'oxidns-generated-password'
-grep -A1 "passwordField(E('input', {" "$SETTINGS" | grep -q 'oxidns-revealed-password'
+grep -q 'function readOnlyValue(' "$SETTINGS"
+grep -q 'oxidns-readonly-value' "$SETTINGS"
+grep -q 'copyValueButton(' "$SETTINGS"
 # 上面这些只能证明函数名和类名还在：输入框可能仍是 type=text，显示按钮可能落在
 # .control-group 外面，保存后 proxy 可能被改回明文。用真实 LuCI 客户端渲染面板、
 # 打开两个凭据弹窗并真的点按钮，断言运行时 DOM。退出码 2 表示缺 jsdom/LUCI_RES，
