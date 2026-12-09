@@ -2134,6 +2134,27 @@ emit_logs_recent() {
 	rm -f "$TMP_FILE"
 }
 
+# logs_core: read the core's own structured log ring through its authenticated
+# management API (/api/logs). On v1.7.x the core keeps one INFO line per query
+# in an in-memory ring and may not mirror it to syslog or log.file, so logread
+# and tail of log.file can both be empty while the core has full query logs.
+# Returns the raw JSON body as a string; the browser maps entries[].message to
+# the same text lines the Diagnostics view already parses.
+emit_logs_core() {
+	INPUT="$(cat)"
+	LC_LIMIT="$(input_value limit "$INPUT")"
+	case "$LC_LIMIT" in
+		''|*[!0-9]*) LC_LIMIT=200 ;;
+	esac
+	[ "$LC_LIMIT" -ge 1 ] 2>/dev/null || LC_LIMIT=200
+	[ "$LC_LIMIT" -le 2000 ] 2>/dev/null || LC_LIMIT=2000
+	metrics_core_get "/api/logs" "limit=$LC_LIMIT" || return 1
+	printf '{"ok":true,"body":'
+	json_body_file_string "$METRICS_BODY_FILE"
+	printf '}\n'
+	metrics_body_cleanup
+}
+
 read_error_detail_file() {
 	DETAIL_FILE="$1"
 	[ -r "$DETAIL_FILE" ] && [ ! -L "$DETAIL_FILE" ] || return 0
@@ -5579,6 +5600,7 @@ case "${1:-}" in
 		printf '"hijack_get":{},'
 		printf '"hijack_save":{"enabled":"boolean","port_mode":"string","port":"number"},'
 		printf '"logs_recent":{"limit":"number"},'
+		printf '"logs_core":{"limit":"number"},'
 		printf '"credentials_status":{},'
 		printf '"credentials_generate":{},'
 		printf '"credentials_set":{"username":"string","password":"string"},'
@@ -5669,6 +5691,9 @@ case "${1:-}" in
 				;;
 			logs_recent)
 				emit_logs_recent
+				;;
+			logs_core)
+				emit_logs_core
 				;;
 			credentials_status)
 				emit_credentials_status
