@@ -18,20 +18,20 @@
  */
 
 var callSnapshot = rpc.declare({
-	object: 'luci.oxidns', method: 'metrics_snapshot', params: [], expect: { text: '' }
+	object: 'luci.oxidns', method: 'metrics_snapshot', params: [], expect: { '': {} }
 });
 var callStats = rpc.declare({
 	object: 'luci.oxidns', method: 'recorder_stats',
 	params: ['kind', 'since_ms', 'until_ms', 'bucket', 'buckets', 'limit'],
-	expect: { body: '' }
+	expect: { '': {} }
 });
 var callRecords = rpc.declare({
 	object: 'luci.oxidns', method: 'recorder_records',
 	params: ['limit', 'cursor', 'qname', 'qtype', 'rcode', 'status'],
-	expect: { body: '' }
+	expect: { '': {} }
 });
 var callDetail = rpc.declare({
-	object: 'luci.oxidns', method: 'recorder_record_detail', params: ['id'], expect: { body: '' }
+	object: 'luci.oxidns', method: 'recorder_record_detail', params: ['id'], expect: { '': {} }
 });
 var callStatus = rpc.declare({
 	object: 'luci.oxidns', method: 'status', params: [], expect: {}
@@ -75,6 +75,15 @@ function parseBody(res) {
  * rejected call only covers transport errors, so this is where a core that is
  * unreachable, or a query the core rejects, becomes visible. */
 function parseChannel(res, name, errors) {
+	/* settled() has already reported a top-level { ok:false, code, message }
+	 * (e.g. api_auth when the proxy cannot reach an authenticated core). Do
+	 * not replace that precise cause with a generic "empty response". */
+	if (res == null)
+		return null;
+	if (typeof res == 'object' && res.ok === false) {
+		errors.push(name + ': ' + (res.code || res.message || _('request failed')));
+		return null;
+	}
 	var d = parseBody(res);
 	if (!d) {
 		errors.push(name + ': ' + _('empty or unparseable response'));
@@ -85,6 +94,15 @@ function parseChannel(res, name, errors) {
 		return null;
 	}
 	return d;
+}
+
+/* The metrics snapshot reply is an object with a `text` field. Accept the
+ * earlier string shape as well so cached pages keep working after an upgrade. */
+function parsePrometheusReply(res) {
+	if (res == null) return {};
+	if (typeof res == 'string') return parsePrometheus(res);
+	if (typeof res == 'object') return parsePrometheus(res.text);
+	return {};
 }
 
 /* Keep a failed channel visible instead of silently rendering zeros. A stats
@@ -557,8 +575,11 @@ function buildDomainPanel() {
 		var out = [];
 		function page(cursor) {
 			return callRecords(Math.min(PAGE_SIZE, limit - out.length), cursor).then(function(res) {
+				if (res && res.ok === false)
+					throw new Error(res.code || res.message || 'request failed');
 				var d = parseBody(res);
 				if (!d || !d.records) throw new Error('no records');
+				if (d.ok === false) throw new Error(d.code || d.message || 'request failed');
 				out = out.concat(d.records);
 				if (d.next_cursor && out.length < limit)
 					return page(d.next_cursor);
@@ -624,8 +645,7 @@ return view.extend({
 				latency: parseChannel(r[1], 'latency', errors) || {},
 				timeseries: parseChannel(r[2], 'timeseries', errors) || { points: [] },
 				clients: parseChannel(r[3], 'top_clients', errors) || { rows: [] },
-				/* expect: { text: '' } resolves to the metrics text itself */
-				metrics: parsePrometheus(r[4]),
+				metrics: parsePrometheusReply(r[4]),
 				system: (r[5] && typeof r[5] == 'object' ? r[5] : {}),
 				errors: errors
 			};
