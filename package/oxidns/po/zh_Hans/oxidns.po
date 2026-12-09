@@ -340,6 +340,9 @@ msgstr "下载 release 元数据"
 msgid "Edit, validate, and save the full OxiDNS YAML configuration file."
 msgstr "编辑、校验并保存完整的 OxiDNS YAML 配置文件。"
 
+msgid "empty or unparseable response"
+msgstr "空响应或响应无法解析"
+
 msgid "Empty: probe every upstream in config.yaml"
 msgstr "留空：探测 config.yaml 中的全部上游"
 
@@ -795,6 +798,9 @@ msgstr "同时给出串行与管线结论、应答 IP、响应码、延迟和内
 
 msgid "Repository"
 msgstr "仓库"
+
+msgid "request failed"
+msgstr "请求失败"
 
 msgid "Reset"
 msgstr "重置"
