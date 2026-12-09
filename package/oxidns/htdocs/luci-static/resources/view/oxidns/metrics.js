@@ -56,10 +56,35 @@ var ROUTING = [
 ];
 var EXTRA_TAGS = { 'log_outbound2cn': '出口转内销', 'log_no_wanted': '应答缺目标记录' };
 
+/* rpc.declare(..., expect: { body: '' }) already unwraps the field, so the
+ * promise resolves to the body string itself, not to { body: ... }. Reading
+ * res.body here returned nothing and every panel stayed at zero. Accept both
+ * shapes so the helper keeps working if the declaration changes. */
 function parseBody(res) {
-	if (!res || !res.body)
+	if (res == null || res === '')
 		return null;
-	try { return JSON.parse(res.body); } catch (e) { return null; }
+	if (typeof res == 'object')
+		res = res.body;
+	if (!res)
+		return null;
+	try { return JSON.parse(res); } catch (e) { return null; }
+}
+
+/* Parse a recorder body and surface an rpcd-side failure. The proxy answers
+ * HTTP-level problems as { ok: false, code, message } inside the body; a
+ * rejected call only covers transport errors, so this is where a core that is
+ * unreachable, or a query the core rejects, becomes visible. */
+function parseChannel(res, name, errors) {
+	var d = parseBody(res);
+	if (!d) {
+		errors.push(name + ': ' + _('empty or unparseable response'));
+		return null;
+	}
+	if (d.ok === false) {
+		errors.push(name + ': ' + (d.code || d.message || _('request failed')));
+		return null;
+	}
+	return d;
 }
 
 /* Keep a failed channel visible instead of silently rendering zeros. A stats
@@ -210,6 +235,9 @@ function chartPanel(title, chart, note) {
 }
 
 function buildOverview(stats, metrics, system, latency, timeseries) {
+	// Uptime / CPU / RSS are not in /api/metrics; rpcd's status reports them
+	// from /proc of the running core. Absent when the core is not running.
+	var proc = system.process || null;
 	var total = stats.query_total || 0;
 	var noWanted = statTag(stats.stats, 'log_no_wanted');
 	var blockAds = statTag(stats.stats, 'log_blocked');
@@ -226,16 +254,16 @@ function buildOverview(stats, metrics, system, latency, timeseries) {
 		card('平均响应', avg.toFixed(1) + ' ms', 'P95 ' + fmt(latency.p95_ms || 0) + ' · max ' + fmt(latency.max_ms || 0), '实时', 'badge-info'),
 		card('缓存命中', pct(hitRate), fmt(hitFresh + hitStale) + ' / ' + fmt(lookup), 'fresh ' + fmt(hitFresh), 'badge-good'),
 		card('客户端数', fmt((stats.top_clients || []).length), '近 24h 去重', '观察', 'badge-info'),
-		card('运行时间', dur(system.uptime_ms), 'v' + (system.version || '-'), '在线', 'badge-good'),
-		card('CPU 占用', (system.process_cpu_percent || 0).toFixed(2) + '%', '进程', '低负载', 'badge-good'),
-		card('内存占用', fmt(system.process_memory_mb) + ' MB', 'RSS', '正常', 'badge-good'),
+		card('运行时间', proc ? dur(proc.uptime_ms) : '-', 'v' + ((system.core && system.core.version) || '-') + (proc ? ' · PID ' + proc.pid : ''), proc ? '在线' : '未运行', proc ? 'badge-good' : 'badge-warn'),
+		card('CPU 占用', proc ? (proc.cpu_percent || 0).toFixed(2) + '%' : '-', '进程启动以来平均', '进程', proc ? 'badge-good' : 'badge-warn'),
+		card('内存占用', proc ? fmt(proc.memory_mb) + ' MB' : '-', 'RSS', '进程', proc ? 'badge-good' : 'badge-warn'),
 		card('拦截总计', fmt(blockAds + blockSec), '广告 ' + fmt(blockAds) + ' · 安全 ' + fmt(blockSec), '正常业务', 'badge-neutral')
 	];
 	var observation = [
 		card('应答缺目标记录', fmt(noWanted), (total ? pct(noWanted / total * 100) : '0%') + ' · CNAME-only / NODATA', '非故障', 'badge-warn'),
 		card('出口转内销', fmt(outbound), '国外响应 IP 落 geoip:cn 后重查', '附加观测', 'badge-neutral'),
 		card('查询量趋势', fmt(timeseries.points.length), '30 分钟桶 · 最近 6 桶', '趋势图见下', 'badge-info'),
-		card('拦截域名', fmt(blockAds + blockSec), 'api.miwifi.com · doubleclick.net', '域名列表见下', 'badge-neutral')
+		card('拦截域名', fmt(blockAds + blockSec), '在域名列表中筛选「广告拦截 / 安全拦截」', '域名列表见下', 'badge-neutral')
 	];
 
 	var pts = (timeseries.points || []).map(function(p) {
@@ -509,7 +537,7 @@ function buildDomainPanel() {
 		function fetchNext() {
 			if (idx >= need.length || completed >= LIMIT) { finishAll(); return; }
 			var k = need[idx++];
-			callDetail({ id: map[k].sample.id }).then(function(res) {
+			callDetail(map[k].sample.id).then(function(res) {
 				var d = parseBody(res);
 				if (d && d.record && d.record.steps)
 					map[k].cat = domainCategory(d.record, d.record.steps);
@@ -520,16 +548,34 @@ function buildDomainPanel() {
 		fetchNext();
 	}
 
+	/* One ubus reply may not exceed 1 MiB. A full record is roughly 1-2 KB of
+	 * JSON, so 500 records already approach that and 1,000 would be dropped
+	 * before the browser ever saw them. Follow the recorder cursor in pages of
+	 * 200 instead of asking for the whole range at once. */
+	var PAGE_SIZE = 200;
+	function fetchRecords(limit) {
+		var out = [];
+		function page(cursor) {
+			return callRecords(Math.min(PAGE_SIZE, limit - out.length), cursor).then(function(res) {
+				var d = parseBody(res);
+				if (!d || !d.records) throw new Error('no records');
+				out = out.concat(d.records);
+				if (d.next_cursor && out.length < limit)
+					return page(d.next_cursor);
+				return out;
+			});
+		}
+		return page(undefined);
+	}
+
 	function load() {
 		if (state.busy) return;
 		state.busy = true;
 		summary.textContent = '加载中…';
 		var limit = parseInt(limitSel.value, 10) || 500;
-		callRecords({ limit: limit }).then(function(res) {
-			var d = parseBody(res);
-			if (!d || !d.records) throw new Error('no records');
-			state.total = d.records.length;
-			classifyRecords(d.records, function(map) {
+		fetchRecords(limit).then(function(records) {
+			state.total = records.length;
+			classifyRecords(records, function(map) {
 				state.rows = Object.keys(map).map(function(k) {
 					var r = map[k];
 					r.avg = r.count ? r.totalMs / r.count : 0;
@@ -563,20 +609,24 @@ return view.extend({
 		var since = now - DAY_MS;
 		var errors = [];
 		return Promise.all([
-			settled(callStats({ kind: 'plugins', since_ms: since, until_ms: now }), 'plugins', errors),
-			settled(callStats({ kind: 'latency', since_ms: since, until_ms: now }), 'latency', errors),
-			settled(callStats({ kind: 'timeseries', since_ms: since, until_ms: now, bucket: 'auto', buckets: 60 }), 'timeseries', errors),
-			settled(callStats({ kind: 'top_clients', since_ms: since, until_ms: now, limit: 100 }), 'top_clients', errors),
+			// rpc.declare() with an array `params` binds arguments by position.
+			// Passing an object here nests it under the first key, so rpcd sees
+			// kind={...} and no time window and answers invalid_query.
+			settled(callStats('plugins', since, now), 'plugins', errors),
+			settled(callStats('latency', since, now), 'latency', errors),
+			settled(callStats('timeseries', since, now, 'auto', 60), 'timeseries', errors),
+			settled(callStats('top_clients', since, now, undefined, undefined, 100), 'top_clients', errors),
 			settled(callSnapshot({}), 'metrics', errors),
 			settled(callStatus(), 'status', errors)
 		]).then(function(r) {
 			return {
-				stats: parseBody(r[0]) || { stats: [], query_total: 0 },
-				latency: parseBody(r[1]) || {},
-				timeseries: parseBody(r[2]) || { points: [] },
-				clients: parseBody(r[3]) || { rows: [] },
-				metrics: parsePrometheus(r[4] && r[4].text),
-				system: r[5] || {},
+				stats: parseChannel(r[0], 'plugins', errors) || { stats: [], query_total: 0 },
+				latency: parseChannel(r[1], 'latency', errors) || {},
+				timeseries: parseChannel(r[2], 'timeseries', errors) || { points: [] },
+				clients: parseChannel(r[3], 'top_clients', errors) || { rows: [] },
+				/* expect: { text: '' } resolves to the metrics text itself */
+				metrics: parsePrometheus(r[4]),
+				system: (r[5] && typeof r[5] == 'object' ? r[5] : {}),
 				errors: errors
 			};
 		});

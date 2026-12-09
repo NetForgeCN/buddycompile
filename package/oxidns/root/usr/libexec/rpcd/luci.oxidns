@@ -968,6 +968,41 @@ detect_rust_target() {
 	esac
 }
 
+# Process runtime for the status view. The core's /api/metrics exposes
+# forward/cache/server counters only, so uptime, CPU and RSS of the running
+# binary come from /proc. Linux accounts clock ticks in USER_HZ (100 on every
+# OpenWrt target); CPU is the average since process start. null when the core
+# is not running, so the view can tell "idle" from "down".
+process_json() {
+	PROC_PID="$(pgrep -x oxidns 2>/dev/null | head -n 1)"
+	case "$PROC_PID" in
+		''|*[!0-9]*) printf 'null'; return ;;
+	esac
+	# /proc/uptime is virtualised in containers and then disagrees with the
+	# boot-relative starttime; wall clock minus /proc/stat btime does not.
+	PROC_BTIME="$(awk '/^btime / { print $2; exit }' /proc/stat 2>/dev/null)"
+	PROC_NOW="$(date +%s 2>/dev/null)"
+	# Drop "pid (comm)" first: the comm field may contain spaces, which would
+	# shift every following field.
+	PROC_STAT="$(sed 's/^[^)]*) //' "/proc/$PROC_PID/stat" 2>/dev/null)"
+	PROC_RSS="$(awk '/^VmRSS:/ { print $2; exit }' "/proc/$PROC_PID/status" 2>/dev/null)"
+	[ -n "$PROC_BTIME" ] && [ -n "$PROC_NOW" ] && [ -n "$PROC_STAT" ] && [ -n "$PROC_RSS" ] || {
+		printf 'null'
+		return
+	}
+	# With "pid (comm)" removed, field 3 (state) is $1, so utime is $12,
+	# stime $13 and starttime $20.
+	set -- $PROC_STAT
+	awk -v now="$PROC_NOW" -v btime="$PROC_BTIME" -v ut="${12:-0}" -v st="${13:-0}" -v start="${20:-0}" \
+		-v rsskb="$PROC_RSS" -v pid="$PROC_PID" 'BEGIN {
+		hz = 100
+		alive = now - btime - start / hz
+		if (alive < 0) alive = 0
+		printf "{\"pid\":%d,\"uptime_ms\":%.0f,\"cpu_percent\":%.2f,\"memory_mb\":%.1f}", \
+			pid, alive * 1000, (ut + st) / hz / alive * 100, rsskb / 1024
+	}' 2>/dev/null || printf 'null'
+}
+
 emit_status() {
 	load_settings
 	# S9: status must be side-effect free. Broken runtime links are repaired
@@ -1060,6 +1095,8 @@ emit_status() {
 	else
 		printf 'null'
 	fi
+	printf ',"process":'
+	process_json
 	printf '}\n'
 }
 
