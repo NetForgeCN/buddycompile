@@ -161,6 +161,13 @@ grep -q '^core_log_file_path()' root/usr/libexec/rpcd/luci.oxidns
 grep -q '^read_core_log_file()' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'read_core_log_file "\$LIMIT" "\$TMP_FILE"' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'emit_log_lines_json "\$LOG_SOURCE"' root/usr/libexec/rpcd/luci.oxidns
+# [Diagnostics] v1.7.x keeps per-query INFO in an in-memory ring exposed at
+# /api/logs, which is the only reliable source when syslog/log.file are empty.
+grep -q '^emit_logs_core()' root/usr/libexec/rpcd/luci.oxidns
+grep -q 'metrics_core_get "/api/logs"' root/usr/libexec/rpcd/luci.oxidns
+grep -q '"logs_core"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
+grep -q 'callLogsCore' htdocs/luci-static/resources/view/oxidns/logs.js
+grep -q 'parseCoreLogBody' htdocs/luci-static/resources/view/oxidns/logs.js
 # [Process cards] PID discovery is pure /proc: comm is the executable name,
 # so one walk of /proc/[0-9]*/comm is exact and needs no pidof/pgrep applet.
 grep -q '^find_core_pid()' root/usr/libexec/rpcd/luci.oxidns
@@ -178,6 +185,15 @@ fi
 grep -q 'blackhole_block_total' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q "\[ 'outbound2cn', 'log_outbound2cn' \]" htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'callDetail(map\[k\].sample.id)' htdocs/luci-static/resources/view/oxidns/metrics.js
+# [Metrics catalogue] sixth tab must reuse the Prometheus snapshot only, mark
+# families already shown on earlier tabs, and keep system basics collapsed.
+grep -q 'function buildAllMetrics' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q "id: 'all-metrics'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'var SHOWN_METRICS' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'metric-card-repeat' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'collapsed: true' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'network_resolver_refresh_latency_ms_total' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'metric-card-repeat' htdocs/luci-static/resources/view/oxidns/styles.js
 # Boot self-heal: missing/unsafe/incomplete credential files must be
 # regenerated before procd builds the env, otherwise a fresh firmware with an
 # unresolvable ${OXIDNS_API_USER}/${OXIDNS_API_PASS} leaves the API/WebUI dead.
