@@ -92,9 +92,6 @@ msgstr ""
 msgid "Archive"
 msgstr ""
 
-msgid "Assets"
-msgstr ""
-
 msgid "Auto (UDP first, TCP if no answer)"
 msgstr ""
 
@@ -119,13 +116,13 @@ msgstr ""
 msgid "Bundle"
 msgstr ""
 
+msgid "Cache"
+msgstr ""
+
 msgid "Cancel"
 msgstr ""
 
 msgid "Check Update"
-msgstr ""
-
-msgid "Check the DNS path or manage the credentials used by the OxiDNS API."
 msgstr ""
 
 msgid "Clear"
@@ -186,6 +183,9 @@ msgid "Connection"
 msgstr ""
 
 msgid "Control the OpenWrt init service for OxiDNS."
+msgstr ""
+
+msgid "Copy"
 msgstr ""
 
 msgid "Core"
@@ -323,6 +323,9 @@ msgstr ""
 msgid "Domain"
 msgstr ""
 
+msgid "Domains"
+msgstr ""
+
 msgid "Download core archive"
 msgstr ""
 
@@ -440,6 +443,9 @@ msgstr ""
 msgid "GitHub token"
 msgstr ""
 
+msgid "Health"
+msgstr ""
+
 msgid "Inconclusive"
 msgstr ""
 
@@ -506,13 +512,13 @@ msgstr ""
 msgid "LuCI can download the official OxiDNS release archive, install an uploaded .tar.gz archive or single oxidns binary, check for new releases and update the core in place."
 msgstr ""
 
-msgid "Manage API credentials"
-msgstr ""
-
 msgid "Manage the OxiDNS runtime, service, configuration, and logs from LuCI."
 msgstr ""
 
 msgid "Max upstreams"
+msgstr ""
+
+msgid "Metrics"
 msgstr ""
 
 msgid "Migrate UCI password"
@@ -588,6 +594,9 @@ msgid "Outbound profile (optional)"
 msgstr ""
 
 msgid "Overrides config.yaml for this run."
+msgstr ""
+
+msgid "Overview"
 msgstr ""
 
 msgid "OxiDNS"
@@ -770,7 +779,7 @@ msgstr ""
 msgid "Removing OxiDNS core..."
 msgstr ""
 
-msgid "Repair Reinstall"
+msgid "Repair installation"
 msgstr ""
 
 msgid "Repair reinstalling OxiDNS core..."
@@ -843,6 +852,9 @@ msgid "Save Settings"
 msgstr ""
 
 msgid "Save credentials"
+msgstr ""
+
+msgid "Save prewarm settings"
 msgstr ""
 
 msgid "Save these credentials now"
@@ -1182,6 +1194,9 @@ msgid "Validate uploaded core"
 msgstr ""
 
 msgid "Validating configuration..."
+msgstr ""
+
+msgid "Values below are read-only. Copy them before closing this dialog."
 msgstr ""
 
 msgid "Verify checksum"

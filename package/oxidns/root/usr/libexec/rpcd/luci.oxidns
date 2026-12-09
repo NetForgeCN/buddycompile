@@ -163,6 +163,17 @@ json_file_string() {
 	printf '"'
 }
 
+# Core API bodies (query records) can exceed MAX_JSON_FILE_BYTES: 500 records
+# measured ~787KB on a live core. json_file_string would silently return an
+# empty string for them, so stream the body directly with the same escaper.
+json_body_file_string() {
+	printf '"'
+	if [ -n "$1" ] && [ -f "$1" ] && [ ! -L "$1" ]; then
+		json_escape_stream < "$1"
+	fi
+	printf '"'
+}
+
 json_bool() {
 	if [ "${1:-0}" = "1" ]; then
 		printf 'true'
@@ -5283,6 +5294,133 @@ emit_core_probe() {
 	rm -f "$CPF_TMP" 2>/dev/null || true
 }
 
+
+# ── Metrics dashboard core API proxy ──────────────────────────────────────
+# Read-only proxy to the OxiDNS core API. Credentials never leave rpcd: curl
+# reads them from a 0600 file (same pattern as core_api_reload), and the raw
+# response body is streamed back as a JSON string. No Prometheus parsing on
+# the router: the browser handles text/JSON from these methods.
+metrics_core_get() {
+	MCG_PATH="$1"
+	MCG_QUERY="${2:-}"
+	MCG_URL_PATH="$MCG_PATH"
+	[ -z "$MCG_QUERY" ] || MCG_URL_PATH="$MCG_PATH?$MCG_QUERY"
+	command -v curl >/dev/null 2>&1 || { json_error "curl_missing" "curl is not installed"; return 1; }
+
+	MCG_LISTEN="$(api_listen_addr)"
+	[ -n "$MCG_LISTEN" ] || MCG_LISTEN="127.0.0.1:9199"
+	MCG_LISTEN="${MCG_LISTEN#http://}"
+	MCG_LISTEN="${MCG_LISTEN#https://}"
+	MCG_HOST="${MCG_LISTEN%/}"
+	case "$MCG_HOST" in
+		:*|0.0.0.0:*|'::'*) MCG_HOST="127.0.0.1:${MCG_HOST##*:}" ;;
+	esac
+
+	load_api_credentials
+	MCG_AUTH="$(mktemp "$TMP_ROOT/oxidns-metrics-auth.XXXXXX")" || {
+		json_error "temp_unavailable" "cannot create auth file"; return 1;
+	}
+	chmod 600 "$MCG_AUTH" 2>/dev/null || true
+	MCG_U="$(printf '%s' "${OXIDNS_API_USER:-}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+	MCG_P="$(printf '%s' "${OXIDNS_API_PASS:-}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+	printf 'user = "%s:%s"\n' "$MCG_U" "$MCG_P" > "$MCG_AUTH"
+
+	MCG_BODY="$(mktemp "$TMP_ROOT/oxidns-metrics-body.XXXXXX")" || {
+		rm -f "$MCG_AUTH"; json_error "temp_unavailable" "cannot create body file"; return 1;
+	}
+	MCG_CODE="$(curl -sS -K "$MCG_AUTH" --connect-timeout 2 --max-time 12 \
+		-o "$MCG_BODY" -w '%{http_code}' "http://$MCG_HOST$MCG_URL_PATH" 2>/dev/null || true)"
+	rm -f "$MCG_AUTH"
+	case "$MCG_CODE" in
+		200) ;;
+		401) rm -f "$MCG_BODY"; json_error "api_auth" "core API rejected credentials"; return 1 ;;
+		*)   rm -f "$MCG_BODY"; json_error "api_unavailable" "core API returned HTTP ${MCG_CODE:-none}"; return 1 ;;
+	esac
+	METRICS_BODY_FILE="$MCG_BODY"
+}
+
+metrics_body_cleanup() {
+	rm -f "$METRICS_BODY_FILE" 2>/dev/null || true
+	METRICS_BODY_FILE=""
+}
+
+# Safe query-string builder: whitelist keys, percent-encode values with a
+# strict charset. Prevents header/query injection through RPC parameters.
+metrics_query_build() {
+	MQ_OUT=""
+	MQ_FIRST=1
+	while [ "$#" -ge 2 ]; do
+		MQ_KEY="$1"; MQ_VAL="$2"; shift 2
+		[ -z "$MQ_VAL" ] && continue
+		MQ_ENC="$(printf '%s' "$MQ_VAL" | awk 'BEGIN{ORS=""} {
+			for (i=1; i<=length($0); i++) {
+				c=substr($0,i,1)
+				if (c ~ /[A-Za-z0-9._~:&-]/) printf "%s", c
+				else printf "%%%02X", c
+			}
+		}')"
+		if [ "$MQ_FIRST" = 1 ]; then MQ_OUT="$MQ_KEY=$MQ_ENC"; MQ_FIRST=0
+		else MQ_OUT="$MQ_OUT&$MQ_KEY=$MQ_ENC"; fi
+	done
+	printf '%s' "$MQ_OUT"
+}
+
+# metrics_snapshot: raw Prometheus text for the browser to parse.
+emit_metrics_snapshot() {
+	metrics_core_get "/api/metrics" "" || return 1
+	printf '{"ok":true,"text":'
+	json_body_file_string "$METRICS_BODY_FILE"
+	printf '}\n'
+	metrics_body_cleanup
+}
+
+# recorder_stats: proxy one stats endpoint with since/until bounds.
+# Enforced 24h window matches the core's own validation.
+emit_recorder_stats() {
+	INPUT="$(cat)"
+	RS_KIND="$(input_value kind "$INPUT")"
+	case "$RS_KIND" in
+		plugins|timeseries|latency|qtype|rcode|top_clients|top_qnames) ;;
+		*) json_error "invalid_query" "kind must be one of plugins, timeseries, latency, qtype, rcode, top_clients, top_qnames"; return 1 ;;
+	esac
+	RS_SINCE="$(input_value since_ms "$INPUT")"
+	RS_UNTIL="$(input_value until_ms "$INPUT")"
+	RS_QUERY="$(metrics_query_build since_ms "$RS_SINCE" until_ms "$RS_UNTIL" bucket "$(input_value bucket "$INPUT")" buckets "$(input_value buckets "$INPUT")" limit "$(input_value limit "$INPUT")")"
+	metrics_core_get "/api/plugins/recorder_main/stats/$RS_KIND" "$RS_QUERY" || return 1
+	printf '{"ok":true,"body":'
+	json_body_file_string "$METRICS_BODY_FILE"
+	printf '}\n'
+	metrics_body_cleanup
+}
+
+# recorder_records: list query records with optional filters (qname/qtype/
+# rcode/status). Returns raw JSON body string for the browser to parse.
+emit_recorder_records() {
+	INPUT="$(cat)"
+	RR_QUERY="$(metrics_query_build limit "$(input_value limit "$INPUT")" cursor "$(input_value cursor "$INPUT")" since_ms "$(input_value since_ms "$INPUT")" until_ms "$(input_value until_ms "$INPUT")" qname "$(input_value qname "$INPUT")" qname_exact "$(input_value qname_exact "$INPUT")" qtype "$(input_value qtype "$INPUT")" client_ip "$(input_value client_ip "$INPUT")" rcode "$(input_value rcode "$INPUT")" rcode_bucket "$(input_value rcode_bucket "$INPUT")" status "$(input_value status "$INPUT")")"
+	metrics_core_get "/api/plugins/recorder_main/records" "$RR_QUERY" || return 1
+	printf '{"ok":true,"body":'
+	json_body_file_string "$METRICS_BODY_FILE"
+	printf '}\n'
+	metrics_body_cleanup
+}
+
+# recorder_record_detail: single record including execution steps, used by
+# the domain list to classify each domain into its routing category.
+emit_recorder_record_detail() {
+	INPUT="$(cat)"
+	RD_ID="$(input_value id "$INPUT")"
+	case "$RD_ID" in
+		''|*[!0-9]*) json_error "invalid_query" "id must be a positive integer"; return 1 ;;
+	esac
+	metrics_core_get "/api/plugins/recorder_main/records/$RD_ID" "" || return 1
+	printf '{"ok":true,"body":'
+	json_body_file_string "$METRICS_BODY_FILE"
+	printf '}\n'
+	metrics_body_cleanup
+}
+
+
 case "${1:-}" in
 	list)
 		printf '{'
@@ -5318,7 +5456,11 @@ case "${1:-}" in
 		printf '"credentials_migrate":{"username":"string"},'
 		printf '"credentials_clear":{},'
 		printf '"upstream_probe":{"qname":"string","qtype":"string"},'
-		printf '"core_probe":{"qname":"string","qtype":"string","addr":"string","dial_addr":"string","bootstrap":"string","outbound":"string","timeout":"string","limit":"number"}'
+		printf '"core_probe":{"qname":"string","qtype":"string","addr":"string","dial_addr":"string","bootstrap":"string","outbound":"string","timeout":"string","limit":"number"},'
+		printf '"metrics_snapshot":{},'
+		printf '"recorder_stats":{"kind":"string","since_ms":"number","until_ms":"number","bucket":"string","buckets":"number","limit":"number"},'
+		printf '"recorder_records":{"limit":"number","cursor":"string","since_ms":"number","until_ms":"number","qname":"string","qtype":"string","rcode":"string","status":"string"},'
+		printf '"recorder_record_detail":{"id":"number"}'
 		printf '}\n'
 		;;
 	call)
@@ -5421,6 +5563,18 @@ case "${1:-}" in
 				;;
 			core_probe)
 				emit_core_probe
+				;;
+			metrics_snapshot)
+				emit_metrics_snapshot
+				;;
+			recorder_stats)
+				emit_recorder_stats
+				;;
+			recorder_records)
+				emit_recorder_records
+				;;
+			recorder_record_detail)
+				emit_recorder_record_detail
 				;;
 			*)
 				json_error "unknown_method" "unknown RPC method"

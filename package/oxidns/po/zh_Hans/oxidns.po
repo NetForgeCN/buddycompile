@@ -94,9 +94,6 @@ msgstr "正在执行服务操作..."
 msgid "Archive"
 msgstr "压缩包"
 
-msgid "Assets"
-msgstr "资源"
-
 msgid "Auto (UDP first, TCP if no answer)"
 msgstr "自动（先 UDP，无应答再 TCP）"
 
@@ -121,14 +118,14 @@ msgstr "构建信息"
 msgid "Bundle"
 msgstr "Bundle"
 
+msgid "Cache"
+msgstr "缓存"
+
 msgid "Cancel"
 msgstr "取消"
 
 msgid "Check Update"
 msgstr "检查更新"
-
-msgid "Check the DNS path or manage the credentials used by the OxiDNS API."
-msgstr "检查 DNS 链路，或管理 OxiDNS API 使用的凭据。"
 
 msgid "Clear"
 msgstr "清空"
@@ -189,6 +186,9 @@ msgstr "连接参数"
 
 msgid "Control the OpenWrt init service for OxiDNS."
 msgstr "控制 OxiDNS 的 OpenWrt init 服务。"
+
+msgid "Copy"
+msgstr "复制"
 
 msgid "Core"
 msgstr "内核"
@@ -325,6 +325,9 @@ msgstr "丢弃本地修改？"
 msgid "Domain"
 msgstr "域名"
 
+msgid "Domains"
+msgstr "域名"
+
 msgid "Download core archive"
 msgstr "下载内核压缩包"
 
@@ -442,6 +445,9 @@ msgstr "生成凭据"
 msgid "GitHub token"
 msgstr "GitHub Token"
 
+msgid "Health"
+msgstr "健康"
+
 msgid "Inconclusive"
 msgstr "无法判定"
 
@@ -508,14 +514,14 @@ msgstr "LuCI 后端"
 msgid "LuCI can download the official OxiDNS release archive, install an uploaded .tar.gz archive or single oxidns binary, check for new releases and update the core in place."
 msgstr "LuCI 可以下载官方 OxiDNS release archive、安装上传的 .tar.gz archive 或单个 oxidns 二进制，还可以检查新版本并就地更新内核。"
 
-msgid "Manage API credentials"
-msgstr "管理 API 凭据"
-
 msgid "Manage the OxiDNS runtime, service, configuration, and logs from LuCI."
 msgstr "在 LuCI 中管理 OxiDNS 运行时、服务、配置和日志。"
 
 msgid "Max upstreams"
 msgstr "上游数量上限"
+
+msgid "Metrics"
+msgstr "指标"
 
 msgid "Migrate UCI password"
 msgstr "迁移 UCI 密码"
@@ -591,6 +597,9 @@ msgstr "出站配置（可选）"
 
 msgid "Overrides config.yaml for this run."
 msgstr "本次运行覆盖 config.yaml 中的对应值。"
+
+msgid "Overview"
+msgstr "概览"
 
 msgid "OxiDNS"
 msgstr "OxiDNS"
@@ -772,8 +781,8 @@ msgstr "删除凭据文件？在设置新凭据前 OxiDNS 将拒绝启动。"
 msgid "Removing OxiDNS core..."
 msgstr "正在删除 OxiDNS 内核..."
 
-msgid "Repair Reinstall"
-msgstr "修复重装"
+msgid "Repair installation"
+msgstr "修复安装"
 
 msgid "Repair reinstalling OxiDNS core..."
 msgstr "正在修复重装 OxiDNS 内核..."
@@ -846,6 +855,9 @@ msgstr "保存设置"
 
 msgid "Save credentials"
 msgstr "保存凭据"
+
+msgid "Save prewarm settings"
+msgstr "保存预热设置"
 
 msgid "Save these credentials now"
 msgstr "立即保存这组凭据"
@@ -1185,6 +1197,9 @@ msgstr "校验上传的内核"
 
 msgid "Validating configuration..."
 msgstr "正在校验配置..."
+
+msgid "Values below are read-only. Copy them before closing this dialog."
+msgstr "以下值仅供查看。请在关闭此对话框前复制。"
 
 msgid "Verify checksum"
 msgstr "校验 checksum"
