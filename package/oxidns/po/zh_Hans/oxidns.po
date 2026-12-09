@@ -523,6 +523,9 @@ msgstr "上游数量上限"
 msgid "Metrics"
 msgstr "指标"
 
+msgid "Metrics data could not be loaded"
+msgstr "指标数据加载失败"
+
 msgid "Migrate UCI password"
 msgstr "迁移 UCI 密码"
 
@@ -984,6 +987,9 @@ msgstr "OxiDNS 服务不可用。"
 
 msgid "The UCI command is not available."
 msgstr "UCI 命令不可用。"
+
+msgid "The values below may be zero because of these failures, not because there is no traffic."
+msgstr "下面的数值可能因为这些错误而显示为 0，并不代表实际没有流量。"
 
 msgid "The configuration content is empty."
 msgstr "配置内容为空。"

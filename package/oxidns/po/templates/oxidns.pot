@@ -521,6 +521,9 @@ msgstr ""
 msgid "Metrics"
 msgstr ""
 
+msgid "Metrics data could not be loaded"
+msgstr ""
+
 msgid "Migrate UCI password"
 msgstr ""
 
@@ -981,6 +984,9 @@ msgid "The OxiDNS service is not available."
 msgstr ""
 
 msgid "The UCI command is not available."
+msgstr ""
+
+msgid "The values below may be zero because of these failures, not because there is no traffic."
 msgstr ""
 
 msgid "The configuration content is empty."
