@@ -62,6 +62,34 @@ function parseBody(res) {
 	try { return JSON.parse(res.body); } catch (e) { return null; }
 }
 
+/* Keep a failed channel visible instead of silently rendering zeros. A stats
+ * call that returns ok:false (e.g. the rpcd proxy could not reach the core)
+ * must not look like a core with no traffic. Each failure is collected and
+ * shown as a banner above the tabs. */
+function settled(promise, name, errors) {
+	return Promise.resolve(promise).then(function(res) {
+		if (res && res.ok === false) {
+			errors.push(name + ': ' + (res.code || res.message || 'request failed'));
+			return null;
+		}
+		return res;
+	}, function(err) {
+		errors.push(name + ': ' + (err && (err.message || err.code) || 'request failed'));
+		return null;
+	});
+}
+
+function errorBanner(errors) {
+	if (!errors.length)
+		return null;
+	return E('div', { 'class': 'alert-message error oxidns-status' }, [
+		E('strong', {}, _('Metrics data could not be loaded')),
+		E('div', {}, errors.join(' · ')),
+		E('div', { 'class': 'metric-note' },
+			_('The values below may be zero because of these failures, not because there is no traffic.'))
+	]);
+}
+
 function parsePrometheus(text) {
 	var out = {};
 	if (!text) return out;
@@ -90,6 +118,18 @@ function metricSum(metrics, name, labelKey, labelValue) {
 		sum += r.value;
 	});
 	return sum;
+}
+
+/* Collect the distinct values of a label from a metric family. Upstream names
+ * are configured by the user (an address such as 223.5.5.5, or a tag), so a
+ * hard-coded list silently hides every real upstream. */
+function metricLabelValues(metrics, name, labelKey) {
+	var seen = {};
+	(metrics[name] || []).forEach(function(r) {
+		var v = r.labels[labelKey];
+		if (v) seen[v] = true;
+	});
+	return Object.keys(seen);
 }
 
 function statTag(stats, tag) {
@@ -182,7 +222,7 @@ function buildOverview(stats, metrics, system, latency, timeseries) {
 	var avg = latency.avg_ms || 0;
 
 	var cards = [
-		card('查询数量', fmt(total), '累计 / 库存 ' + fmt(metricSum(metrics, 'query_total')), '双口径', 'badge-info'),
+		card('查询数量', fmt(total), '累计 / 库存 ' + fmt(metricSum(metrics, 'server_request_total')), '双口径', 'badge-info'),
 		card('平均响应', avg.toFixed(1) + ' ms', 'P95 ' + fmt(latency.p95_ms || 0) + ' · max ' + fmt(latency.max_ms || 0), '实时', 'badge-info'),
 		card('缓存命中', pct(hitRate), fmt(hitFresh + hitStale) + ' / ' + fmt(lookup), 'fresh ' + fmt(hitFresh), 'badge-good'),
 		card('客户端数', fmt((stats.top_clients || []).length), '近 24h 去重', '观察', 'badge-info'),
@@ -232,8 +272,7 @@ function buildOverview(stats, metrics, system, latency, timeseries) {
 }
 
 function buildUpstream(metrics) {
-	var names = ['alidns_doh', 'dnspod_doh', 'alidns_doq', 'cloudflare_doh', 'google_dot',
-		'quad9_dot_1', 'quad9_dot_2', 'udp://192.168.1.1:53'];
+	var names = metricLabelValues(metrics, 'forward_upstream_query_total', 'upstream');
 	var rows = names.map(function(u) {
 		var q = metricSum(metrics, 'forward_upstream_query_total', 'upstream', u);
 		var s = metricSum(metrics, 'forward_upstream_success_total', 'upstream', u);
@@ -522,13 +561,14 @@ return view.extend({
 	load: function() {
 		var now = Date.now();
 		var since = now - DAY_MS;
+		var errors = [];
 		return Promise.all([
-			callStats({ kind: 'plugins', since_ms: since, until_ms: now }),
-			callStats({ kind: 'latency', since_ms: since, until_ms: now }),
-			callStats({ kind: 'timeseries', since_ms: since, until_ms: now, bucket: 'auto', buckets: 60 }),
-			callStats({ kind: 'top_clients', since_ms: since, until_ms: now, limit: 100 }),
-			callSnapshot({}),
-			callStatus()
+			settled(callStats({ kind: 'plugins', since_ms: since, until_ms: now }), 'plugins', errors),
+			settled(callStats({ kind: 'latency', since_ms: since, until_ms: now }), 'latency', errors),
+			settled(callStats({ kind: 'timeseries', since_ms: since, until_ms: now, bucket: 'auto', buckets: 60 }), 'timeseries', errors),
+			settled(callStats({ kind: 'top_clients', since_ms: since, until_ms: now, limit: 100 }), 'top_clients', errors),
+			settled(callSnapshot({}), 'metrics', errors),
+			settled(callStatus(), 'status', errors)
 		]).then(function(r) {
 			return {
 				stats: parseBody(r[0]) || { stats: [], query_total: 0 },
@@ -536,13 +576,15 @@ return view.extend({
 				timeseries: parseBody(r[2]) || { points: [] },
 				clients: parseBody(r[3]) || { rows: [] },
 				metrics: parsePrometheus(r[4] && r[4].text),
-				system: r[5] || {}
+				system: r[5] || {},
+				errors: errors
 			};
 		});
 	},
 	render: function(data) {
 		data.stats.top_clients = data.clients.rows || [];
-		return tabs.build([
+		var banner = errorBanner(data.errors || []);
+		var content = tabs.build([
 			{ id: 'overview', title: _('Overview'), render: function() {
 				return buildOverview(data.stats, data.metrics, data.system, data.latency, data.timeseries);
 			} },
@@ -551,6 +593,7 @@ return view.extend({
 			{ id: 'health', title: _('Health'), render: function() { return buildHealth(data.metrics); } },
 			{ id: 'domains', title: _('Domains'), render: function() { return buildDomainPanel(); } }
 		]);
+		return banner ? E('div', {}, [ banner, content ]) : content;
 	},
 	handleSaveApply: null,
 	handleSave: null,
