@@ -60,7 +60,7 @@ var state = {
 	renderedSig: '',
 	paused: false,
 	followTail: true,
-	limit: 100,
+	limit: 300,
 	clearBaseline: null,
 	clearCursor: 0,
 	inFlight: false,
@@ -549,6 +549,28 @@ function filterBar() {
 			}, E('option', { 'value': '' }, _('All'))));
 		})(FILTER_FIELDS[i]);
 	}
+
+	/* Keyword search only sees the loaded window. A busy resolver can push a
+	 * blocked query out of 100 lines within seconds, so let the operator
+	 * widen the window instead of concluding the query was not logged. */
+	var limitSel = E('select', {
+		'id': 'oxidns-log-limit',
+		'class': 'cbi-input-select',
+		'style': 'max-width: 110px;',
+		'change': function(ev) {
+			state.limit = parseInt(ev.target.value, 10) || 300;
+			state.rawLines = state.rawLines.slice(-state.limit);
+			renderLines();
+			refreshLogs();
+		}
+	}, [
+		E('option', { 'value': '100' }, '100'),
+		E('option', { 'value': '300' }, '300'),
+		E('option', { 'value': '1000' }, '1000')
+	]);
+	limitSel.value = String(state.limit);
+	bar.appendChild(filterLabel('行数'));
+	bar.appendChild(limitSel);
 
 	bar.appendChild(controlButton(_('Reset'), resetFilters, 'neutral'));
 
