@@ -30,6 +30,7 @@ pin:
 	python3 scripts/pin-sources.py
 	python3 scripts/pin-geodata.py
 	python3 scripts/pin-daeuniverse.py
+	python3 scripts/pin-airplay2.py
 	sh scripts/check-vendor.sh
 
 pin-sources: pin

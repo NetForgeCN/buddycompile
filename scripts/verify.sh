@@ -43,7 +43,11 @@ check "daeuniverse pins complete" \
   "for k in LUCI I18N HONK DAE; do grep -Eq '^DAEU_HASH_'\$k':=[0-9a-f]{64}$' pins/daeuniverse.mk || exit 1; done"
 check "daeuniverse versions are apk-safe (numeric segments, no -rN)" \
   "for k in LUCI I18N HONK DAE; do v=\$(grep '^DAEU_VERSION_'\$k':=' pins/daeuniverse.mk | cut -d= -f2); echo \"\$v\" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || exit 1; done"
-check "daeuniverse binaries vendored" \
+check "airplay2 pins complete" \
+  "for k in LUCI I18N AIRPLAY2 NQPTP; do grep -Eq '^AIRPLAY2_HASH_'\$k':=[0-9a-f]{64}$' pins/airplay2.mk || exit 1; done"
+check "airplay2 versions are apk-safe (numeric segments, no -rN)" \
+  "for k in LUCI I18N AIRPLAY2 NQPTP; do v=\$(grep '^AIRPLAY2_VERSION_'\$k':=' pins/airplay2.mk | cut -d= -f2); echo \"\$v\" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || exit 1; done"
+check "airplay2 + daeuniverse binaries vendored" \
   "sh scripts/check-vendor.sh"
 check "no build-time upstream release URL" \
   "! grep -Rq 'releases/download' package/daeuniverse --include=Makefile"
@@ -51,6 +55,12 @@ check "daeuniverse has no local compile toolchain" \
   "! grep -R -E 'cargo|zig|bpf-linker|go generate' package/daeuniverse --include=Makefile | grep -q ."
 check "four daeuniverse Makefiles present" \
   "test -f package/daeuniverse/luci-app-daeuniverse/Makefile && test -f package/daeuniverse/i18n/Makefile && test -f package/daeuniverse/honk/Makefile && test -f package/daeuniverse/dae/Makefile"
+check "four airplay2 Makefiles present" \
+  "test -f package/airplay2/luci-app-airplay2/Makefile && test -f package/airplay2/i18n-airplay2/Makefile && test -f package/airplay2/airplay2/Makefile && test -f package/airplay2/nqptp/Makefile"
+check "no build-time airplay2 release URL" \
+  "! grep -Rq 'releases/download' package/airplay2 --include=Makefile"
+check "airplay2 has no local compile toolchain" \
+  "! grep -R -E 'cargo|zig|bpf-linker|go generate|cmake|autoreconf' package/airplay2 --include=Makefile | grep -q ."
 # OpenWrt include/scan.awk deduplicates scanned package dirs by basename. Two
 # package Makefiles in dirs sharing a basename means one is silently dropped
 # from menuconfig (this happened to luci-app-lucky/lucky). LuCI apps do NOT
@@ -67,8 +77,12 @@ check "pulse snapshot is self-hosted (no live upstream sync)" \
   "grep -Fq 'package/luci-app-pulse <- self-hosted' manifest/upstream.lock && ! grep -q '\"pulse\"' scripts/pin-sources.py"
 check "daeuniverse i18n follows LuCI language selection" \
   "grep -q 'DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)' package/daeuniverse/i18n/Makefile && grep -q 'HIDDEN:=1' package/daeuniverse/i18n/Makefile && ! grep -q 'SUBMENU:=5. Translations' package/daeuniverse/i18n/Makefile"
+check "airplay2 i18n follows LuCI language selection" \
+  "grep -q 'DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)' package/airplay2/i18n-airplay2/Makefile && grep -q 'HIDDEN:=1' package/airplay2/i18n-airplay2/Makefile && ! grep -q 'SUBMENU:=5. Translations' package/airplay2/i18n-airplay2/Makefile"
 check "daeuniverse pins mirror package pins" \
   "cmp -s pins/daeuniverse.mk package/daeuniverse/pins.mk"
+check "airplay2 pins mirror package pins" \
+  "cmp -s pins/airplay2.mk package/airplay2/pins.mk"
 check "geodata pins mirror package pins" \
   "cmp -s pins/rules-dat.mk package/net/v2ray-geodata/pins.mk"
 # Assert every vendored source repo individually: an OR chain (or a bare
@@ -86,6 +100,8 @@ check "all four source mappings present in pin-sources" \
 # a stale $(DAEU_BASE) silently disables download when vendor/ is missing.
 check "dae Makefiles use the defined upstream base variable" \
   "test \$(grep -lF 'PKG_SOURCE_URL:=\$(DAEU_UPSTREAM_BASE)' package/daeuniverse/*/Makefile | wc -l) -eq 4 && grep -Fq 'DAEU_UPSTREAM_BASE:=' pins/daeuniverse.mk"
+check "airplay2 Makefiles use the defined upstream base variable" \
+  "test \$(grep -lF 'PKG_SOURCE_URL:=\$(AIRPLAY2_UPSTREAM_BASE)' package/airplay2/*/Makefile | wc -l) -eq 4 && grep -Fq 'AIRPLAY2_UPSTREAM_BASE:=' pins/airplay2.mk"
 check "oxidns source snapshot present and pinned" \
   "test -f package/oxidns/Makefile && grep -Eq '^package/oxidns <- NetForgeCN/luci-app-oxidns@[0-9a-f]{40} ' manifest/upstream.lock"
 check "oxidns prewarmer uses dig via bind-dig hard dependency" \
@@ -122,7 +138,7 @@ check "kernel config fragment patcher is complete" \
 # leave a new binary next to an old hash, or a package tree from commit B beside
 # a manifest claiming commit A.
 check "pin scripts publish through the atomic staging helper" \
-  "test -f scripts/lib_atomic.py && for s in scripts/pin-sources.py scripts/pin-daeuniverse.py scripts/pin-geodata.py; do grep -q 'from lib_atomic import Stage' \"\$s\" || exit 1; grep -q 'stage.commit()' \"\$s\" || exit 1; done"
+  "test -f scripts/lib_atomic.py && for s in scripts/pin-sources.py scripts/pin-daeuniverse.py scripts/pin-airplay2.py scripts/pin-geodata.py; do grep -q 'from lib_atomic import Stage' \"\$s\" || exit 1; grep -q 'stage.commit()' \"\$s\" || exit 1; done"
 
 # --- reproducible builds ---------------------------------------------------
 check "reproducible build env wired into 04-build.sh and CI" \

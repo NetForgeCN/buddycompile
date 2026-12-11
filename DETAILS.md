@@ -31,13 +31,14 @@ OpenWrt 25.12.6 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 | --- | --- | --- |
 | nexttrace | `luci-app-open_nexttrace`, `open-nexttrace-core` | 前端原样打包；核心用上游预编译 ELF，hash 固定 |
 | daeuniverse | `luci-app-daeuniverse`, `honk`, `dae`, `luci-i18n-daeuniverse-zh-cn` | 只重打包官方 25.12.6 x86_64 apk；解包后不打本地补丁，payload 与上游逐字节一致 |
+| airplay2 | `airplay2`, `nqptp`, `luci-app-airplay2`, `luci-i18n-airplay2-zh-cn` | 只重打包 `NetForgeCN/luci-app-airplay2` release 的 25.12.6 x86_64 apk；自带 nqptp 1.2.9（smi11），运行依赖（alsa/ffmpeg 等）由官方 feed 解析；payload 与上游逐字节一致 |
 | oxidns | `luci-app-oxidns`, `oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | lucky | `luci-app-lucky`, `lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
 | pulse | `luci-app-pulse`（含 zh_Hans/ko 语言） | 纯 LuCI 自持源码快照，不跟随 openwrt-suite |
 | geodata | `v2ray-geoip`, `v2ray-geosite`, `v2ray-geosite-ir`（空存根） | 替换官方 `v2ray-geodata`，数据来自 `NetForgeCN/v2ray-rules-dat` 固定 tag（Loyalsoldier 全集 + netforge-* 广告标签） |
 
-来源与固定 commit 见 `manifest/upstream.lock`。nexttrace / oxidns / lucky / hevsocks5 跟随上游源码快照，`pin-sources.py` 同步；pulse 本库自持；daeuniverse apk 入 `vendor/`，geodata 固定 tag。OpenAppFilter 已移除：上游为第三方库且两处 root 命令注入未修，本固件不再集成。
+来源与固定 commit 见 `manifest/upstream.lock`。nexttrace / oxidns / lucky / hevsocks5 跟随上游源码快照，`pin-sources.py` 同步；pulse 本库自持；daeuniverse 与 airplay2 的 apk 入 `vendor/`，分别由 `pin-daeuniverse.py` / `pin-airplay2.py` 刷新；geodata 固定 tag。OpenAppFilter 已移除：上游为第三方库且两处 root 命令注入未修，本固件不再集成。
 
 **geodata 的两层上游，别混为一谈**：`NetForgeCN/v2ray-rules-dat` 生成规则数据（以 `Loyalsoldier/v2ray-rules-dat` 全集为基础，另把 anti-AD / AdRules / neodevhost 的 `netforge-*` 标签并入 `category-ads-all`）；`NetForgeCN/Loyalsoldier` 是把这份数据打成 `v2ray-geoip` / `v2ray-geosite` 两个 OpenWrt 包的**打包层**。本库不直接 vendor 那个打包层——它从 `releases/latest` 取数据，与本库「固定字节」的原则冲突——而是用 `package/net/v2ray-geodata/Makefile` 按 `GEO_TAG` + SHA-256 取同一 release 的固定 tag，并额外提供 `@xray-*` 虚拟 provides 与 `/usr/share/xray/` 软链。许可按上游：`geoip.dat` 是 CC-BY-SA-4.0，`geosite.dat` 是 GPL-3.0，来源与归属见 `package/net/v2ray-geodata/NOTICE`。
 
@@ -83,7 +84,9 @@ OpenWrt 25.12.6 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache
 ```
 
-`sh scripts/build.sh --stage env` 安装并校验这一份，CI 装同一份。**本库不编译 daeuniverse 上游源码**：honk 与 dae 直接重打包官方 `openwrt-25.12.6` 的 x86_64 apk（`Build/Compile` 是空的，只用 `apk extract` 读容器再拷 payload）。
+`sh scripts/build.sh --stage env` 安装并校验这一份，CI 装同一份。**本库不编译 daeuniverse / airplay2 上游源码**：honk、dae、airplay2、nqptp 及其 LuCI 前端直接重打包官方 `openwrt-25.12.6` 的 x86_64 apk（`Build/Compile` 是空的，只用 `apk extract` 读容器再拷 payload）。
+
+**airplay2 的运行依赖仍由官方 feed 编译**：`airplay2` 的 `DEPENDS` 含 `alsa-lib`、`libffmpeg-full`、`libsoxr`、`libplist` 等 userspace 库，本库只重打包 airplay2/nqptp 本体，不 vendor 这些库，它们由官方 `openwrt-25.12` feed 正常解析编译；声卡还需在 config 里选 `kmod-sound-core` / `kmod-usb-audio` 与 `alsa-utils`。这与 daeuniverse 不同（后者的依赖几乎都是内核模块）。
 
 | 上游组件 | 上游自己编译要什么 | 本库 |
 | --- | --- | --- |
