@@ -1,5 +1,5 @@
 #!/bin/sh
-# Verify vendored daeuniverse binaries against the pinned SHA-256 values.
+# Verify vendored binaries (daeuniverse + airplay2) against pinned SHA-256.
 # Portable across macOS (shasum) and Linux (sha256sum).
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,25 +14,42 @@ else
 	exit 1
 fi
 
-pins=pins/daeuniverse.mk
 fail=0
-for k in LUCI I18N HONK DAE; do
-	asset=$(grep "^DAEU_ASSET_${k}:=" "$pins" | cut -d= -f2)
-	want=$(grep "^DAEU_HASH_${k}:=" "$pins" | cut -d= -f2)
-	file="vendor/daeuniverse/$asset"
-	if [ ! -f "$file" ]; then
-		echo "FAIL $k: missing $file"
-		fail=1
-		continue
-	fi
-	got=$($HASH_CMD "$file" | awk '{print $1}')
-	if [ "$got" = "$want" ]; then
-		echo "ok   $k: $asset"
-	else
-		echo "FAIL $k: hash mismatch (got $got want $want)"
-		fail=1
-	fi
-done
+
+# check_vendor <pins-file> <vendor-dir> <var-prefix> <keys...>
+# Reads <PREFIX>_ASSET_<KEY> and <PREFIX>_HASH_<KEY> from the pins file and
+# verifies vendor/<file> hashes to the pinned value.
+check_vendor() {
+	pins=$1
+	vendor=$2
+	prefix=$3
+	shift 3
+	for k in "$@"; do
+		asset=$(grep "^${prefix}_ASSET_${k}:=" "$pins" | cut -d= -f2)
+		want=$(grep "^${prefix}_HASH_${k}:=" "$pins" | cut -d= -f2)
+		if [ -z "$asset" ] || [ -z "$want" ]; then
+			echo "FAIL ${prefix}_${k}: pin missing in $pins"
+			fail=1
+			continue
+		fi
+		file="$vendor/$asset"
+		if [ ! -f "$file" ]; then
+			echo "FAIL ${prefix}_${k}: missing $file"
+			fail=1
+			continue
+		fi
+		got=$($HASH_CMD "$file" | awk '{print $1}')
+		if [ "$got" = "$want" ]; then
+			echo "ok   ${prefix}_${k}: $asset"
+		else
+			echo "FAIL ${prefix}_${k}: hash mismatch (got $got want $want)"
+			fail=1
+		fi
+	done
+}
+
+check_vendor pins/daeuniverse.mk vendor/daeuniverse DAEU LUCI I18N HONK DAE
+check_vendor pins/airplay2.mk    vendor/airplay2    AIRPLAY2 LUCI I18N AIRPLAY2 NQPTP
 
 [ "$fail" -eq 0 ] || { echo "check-vendor: FAILED"; exit 1; }
-echo "check-vendor: all 4 binaries match pins"
+echo "check-vendor: all binaries match pins"

@@ -27,3 +27,10 @@ package/luci-app-pulse <- self-hosted (w9315273/luci-app-pulse lineage, formerly
 # NOT a live pin -- no script reads or updates it; the authoritative pin is
 # pins/daeuniverse.mk.
 package/daeuniverse <- QiuSimons/luci-app-daeuniverse@d42df6ac519078b08901ec15191c27dc406071b6 (master, release assets only; historical)
+
+# airplay2 is NOT vendored as source. Only the prebuilt 25.12.6 x86_64
+# release apks are repacked, with hashes in pins/airplay2.mk (refreshed by
+# pin-airplay2.py from the NetForgeCN/luci-app-airplay2 v* release). The branch
+# below is provenance only -- no script reads it; the authoritative pin is
+# pins/airplay2.mk.
+package/airplay2 <- NetForgeCN/luci-app-airplay2@e1c0aba (openwrt-25.12, release assets only; historical)

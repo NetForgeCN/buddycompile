@@ -55,23 +55,25 @@ done
 # 3b. Seed OpenWrt's dl/ from vendored binaries so builds are fully offline.
 #    Verified behaviour (OpenWrt include/download.mk): a file already in
 #    dl/ whose sha256 matches PKG_HASH is accepted without any network access.
-#    The daeuniverse apks come from this repo's immutable vendor/ dir, NOT
-#    from the mutable upstream release -- this is what makes rebuilds immune
-#    to upstream re-uploading same-named assets.
-if [ -d "$KIT_DIR/vendor/daeuniverse" ]; then
-	mkdir -p "$OWRT_DIR/dl"
-	for src in "$KIT_DIR"/vendor/daeuniverse/*; do
-		[ -f "$src" ] || continue
-		dst="$OWRT_DIR/dl/$(basename "$src")"
-		# Only copy if missing or byte-different, to avoid clobbering a good file.
-		if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
-			cp -f "$src" "$dst"
-			echo "prepare（注入）：vendor 包 $(basename "$src") -> dl/"
-		fi
-	done
-else
-	echo "prepare（注入）：警告：缺少 $KIT_DIR/vendor/daeuniverse，daeuniverse 无法离线构建" >&2
-fi
+#    The apks come from this repo's immutable vendor/ dir, NOT from the mutable
+#    upstream release -- this is what makes rebuilds immune to upstream
+#    re-uploading same-named assets. Both vendor groups use the same flow.
+for group in daeuniverse airplay2; do
+	if [ -d "$KIT_DIR/vendor/$group" ]; then
+		mkdir -p "$OWRT_DIR/dl"
+		for src in "$KIT_DIR"/vendor/$group/*; do
+			[ -f "$src" ] || continue
+			dst="$OWRT_DIR/dl/$(basename "$src")"
+			# Only copy if missing or byte-different, to avoid clobbering a good file.
+			if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
+				cp -f "$src" "$dst"
+				echo "prepare（注入）：vendor 包 $(basename "$src") -> dl/"
+			fi
+		done
+	else
+		echo "prepare（注入）：警告：缺少 ${KIT_DIR}/vendor/${group}，${group} 无法离线构建" >&2
+	fi
+done
 
 # 4. Drop stale OpenWrt package metadata; otherwise removed packages and old
 #    CATEGORY/SUBMENU values linger in menuconfig. Verified locations on

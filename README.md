@@ -7,6 +7,7 @@ OpenWrt **v25.12.6** / x86_64 可复现固件编译库。官方源码树 + 本�
 | 模块 | 提供的包 | 来源与构建方式 |
 | --- | --- | --- |
 | daeuniverse | `luci-app-daeuniverse`、`honk`、`dae`、`luci-i18n-daeuniverse-zh-cn` | 官方 25.12.6 x86_64 apk 原样重打包，payload 与上游逐字节一致 |
+| airplay2 | `airplay2`、`nqptp`、`luci-app-airplay2`、`luci-i18n-airplay2-zh-cn` | `NetForgeCN/luci-app-airplay2` release 的 25.12.6 x86_64 apk 原样重打包；自带 nqptp 1.2.9（smi11） |
 | oxidns | `luci-app-oxidns`、`oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | geodata | `v2ray-geoip`、`v2ray-geosite`、`v2ray-geosite-ir` | `NetForgeCN/v2ray-rules-dat` 固定 tag + SHA-256 |
 | lucky | `luci-app-lucky`、`lucky` | 官网静态二进制，hash 固定 |

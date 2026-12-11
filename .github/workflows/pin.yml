@@ -34,6 +34,12 @@ jobs:
         run: |
           cp -a pins/daeuniverse.mk "$RUNNER_TEMP/dae-pins.before"
           python3 scripts/pin-daeuniverse.py
+      - name: Refresh airplay2 release apks
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp -a pins/airplay2.mk "$RUNNER_TEMP/airplay2-pins.before" 2>/dev/null || true
+          python3 scripts/pin-airplay2.py
       - name: Verify vendored binaries match pins
         run: sh scripts/check-vendor.sh
       - name: Verify package layout invariants
@@ -64,6 +70,8 @@ jobs:
           # Split commit message by what changed, so the log stays readable.
           if ! cmp -s "$RUNNER_TEMP/dae-pins.before" pins/daeuniverse.mk; then
             git commit -m "chore: 同步 daeuniverse 官方 release 的 vendor 二进制"
+          elif [ -f "$RUNNER_TEMP/airplay2-pins.before" ] && ! cmp -s "$RUNNER_TEMP/airplay2-pins.before" pins/airplay2.mk; then
+            git commit -m "chore: 同步 airplay2 官方 release 的 vendor 二进制"
           elif ! git diff --cached --quiet -- package manifest/upstream.lock; then
             git commit -m "chore: 同步上游源码快照"
           else
