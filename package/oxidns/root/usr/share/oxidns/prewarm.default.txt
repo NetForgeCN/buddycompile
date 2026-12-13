@@ -1,8 +1,8 @@
 # OxiDNS 预热列表 / Prewarm list
 # 每行一个域名；空行和以 # 开头的行会被忽略。
 # One domain per line. Blank lines and lines starting with # are ignored.
-# A 和 AAAA 记录都会预热；修改后下一轮生效，也可在 LuCI 点击“立即预热”。
-# Both A and AAAA records are warmed. Changes apply on the next pass; use "Run now" to apply immediately.
+# A、AAAA 和 HTTPS 记录都会预热；修改后下一轮生效，也可在 LuCI 点击“立即预热”。
+# A, AAAA and HTTPS records are warmed. Changes apply on the next pass; use "Run now" to apply immediately.
 
 # ---- GitHub ----
 github.com
