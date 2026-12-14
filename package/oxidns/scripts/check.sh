@@ -1753,6 +1753,37 @@ grep -q 'json_saved_error' root/usr/libexec/rpcd/luci.oxidns || {
 	exit 1
 }
 
+# [Live listener status] The DNS hijack page must show real /proc/net listener
+# state, not just the saved firewall rule. Fail-closed and both protocols.
+RPCD='root/usr/libexec/rpcd/luci.oxidns'
+for LISTEN_STEP in 'dns_port_listening_udp()' 'dns_port_listening_tcp()' \
+	'OXIDNS_PROC_NET_DIR' '"listening"'; do
+	grep -qF "$LISTEN_STEP" "$RPCD" || {
+		echo "rpcd lost live-listener step: $LISTEN_STEP" >&2
+		exit 1
+	}
+done
+grep -qF 'oxidns-hijack-listener' htdocs/luci-static/resources/view/oxidns/parts/hijack.js || {
+	echo "hijack page lost the DNS listener status row" >&2
+	exit 1
+}
+# [Bootstrap-loop warning] validate/save must emit advisory warnings without
+# blocking, and the config panel must render them.
+for BW_STEP in 'config_bootstrap_warnings()' 'emit_bootstrap_warnings_json()' \
+	'"warnings":' 'setWarnings(result.warnings)'; do
+	if [ "$BW_STEP" = 'setWarnings(result.warnings)' ]; then
+		grep -qF "$BW_STEP" "$CFG_PANEL" || {
+			echo "config panel must render advisory warnings" >&2
+			exit 1
+		}
+	else
+		grep -qF "$BW_STEP" "$RPCD" || {
+			echo "rpcd lost bootstrap-warning step: $BW_STEP" >&2
+			exit 1
+		}
+	fi
+done
+
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a
 # skipped assertion can never be read as a pass.

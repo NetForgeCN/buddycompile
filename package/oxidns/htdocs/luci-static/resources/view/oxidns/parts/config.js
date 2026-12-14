@@ -196,6 +196,25 @@ function setStatus(message, danger) {
 	node.className = danger ? 'alert-message error' : 'alert-message info';
 }
 
+/* Non-blocking advisory warnings (e.g. an encrypted upstream host with no
+ * dial_addr/bootstrap that can loop back through OxiDNS). Shown separately
+ * from the operation status so a warning never looks like a failed save. */
+function setWarnings(list) {
+	var node = document.getElementById('oxidns-config-warnings');
+	if (!node)
+		return;
+	while (node.firstChild)
+		node.removeChild(node.firstChild);
+	if (!list || !list.length) {
+		node.style.display = 'none';
+		return;
+	}
+	list.forEach(function(text) {
+		node.appendChild(E('div', {}, text));
+	});
+	node.style.display = 'block';
+}
+
 function configTextarea(content) {
 	var value = content || '';
 	var textarea = E('textarea', {
@@ -348,6 +367,7 @@ function runConfigCall(label, call, args, onSuccess, onConflict) {
 			if (saved)
 				markSaved(result);
 
+			setWarnings([]);
 			setStatus(resultMessage(result, _('Operation failed')), true);
 
 			/* A saved file is never a stale-base conflict: the backend has
@@ -359,9 +379,11 @@ function runConfigCall(label, call, args, onSuccess, onConflict) {
 		}
 		var status = onSuccess ? onSuccess(result) : null;
 		setStatus(status || result.message || _('Operation completed.'), false);
+		setWarnings(result.warnings);
 		return true;
 	}).catch(function(err) {
 		hideBusy();
+		setWarnings([]);
 		setStatus(resultMessage(err, _('Operation failed')), true);
 		return false;
 	});
@@ -513,6 +535,12 @@ return baseclass.extend({
 					'id': 'oxidns-config-status',
 					'aria-live': 'polite',
 					'style': 'margin-top: 1em;'
+				}),
+				E('div', {
+					'id': 'oxidns-config-warnings',
+					'class': 'alert-message warning',
+					'aria-live': 'polite',
+					'style': 'display: none; margin-top: 1em; line-height: 1.6;'
 				})
 			])
 		]);
