@@ -4,6 +4,7 @@
 'require ui';
 'require view.oxidns.modal as modal';
 'require view.oxidns.cmeditor as cmeditor';
+'require view.oxidns.styles as styles';
 
 var callConfigRead = rpc.declare({
 	object: 'luci.oxidns',
@@ -439,6 +440,7 @@ return baseclass.extend({
 	},
 
 	render: function(data) {
+		styles.inject();
 		beginRender();
 		configState = data && data.config ? data.config : {};
 		var statusState = data && data.status ? data.status : {};
@@ -449,7 +451,7 @@ return baseclass.extend({
 			: '';
 
 		if (readFailed && !coreInstalled(statusState)) {
-			return E('div', { 'class': 'cbi-map' }, [
+			return E('div', { 'class': 'cbi-map oxidns-ui' }, [
 				E('h2', {}, _('OxiDNS Configuration')),
 				E('div', { 'class': 'cbi-map-descr' },
 					_('Edit, validate, and save the full OxiDNS YAML configuration file.')),
@@ -464,7 +466,7 @@ return baseclass.extend({
 			]);
 		}
 
-		var map = E('div', { 'class': 'cbi-map' }, [
+		var map = E('div', { 'class': 'cbi-map oxidns-ui' }, [
 			E('h2', {}, _('OxiDNS Configuration')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Edit, validate, and save the full OxiDNS YAML configuration file.')),
