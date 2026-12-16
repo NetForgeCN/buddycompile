@@ -269,3 +269,36 @@ msgstr "无法读取 Lucky 配置"
 
 msgid "Credentials were saved but the first-login marker could not be cleared."
 msgstr "凭据已保存，但首次登录标记未能清除。"
+
+msgid "View credential"
+msgstr "查看凭据"
+
+msgid "View Login Credentials"
+msgstr "查看登录凭据"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "This is the credential currently installed in Lucky. Keep it private."
+msgstr "这是 Lucky 当前生效的登录凭据，请妥善保管。"
+
+msgid "The password is hidden by default; use the eye button to reveal it. Every view is recorded in the system log."
+msgstr "密码默认隐藏，点击小眼睛按钮可显示。每次查看都会记录到系统日志。"
+
+msgid "Cannot view credential: "
+msgstr "无法查看凭据："
+
+msgid "The saved credential could not be read."
+msgstr "无法读取已保存的凭据。"
+
+msgid "Reading the saved credential..."
+msgstr "正在读取已保存的凭据……"
+
+msgid "Cannot read the saved credential"
+msgstr "无法读取已保存的凭据"
+
+msgid "Set credentials"
+msgstr "设置凭据"
+
+msgid "Close"
+msgstr "关闭"

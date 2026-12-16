@@ -75,6 +75,8 @@ function ubusReply(obj, method, params) {
 			return { code: 0, stdout: JSON.stringify({ Version: '3.8.1', Date: '2026-11-15' }), stderr: '' };
 		if (command === '/usr/libexec/lucky-gate' && args[0] === 'info')
 			return { code: 0, stdout: JSON.stringify({ BaseConfigure: baseConf }), stderr: '' };
+		if (command === '/usr/libexec/lucky-gate' && args[0] === 'reveal')
+			return { code: 0, stdout: JSON.stringify({ account: 'admTest1234', password: 'Str0ng!Ab7' }), stderr: '' };
 		if (command === '/usr/libexec/lucky-gate' && args[0] === 'wait-idle')
 			return running
 				? { code: 1, stdout: '', stderr: 'Lucky core still running' }
@@ -432,6 +434,48 @@ if (weakWanBtn && weakWanBtn.textContent.trim() === 'Enable') {
 }
 baseConf.WeakCredential = false;
 await inst._refreshLuckyDashboard();
+
+// ------------------------------------------------------- on-demand reveal
+// The View button is explicit and must go through lucky-gate reveal; the
+// returned password starts masked and the eye button toggles it, reusing the
+// stock LuCI password control shape.
+await closeAndRefresh();
+calls.length = 0;
+const loginRow = Array.from(document.querySelectorAll('label.cbi-value-title'))
+	.find(l => l.textContent.trim() === 'Admin Panel Login Info');
+const viewBtn = loginRow && Array.from(loginRow.parentNode.querySelectorAll('button'))
+	.find(b => b.textContent.trim() === 'View credential');
+check('View credential button rendered next to Set credentials', !!viewBtn);
+if (viewBtn) {
+	viewBtn.click();
+	// The reveal modal first renders a loading state, then swaps in the fields
+	// when the gate promise resolves. Wait for the real content before asserting.
+	await waitFor(() => {
+		const m = lastModal();
+		return !!m && !!Array.from(m.querySelectorAll('input')).find(i => i.readOnly);
+	});
+	modal = lastModal();
+	check('reveal dialog opened', !!modal && modal.textContent.indexOf('View Login Credentials') !== -1);
+	check('reveal invoked the gate reveal command',
+		calls.some(c => c[0] === '/usr/libexec/lucky-gate' && c[1] === 'reveal'), names());
+	const acct = modal && Array.from(modal.querySelectorAll('input'))
+		.find(i => i.readOnly && i.type === 'text');
+	const pass = modal && Array.from(modal.querySelectorAll('input'))
+		.find(i => i.readOnly && i.type === 'password');
+	check('reveal shows the account', !!acct && acct.value === 'admTest1234', acct && acct.value);
+	check('reveal password starts masked', !!pass && pass.value === 'Str0ng!Ab7', pass && pass.type);
+	check('reveal password uses the stock control-group',
+		!!pass && !!pass.parentNode && pass.parentNode.classList.contains('control-group'));
+	const eye = pass && pass.nextElementSibling;
+	check('reveal has the stock eye toggle',
+		!!eye && eye.getAttribute('aria-label') === 'Reveal/hide password');
+	if (eye) {
+		eye.click();
+		check('eye reveals the saved password', pass.type === 'text' && eye.getAttribute('aria-pressed') === 'true');
+		eye.click();
+		check('eye masks it again', pass.type === 'password' && eye.getAttribute('aria-pressed') === 'false');
+	}
+}
 
 // In the sabotage run the missing stop makes wait-idle fail; the catch branch
 // must still bring the daemon back instead of leaving it down.

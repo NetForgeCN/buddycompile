@@ -10,7 +10,7 @@ package/oxidns <- NetForgeCN/luci-app-oxidns@9c511b1dbe1fe08ec599a23f9a8fef4fd28
 # luci-app-lucky/lucky. Naming the frontend "lucky" makes both Makefiles share
 # the basename "lucky", and OpenWrt scan.awk deduplicates them by basename --
 # the core then never appears in menuconfig. Verified on v25.12.6 (2026-11-28).
-package/luci-app-lucky <- NetForgeCN/luci-app-lucky@84f46d2c8b5023fdd2100323055e406d25d4acb9 (main)
+package/luci-app-lucky <- NetForgeCN/luci-app-lucky@d75242cfe096837b75b643a56d25fecb33c6784e (main)
 package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@e19f137d257b6598be6696d886c960d020268b57 (main)
 
 # pulse is SELF-HOSTED in this repository (no upstream sync). It was

@@ -6,6 +6,7 @@
 				"/usr/bin/lucky": [ "stat" ],
 				"/usr/bin/lucky -info": [ "exec" ],
 				"/usr/libexec/lucky-gate info *": [ "exec" ],
+				"/usr/libexec/lucky-gate reveal *": [ "exec" ],
 				"/usr/bin/luckyarch": [ "exec" ]
 			},
 			"ubus": {
