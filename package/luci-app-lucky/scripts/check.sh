@@ -40,6 +40,23 @@ has 'gate seeds random credentials' 'cmd_seed()' "$GATE"
 has 'gate clears the first-login marker' 'cmd_ack_first_login()' "$GATE"
 has 'gate tracks credential strength' 'state_strong()' "$GATE"
 has 'gate reports FirstLoginRequired' 'FirstLoginRequired' "$GATE"
+# On-demand credential reveal: the gate mirrors the credential it writes into a
+# root-only file and serves it only through an explicit, audited `reveal` call.
+has 'gate defines a reveal command' 'cmd_reveal()' "$GATE"
+has 'gate keeps a root-only credential mirror' 'CURRENT_CRED_FILE=/etc/lucky-current-credentials' "$GATE"
+has 'gate mirrors credentials on set' 'current_cred_update' "$GATE"
+has 'gate seeds the reveal mirror' 'current_cred_write "$account" "$password"' "$GATE"
+has 'gate dispatch includes reveal' 'reveal) cmd_reveal' "$GATE"
+haslit 'gate reveal validates configdir' 'valid_confdir "$dir" || fail' "$GATE"
+haslit 'gate reveal audit-logs without the password' \
+	'credential revealed via LuCI' "$GATE"
+has 'gate reveal JSON-escapes values' 'json_escape' "$GATE"
+has 'ACL allows reveal' 'lucky-gate reveal' "$ACL"
+has 'view exposes a View credential button' 'View credential' "$VIEW"
+has 'view has a reveal modal' 'openRevealAuthModal' "$VIEW"
+haslit 'view reveal calls the gate reveal command' \
+	"runGate(['reveal', state.configDir]" "$VIEW"
+hasnt 'gate never puts the password in the normal info response' 'password:" "$password"' "$GATE"
 # 播种出来的明文密码只在用户换成自己的密码之前有意义，之后必须从 flash 上消失。
 haslit 'gate drops the seeded plaintext password once a real one is set' \
 	'rm -f "$INITIAL_CRED_FILE"' "$GATE"

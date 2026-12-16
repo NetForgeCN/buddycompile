@@ -698,6 +698,60 @@ return view.extend({
 			accountInput.focus();
 		}
 
+		/* On-demand recovery of a forgotten credential. This is the only path
+		 * that asks lucky-gate for the plaintext, and it is triggered by an
+		 * explicit click -- the normal `info` response stays redacted. The
+		 * password is masked by default and can be shown with the stock reveal
+		 * button; the gate logs every access without recording the value. */
+		function openRevealAuthModal() {
+			ui.showModal(_('View Login Credentials'), [
+				E('p', { 'class': 'spinning' }, _('Reading the saved credential...'))
+			]);
+
+			return runGate(['reveal', state.configDir], _('Cannot read the saved credential'))
+				.then(function(res) {
+					var cred = null;
+					try {
+						cred = JSON.parse((res.stdout || '').trim());
+					} catch (e) {}
+
+					if (!cred || typeof cred.account !== 'string' || typeof cred.password !== 'string')
+						throw new Error(_('The saved credential could not be read.'));
+
+					var accountInput = E('input', {
+						'type': 'text', 'class': 'cbi-input-text', 'readonly': 'readonly',
+						'value': cred.account, 'autocomplete': 'off', 'spellcheck': 'false'
+					});
+					var passwordInput = E('input', {
+						'type': 'password', 'class': 'cbi-input-password', 'readonly': 'readonly',
+						'value': cred.password, 'autocomplete': 'off', 'spellcheck': 'false'
+					});
+
+					var grid = E('div', { 'class': 'lucky-cred-grid' }, [
+						E('div', { 'class': 'lucky-cred-label' }, _('Account')),
+						E('div', { 'class': 'lucky-cred-control' }, [accountInput]),
+						E('div', { 'class': 'lucky-cred-label' }, _('Password')),
+						E('div', { 'class': 'lucky-cred-control' }, [ passwordControlGroup(passwordInput) ])
+					]);
+
+					ui.showModal(_('View Login Credentials'), [
+						E('p', { 'class': 'lucky-cred-intro' },
+							_('This is the credential currently installed in Lucky. Keep it private.')),
+						grid,
+						E('p', { 'class': 'lucky-cred-hint' },
+							_('The password is hidden by default; use the eye button to reveal it. Every view is recorded in the system log.')),
+						E('div', { 'class': 'right' }, [
+							E('button', {
+								'type': 'button', 'class': 'btn cbi-button-positive', 'click': ui.hideModal
+							}, _('Close'))
+						])
+					]);
+				})
+				.catch(function(err) {
+					showToast(_('Cannot view credential: ') + (err.message || err), 'danger');
+				});
+		}
+
 		function openToggleInternetModal(enable) {
 			if (enable) {
 				/* Lucky 3.8.1's -baseConfInfo does not return AdminAccount or
@@ -830,7 +884,13 @@ return view.extend({
 					'type': 'button',
 					'class': 'btn cbi-button cbi-button-edit',
 					'click': function() { openSetAuthModal(false); }
-				}, _('Set credentials'))
+				}, _('Set credentials')),
+				' ',
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button',
+					'click': openRevealAuthModal
+				}, _('View credential'))
 			]);
 
 			dom.content(refs.httpPort, [
