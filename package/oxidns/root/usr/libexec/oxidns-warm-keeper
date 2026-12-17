@@ -584,32 +584,50 @@ build_active() {
 # ---------------------------------------------------------------------------
 health_check() {
 	state="DOWN"
-	port="$LISTENER_PORT"; [ -n "$port" ] || port="$(detect_listener_port 2>/dev/null || printf '5335')"
-	DIG_PORT="$port"
-	# The resolver we actually query must answer. No process-presence proxy:
-	# dae may be absent while OxiDNS still has working cached/upstream paths.
-	local_ok=0
-	keeper_dig A "$HEALTH_PROBE_NAME" >/dev/null 2>&1 && local_ok=1
-	tcp_ok=0
-	if command -v curl >/dev/null 2>&1; then
-		code="$(curl -sS -I -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 6 \
-			"$HEALTH_TCP_URL" 2>/dev/null)"
-		case "$code" in 2??|3??|4??) tcp_ok=1 ;; esac
+	# Offline test hook (unset in production): "local tcp udp" as three 0/1
+	# flags, e.g. WK_HEALTH_RESULT="1 1 1" simulates a full pass.
+	if [ -n "${WK_HEALTH_RESULT:-}" ]; then
+		set -- $WK_HEALTH_RESULT
+		local_ok="${1:-0}"; tcp_ok="${2:-0}"; udp_ok="${3:-0}"
+	else
+		port="$LISTENER_PORT"; [ -n "$port" ] || port="$(detect_listener_port 2>/dev/null || printf '5335')"
+		DIG_PORT="$port"
+		# The resolver we actually query must answer. No process-presence proxy:
+		# dae may be absent while OxiDNS still has working cached/upstream paths.
+		local_ok=0
+		keeper_dig A "$HEALTH_PROBE_NAME" >/dev/null 2>&1 && local_ok=1
+		tcp_ok=0
+		if command -v curl >/dev/null 2>&1; then
+			code="$(curl -sS -I -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 6 \
+				"$HEALTH_TCP_URL" 2>/dev/null)"
+			case "$code" in 2??|3??|4??) tcp_ok=1 ;; esac
+		fi
+		udp_ok=0
+		if command -v dig >/dev/null 2>&1; then
+			for target in $HEALTH_UDP_TARGETS; do
+				[ -n "$target" ] || continue
+				dig +time=2 +tries=1 @"$target" "$HEALTH_UDP_NAME" A >/dev/null 2>&1 && { udp_ok=1; break; }
+			done
+		fi
 	fi
-	udp_ok=0
-	if command -v dig >/dev/null 2>&1; then
-		for target in $HEALTH_UDP_TARGETS; do
-			[ -n "$target" ] || continue
-			dig +time=2 +tries=1 @"$target" "$HEALTH_UDP_NAME" A >/dev/null 2>&1 && { udp_ok=1; break; }
-		done
+	# READY requires two consecutive full passes. Deriving it from
+	# "prev == READY" was a latch that could never be entered from DOWN or
+	# DEGRADED, so a healthy node stayed at "degraded" forever. Use an explicit
+	# consecutive-full-pass counter instead; any non-full pass resets it.
+	prev_passes=0
+	if [ -r "$HEALTH_DETAIL_FILE" ]; then
+		prev_passes="$(sed -n 's/.*passes=\([0-9][0-9]*\).*/\1/p' "$HEALTH_DETAIL_FILE" 2>/dev/null | head -1)"
 	fi
-	if [ "$local_ok" = 1 ] && [ "$tcp_ok" = 1 ] && [ "$udp_ok" = 1 ]; then state="READY"
-	elif [ "$local_ok" = 1 ] && { [ "$tcp_ok" = 1 ] || [ "$udp_ok" = 1 ]; }; then state="DEGRADED"; fi
-	prev="$(cat "$HEALTH_FILE" 2>/dev/null || printf 'DOWN')"
-	if [ "$state" = "READY" ] && [ "$prev" != "READY" ]; then state="DEGRADED"; fi
+	case "$prev_passes" in ''|*[!0-9]*) prev_passes=0 ;; esac
+	all_ok=0
+	[ "$local_ok" = 1 ] && [ "$tcp_ok" = 1 ] && [ "$udp_ok" = 1 ] && all_ok=1
+	if [ "$all_ok" = 1 ]; then passes=$((prev_passes + 1)); else passes=0; fi
+	if [ "$passes" -ge 2 ]; then state="READY"
+	elif [ "$all_ok" = 1 ] || { [ "$local_ok" = 1 ] && { [ "$tcp_ok" = 1 ] || [ "$udp_ok" = 1 ]; }; }; then state="DEGRADED"
+	else state="DOWN"; fi
 	write_state "$HEALTH_FILE" "$state" || true
-	write_state "$HEALTH_DETAIL_FILE" "local=$local_ok tcp=$tcp_ok udp=$udp_ok" || true
-	log "health=$state (local=$local_ok tcp=$tcp_ok udp=$udp_ok prev=$prev)"
+	write_state "$HEALTH_DETAIL_FILE" "local=$local_ok tcp=$tcp_ok udp=$udp_ok passes=$passes" || true
+	log "health=$state (local=$local_ok tcp=$tcp_ok udp=$udp_ok passes=$passes)"
 	[ "$state" != "DOWN" ]
 }
 
@@ -775,7 +793,20 @@ warm_active() {
 
 	total="$(wc -l < "$PLAN" 2>/dev/null | tr -d '[:space:]')"
 	pre_plan="$(awk -F'\t' '$4=="preflush"{n++} END{print n+0}' "$PLAN")"
-	[ "${total:-0}" -gt 0 ] || { api_cleanup; rm -rf "$WORK"; return 0; }
+	if [ "${total:-0}" -eq 0 ]; then
+		# An empty dynamic pool is a legitimate steady state (no hot foreign
+		# candidates yet). Still record a heartbeat so the status panel shows a
+		# real "last run" time instead of "Never" — otherwise a healthy keeper
+		# looks like it never ran at all.
+		log "warm pass: 0 entries scheduled; pool empty or all fresh"
+		write_state "$METRICS_FILE" "$(printf '{"ok":0,"total":0,"health":"%s","active":%s,"preflush":0,"preflush_planned":0,"ts":%s}' \
+			"$(cat "$HEALTH_FILE" 2>/dev/null || printf DOWN)" \
+			"$(wc -l < "$ACTIVE_FILE" | tr -d '[:space:]')" \
+			"$(date +%s 2>/dev/null || printf 0)")" || true
+		api_cleanup
+		rm -rf "$WORK" 2>/dev/null || true
+		return 0
+	fi
 	nw="$WORKERS"; [ "$nw" -le "$total" ] || nw="$total"
 	DIG_PORT="$port"   # keeper_dig stamps every query it issues
 	awk -v n="$nw" -v d="$WORK" '{i=(NR-1)%n+1; print > (d "/queue." i)}' "$PLAN"
