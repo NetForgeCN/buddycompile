@@ -241,18 +241,14 @@ function build() {
 	}
 
 	function cacheBlock(p) {
+		/* 缓存的浏览、按域名筛选删除与清空统一收敛到「洞察 → 域名 → 缓存条目」，
+		 * 这里只做说明，避免同一操作在两个页面各提供一套入口。 */
 		var box = E('div', { 'class': 'oxidns-cp-row' }, [
 			E('span', { 'class': 'oxidns-cp-name' }, p.tag),
-			E('span', { 'class': 'oxidns-cp-meta' }, '按域名清条目请到「域名 → 缓存条目」'),
-			btn('清空缓存', 'cbi-button-negative', function() {
-				confirmMutate('清空全部缓存？', '将清空 <code>' + p.tag +
-					'</code> 的所有缓存条目，后续查询会重新访问上游。', 'cache_flush', p.tag, {},
-					'缓存已清空', function(d) {
-						notice('缓存已清空，释放 ' + (d.cleared_entries || 0) + ' 条', 'info');
-					});
-			})
+			E('span', { 'class': 'oxidns-cp-meta' },
+				'缓存管理（浏览 / 按域名删除 / 清空）已统一到「洞察 → 域名 → 缓存条目」')
 		]);
-		return panel('缓存 · ' + p.tag, '清空后短时间命中率会下降，属预期行为。', [ box ]);
+		return panel('缓存 · ' + p.tag, '本页仅展示插件状态，缓存操作请前往洞察页。', [ box ]);
 	}
 
 	function matcherBlock(p) {

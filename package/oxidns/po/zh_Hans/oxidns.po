@@ -523,8 +523,6 @@ msgstr "GitHub Token"
 msgid "Health"
 msgstr "健康"
 
-msgid "Health & control"
-msgstr "状态与控制"
 
 msgid "Health check"
 msgstr "健康检查"
@@ -853,8 +851,6 @@ msgstr "已探测 %s 个上游：%s %s"
 msgid "Probed %s upstreams with the core (%s / %s)."
 msgstr "已使用内核探测 %s 个上游（%s / %s）。"
 
-msgid "Probes & logs"
-msgstr "探测与日志"
 
 msgid "Probing upstreams..."
 msgstr "正在探测上游..."
@@ -988,8 +984,6 @@ msgstr "显示/隐藏密码"
 msgid "Root-only file"
 msgstr "仅 root 可读文件"
 
-msgid "Rules & core"
-msgstr "规则与内核"
 
 msgid "Rules were written, but the firewall reload failed. The rules take effect on the next firewall reload or reboot."
 msgstr "规则已写入，但防火墙重载失败。规则会在下次重载防火墙或重启后生效。"
@@ -1315,8 +1309,6 @@ msgstr "三项检查连续两轮全部通过，当前状态健康"
 msgid "Timed out with dial_addr %s; retried without the pinned IP."
 msgstr "使用 dial_addr %s 超时；已去掉钉住的 IP 重试。"
 
-msgid "Traffic & domains"
-msgstr "流量与域名"
 
 msgid "Type"
 msgstr "类型"
@@ -1450,8 +1442,6 @@ msgstr "关闭后，LuCI 日志页不再显示新的运行日志；修改后需�
 msgid "Working directory"
 msgstr "工作目录"
 
-msgid "Workspace navigation"
-msgstr "工作区导航"
 
 msgid "Write to system log"
 msgstr "写入系统日志"

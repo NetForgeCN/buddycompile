@@ -602,6 +602,15 @@ check('metrics: curated KPI cards keep the task-first order',
 check('metrics: upstream/cache/health are not standalone tabs',
 	!Array.from(document.querySelectorAll('#view li[data-tab] a'))
 		.some(a => ['Upstream', 'Cache', 'Health'].includes(a.textContent.trim())));
+// The standalone "Query" probe tab duplicated the diagnostics core probe and
+// became a Plugins tab; navigation is single (no in-page duplicate workspace bar).
+check('metrics: query tab replaced by plugins tab',
+	!!Array.from(document.querySelectorAll('#view li[data-tab] a'))
+		.find(a => a.textContent.trim() === 'Plugins') &&
+	!Array.from(document.querySelectorAll('#view li[data-tab] a'))
+		.some(a => a.textContent.trim() === 'Query'));
+check('shell: no duplicate workspace navigation bar',
+	!document.querySelector('#view .ox-shell-nav'));
 check('metrics: overview lists the configured upstream', mNode.textContent.includes('223.5.5.5'));
 check('metrics: overview shows the cache hit rate table', mNode.textContent.includes('1,000 / 600 / 300'));
 check('metrics: cache sub-badge points to the domain list', mNode.textContent.includes('详见域名'));
@@ -630,6 +639,32 @@ check('metrics: statistics view lists a queried name', (analysisPanel() || docum
 const domainView = analysisPanel() && Array.from(analysisPanel().querySelectorAll('select'))
 	.find(s => Array.from(s.options || []).some(o => o.value === 'stats'));
 check('metrics: domains view selector rendered', !!domainView);
+
+// Domain split markers: rows carry a "分流标记" column and expand on demand.
+check('metrics: stats column is labelled 分流标记',
+	/\u5206\u6d41\u6807\u8bb0/.test((analysisPanel() || document).textContent));
+const splitRow = analysisPanel() && Array.from(analysisPanel().querySelectorAll('tr.ox-split-row'))
+	.find(tr => /baidu\.com/.test(tr.textContent));
+check('metrics: domain rows are expandable for split markers', !!splitRow);
+// Expanding one domain must load exactly one sample record detail, lazily.
+calls.length = 0;
+if (splitRow) splitRow.click();
+await sleep(150);
+const splitDetailCalls = calls.filter(c => c[0] === 'luci.oxidns' &&
+	(c[1] === 'recorder_record_detail' || c[1] === 'recorder_records'));
+check('metrics: expanding one domain fetches a single on-demand sample',
+	splitDetailCalls.length >= 1 && splitDetailCalls.length <= 2,
+	JSON.stringify(splitDetailCalls.map(c => c[1])));
+const splitReady = await waitFor(() => {
+	const cell = document.querySelector('#view tr.ox-split-detail-row .ox-split-detail');
+	return !!cell && /log_abroad_req|分流标记加载失败/.test(cell.textContent);
+}, 10000);
+check('metrics: split markers render inline after expanding a domain', splitReady === true);
+const splitCell = document.querySelector('#view tr.ox-split-detail-row .ox-split-detail');
+check('metrics: inline split path keeps the ordered routing stages',
+	!!splitCell && splitCell.textContent.indexOf('log_abroad_req') >= 0 &&
+	splitCell.textContent.indexOf('log_outbound2cn') > splitCell.textContent.indexOf('log_abroad_req'),
+	splitCell && splitCell.textContent.slice(0, 200));
 
 // Cache segment: a single cache_entries request, never a detail fan-out.
 calls.length = 0;
@@ -691,6 +726,18 @@ if (detailModal) {
 		detailText.slice(0, 300));
 	check('metrics: detail keeps the full ordered routing path',
 		abroadAt >= 0 && outboundAt > abroadAt, detailText.slice(0, 300));
+
+	// Clicking the backdrop (outside .modal) must dismiss the dialog, not just
+	// Esc — the shared modal module owns this so every dialog benefits.
+	const overlayForClick = document.getElementById('modal_overlay');
+	check('modal: overlay is present for backdrop dismissal', !!overlayForClick);
+	if (overlayForClick) {
+		const md = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+		overlayForClick.dispatchEvent(md);
+		await sleep(100);
+	}
+	check('modal: backdrop click dismisses the dialog',
+		!document.body.classList.contains('modal-overlay-active'));
 	ui.hideModal();
 	await sleep(100);
 }
