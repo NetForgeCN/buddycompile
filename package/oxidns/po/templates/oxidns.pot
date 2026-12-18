@@ -716,6 +716,9 @@ msgstr ""
 msgid "Plugin"
 msgstr ""
 
+msgid "Plugins"
+msgstr ""
+
 msgid "Port"
 msgstr ""
 
@@ -798,6 +801,9 @@ msgid "Reads the forward upstreams from config.yaml and queries each one directl
 msgstr ""
 
 msgid "Recommendation"
+msgstr ""
+
+msgid "Records"
 msgstr ""
 
 msgid "Redirect LAN DNS requests on port 53 (TCP and UDP, IPv4 and IPv6) to the local OxiDNS DNS listener."
