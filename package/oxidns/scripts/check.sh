@@ -30,6 +30,7 @@ for (const file of [
 	'htdocs/luci-static/resources/view/oxidns/data.js',
 	'htdocs/luci-static/resources/view/oxidns/logs.js',
 	'htdocs/luci-static/resources/view/oxidns/metrics.js',
+	'htdocs/luci-static/resources/view/oxidns/shell.js',
 	'htdocs/luci-static/resources/view/oxidns/modal.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/overview.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/core.js',
@@ -2250,6 +2251,34 @@ done
 for JS in "$METRICS" "$PLUGINS_JS" "$STYLES"; do
 	node --check "$JS" || { echo "JS syntax error: $JS" >&2; exit 1; }
 done
+
+# ---- OxiDNS Console: unified application shell contract ----
+# The four independent pages are now workspaces inside one product shell.
+# Every top-level view must wrap its content in shell.wrap() with the correct
+# workspace key, and the shell must expose all four workspaces.
+SHELL='htdocs/luci-static/resources/view/oxidns/shell.js'
+test -s "$SHELL" || { echo "missing unified shell module" >&2; exit 1; }
+for TOK in 'function wrap(active, content)' 'function buildNav(active)' \
+	'function buildStatusStrip()' 'function refreshStatus()' \
+	'view.oxidns.styles as styles'; do
+	grep -qF "$TOK" "$SHELL" || { echo "shell.js missing contract: $TOK" >&2; exit 1; }
+done
+for WS in overview metrics logs config; do
+	grep -qF "key: '$WS'" "$SHELL" || { echo "shell.js missing workspace: $WS" >&2; exit 1; }
+done
+# Each top-level view must be wired into the shell under its own workspace key.
+for PAIR in 'overview.js:overview' 'config.js:config' 'logs.js:logs' 'metrics.js:metrics'; do
+	FILE="${PAIR%%:*}"; KEY="${PAIR##*:}"
+	VIEW="htdocs/luci-static/resources/view/oxidns/$FILE"
+	grep -qF "view.oxidns.shell as shell" "$VIEW" || { echo "$FILE not wired to shell" >&2; exit 1; }
+	grep -qF "shell.wrap('$KEY'" "$VIEW" || { echo "$FILE missing shell.wrap('$KEY')" >&2; exit 1; }
+done
+# Shell styles must be present and scoped under the design-system root.
+for CSS in '.oxidns-ui .ox-shell{' '.oxidns-ui .ox-shell-nav{' \
+	'.oxidns-ui .ox-shell-status-pill{' '.oxidns-ui .ox-shell-footer{'; do
+	grep -qF "$CSS" "$STYLES" || { echo "styles.js lost shell CSS: $CSS" >&2; exit 1; }
+done
+node --check "$SHELL" || { echo "JS syntax error: $SHELL" >&2; exit 1; }
 
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a
