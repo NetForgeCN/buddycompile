@@ -131,6 +131,8 @@ var STYLES_CSS = [
 	'.oxidns-ui .health-chip-fail{background:rgba(255,122,144,.1);color:var(--ox-alert);border-color:rgba(255,122,144,.24)}',
 	'.oxidns-ui .health-reason{font-size:10.5px;color:var(--ox-mute);margin-left:8px}',
 	'.oxidns-ui .badge-repeat{background:rgba(139,92,246,.1);color:#b79bff;border-color:rgba(139,92,246,.26)}',
+	'.oxidns-ui .route-badge{display:inline-flex;align-items:center;font-family:var(--ox-mono);' +
+		'font-size:10px;letter-spacing:.03em;padding:2px 7px;border-radius:3px;border:1px solid transparent;white-space:nowrap}',
 	'.oxidns-ui .metric-card-repeat{border-color:rgba(139,92,246,.34)}',
 	'.oxidns-ui .metric-card-repeat:before{background:#8b5cf6}',
 	/* ===== overview v2: status strip, curated cards, folded deep-dive ===== */
@@ -369,6 +371,7 @@ var STYLES_CSS = [
 	'.oxidns-ui .ox-split-detail-row td,.oxidns-ui .ox-split-detail{padding:0}',
 	'.oxidns-ui .ox-split-detail{padding:10px 14px;background:var(--ox-surface-2);' +
 		'border-left:2px solid var(--ox-oxy)}',
+	'.oxidns-ui .ox-split-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}',
 	'.oxidns-ui .oxidns-hint{color:var(--ox-faint);font-size:11px;white-space:nowrap}',
 	'.oxidns-ui .oxidns-xs{padding:3px 8px;font-size:11px}',
 	'.oxidns-ui .oxidns-cluster{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}',

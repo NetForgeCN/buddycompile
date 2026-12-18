@@ -72,6 +72,44 @@ var ROUTING = [
 	{ tag: 'log_security',       name: '安全拦截',            color: 9 }
 ];
 var EXTRA_TAGS = { 'log_outbound2cn': '出口转内销', 'log_no_wanted': '应答缺目标记录' };
+/* The last primary log stage executed decides the displayed category. The
+ * outbound-to-cn re-query logs after the abroad log, so it wins naturally;
+ * log_no_wanted is an observation and is shown as a secondary badge. */
+var PRIMARY_TAGS = ROUTING.concat([ { tag: 'log_outbound2cn', name: '出口转内销', color: 4 } ]);
+
+function routeBadgeClass(tag) {
+	if (tag === 'log_outbound2cn' || tag === 'log_abroad_req' || tag === 'log_cache_abroad')
+		return 'badge-warn';
+	if (tag === 'log_blocked' || tag === 'log_security')
+		return 'badge-bad';
+	if (tag === 'log_cache_cn' || tag === 'log_cn_geo_req' || tag === 'log_cn_learned_req')
+		return 'badge-good';
+	return 'badge-neutral';
+}
+
+function routeBadges(rec) {
+	var steps = (rec && rec.steps) || [];
+	var primary = null;
+	var extras = [];
+	steps.forEach(function(s) {
+		if (!s || s.kind !== 'executor' || !/entered|executed/i.test(String(s.outcome || '')))
+			return;
+		var tag = String(s.tag || '');
+		PRIMARY_TAGS.forEach(function(p) {
+			if (p.tag === tag)
+				primary = p;
+		});
+		if (tag === 'log_no_wanted')
+			extras.push(EXTRA_TAGS[tag]);
+	});
+	var badges = [ E('span', { 'class': 'route-badge ' +
+		(primary ? routeBadgeClass(primary.tag) : 'badge-neutral') },
+		primary ? primary.name : '未归类') ];
+	extras.forEach(function(name) {
+		badges.push(E('span', { 'class': 'route-badge badge-neutral' }, name));
+	});
+	return badges;
+}
 
 /* rpc.declare(..., expect: { body: '' }) already unwraps the field, so the
  * promise resolves to the body string itself, not to { body: ... }. Reading
@@ -362,14 +400,16 @@ function showRecordDetail(opts) {
 	}
 	function render(rec) {
 		var q = rec.questions_json && rec.questions_json[0];
+		var detailTags = E('div', { 'class': 'oxidns-detail-tags' }, [
+			E('span', { 'class': 'badge-neutral' }, q ? q.qtype : '-'),
+			E('span', { 'class': rec.rcode === 'No Error' || rec.rcode === 'NOERROR' ? 'badge-good' : 'badge-warn' },
+				rec.rcode || '无应答'),
+			E('span', { 'class': 'metric-note' }, (rec.elapsed_ms || 0) + ' ms')
+		]);
+		routeBadges(rec).forEach(function(b) { detailTags.appendChild(b); });
 		var title = E('div', { 'class': 'oxidns-detail-head' }, [
 			E('div', { 'class': 'oxidns-detail-qname' }, trimDot(q && q.name)),
-			E('div', { 'class': 'oxidns-detail-tags' }, [
-				E('span', { 'class': 'badge-neutral' }, q ? q.qtype : '-'),
-				E('span', { 'class': rec.rcode === 'No Error' || rec.rcode === 'NOERROR' ? 'badge-good' : 'badge-warn' },
-					rec.rcode || '无应答'),
-				E('span', { 'class': 'metric-note' }, (rec.elapsed_ms || 0) + ' ms')
-			])
+			detailTags
 		]);
 		var kv = E('div', { 'class': 'oxidns-kv' }, [
 			E('div', {}, [ E('span', {}, '时间'), E('b', {}, fmtTime(rec.created_at_ms)) ]),
@@ -1088,19 +1128,16 @@ function buildAllMetrics(metrics, sectionState) {
  * /stats/top_qnames aggregation (one request, no N+1 detail loop). Routing
  * categories live only in record execution steps, so they are shown on demand
  * in the detail drawer when a row is clicked, never preloaded per domain. */
-function buildDomainPanel(rangeState) {
+function buildDomainPanel(rangeState, initialView) {
 	var cacheTag = (rangeState && rangeState.cacheTag) || 'cache_main';
+	var view = (initialView === 'stats' || initialView === 'cache') ? initialView : 'cache';
 	var state = {
-		view: 'cache', q: '', answerIp: '', type: '', status: '', includeExpired: false,
+		view: view, q: '', answerIp: '', type: '', status: '', includeExpired: false,
 		entries: [], cursor: undefined, total: 0, cacheBusy: false,
 		rows: [], sampleSize: 0, truncated: false, statsBusy: false
 	};
 	var wrap = E('div', { 'class': 'domain-panel' });
 	var filterBar = E('div', { 'class': 'domain-filters' });
-	var viewSel = E('select', { 'class': 'cbi-input-select ox-viewsel' }, [
-		E('option', { 'value': 'cache' }, '缓存条目'),
-		E('option', { 'value': 'stats' }, '查询统计')
-	]);
 	var qInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': '按域名搜索' });
 	var ipInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': '应答 IP（精确）', 'style': 'width:140px' });
 	var typeSel = E('select', { 'class': 'cbi-input-select' }, [
@@ -1123,7 +1160,6 @@ function buildDomainPanel(rangeState) {
 
 	/* Primary row: the two controls used most often. Everything else folds
 	 * away behind "更多筛选" so the common path stays uncluttered. */
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '视图 '), viewSel]));
 	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '域名 '), qInput]));
 	filterBar.appendChild(refreshBtn);
 	var more = E('details', { 'class': 'ox-adv' });
@@ -1272,8 +1308,10 @@ function buildDomainPanel(rangeState) {
 			]);
 			function paintDetail(rec) {
 				var path = routingSteps(rec);
-				var kids = [ E('div', { 'class': 'metric-panel-title' },
-					'分流标记 · ' + trimDot(r.key)) ];
+				var head = E('div', { 'class': 'metric-panel-title ox-split-title' },
+					E('span', {}, '分流标记 · ' + trimDot(r.key)));
+				routeBadges(rec).forEach(function(b) { head.appendChild(b); });
+				var kids = [ head ];
 				if (path)
 					kids.push(path);
 				else
@@ -1335,6 +1373,26 @@ function buildDomainPanel(rangeState) {
 		else loadStats();
 	}
 
+	/* Cache-only controls live in one details block. Hide the whole block in
+	 * the statistics view instead of leaving an empty "more filters" entry. */
+	function applyViewVisibility() {
+		var cacheView = state.view === 'cache';
+		more.style.display = cacheView ? '' : 'none';
+		[ ipInput, typeSel, statusSel, expiredCb, deleteFilterBtn, flushBtn ].forEach(function(node) {
+			node.style.display = cacheView ? '' : 'none';
+		});
+	}
+
+	function setView(id) {
+		if (id !== 'cache' && id !== 'stats')
+			return;
+		var changed = state.view !== id;
+		state.view = id;
+		applyViewVisibility();
+		if (changed)
+			load();
+	}
+
 	function deleteByFilter() {
 		var q = state.q.trim(), ip = state.answerIp.trim();
 		if (!q && !ip) {
@@ -1381,14 +1439,6 @@ function buildDomainPanel(rangeState) {
 	statusSel.addEventListener('change', function() { state.status = statusSel.value; renderCache(); });
 	expiredCb.addEventListener('change', function() { state.includeExpired = !!expiredCb.checked; renderCache(); });
 	deleteFilterBtn.addEventListener('click', deleteByFilter);
-	viewSel.addEventListener('change', function() {
-		state.view = viewSel.value;
-		var cacheView = state.view === 'cache';
-		[ ipInput, typeSel, statusSel, expiredCb, deleteFilterBtn, flushBtn ].forEach(function(node) {
-			node.style.display = cacheView ? '' : 'none';
-		});
-		load();
-	});
 	refreshBtn.addEventListener('click', load);
 	flushBtn.addEventListener('click', function() {
 		modal.confirm('清空全部缓存？', '将清空 <code>' + cacheTag + '</code> 的所有缓存条目，后续查询会重新访问上游。',
@@ -1413,6 +1463,8 @@ function buildDomainPanel(rangeState) {
 	wrap.appendChild(summary);
 	wrap.appendChild(tableWrap);
 	wrap.appendChild(foot);
+	applyViewVisibility();
+	wrap.setView = setView;
 	load();
 	return wrap;
 }
@@ -1432,11 +1484,11 @@ function buildAnalysis(opts) {
 		{ id: 'cache', label: '缓存条目' },
 		{ id: 'records', label: _('Records') }
 	];
-	var domain = buildDomainPanel(opts.rangeState);
+	var current = (opts.filter && opts.filter.view) || 'stats';
+	var domain = buildDomainPanel(opts.rangeState, current === 'records' ? 'stats' : current);
 	var recordsHost = E('div', { 'class': 'ox-analysis-records' });
 	var body = E('div', { 'class': 'ox-analysis-body' }, [ domain, recordsHost ]);
 	var buttons = [];
-	var current = (opts.filter && opts.filter.view) || 'stats';
 
 	function show(id) {
 		current = id;
@@ -1455,11 +1507,8 @@ function buildAnalysis(opts) {
 		} else {
 			recordsHost.style.display = 'none';
 			domain.style.display = '';
-			var sel = domain.querySelector('.ox-viewsel');
-			if (sel && sel.value !== id) {
-				sel.value = id;
-				sel.dispatchEvent(new Event('change'));
-			}
+			if (domain.setView)
+				domain.setView(id);
 		}
 	}
 	segments.forEach(function(s) {

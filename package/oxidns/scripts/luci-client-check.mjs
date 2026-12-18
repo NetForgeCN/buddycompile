@@ -635,10 +635,16 @@ check('metrics: statistics view is one top_qnames request', qnameCalls.length ==
 	JSON.stringify(qnameCalls.map(c => c[2])));
 check('metrics: statistics view does not fan out details',
 	!calls.some(c => c[0] === 'luci.oxidns' && c[1] === 'recorder_record_detail'));
+check('metrics: statistics view does not preload cache entries',
+	!calls.some(c => c[0] === 'luci.oxidns' && c[1] === 'plugin_api_get' && c[2].action === 'cache_entries'),
+	JSON.stringify(calls.filter(c => c[1] === 'plugin_api_get')));
 check('metrics: statistics view lists a queried name', (analysisPanel() || document).textContent.includes('baidu.com'));
-const domainView = analysisPanel() && Array.from(analysisPanel().querySelectorAll('select'))
+const duplicateViewSelector = analysisPanel() && Array.from(analysisPanel().querySelectorAll('select'))
 	.find(s => Array.from(s.options || []).some(o => o.value === 'stats'));
-check('metrics: domains view selector rendered', !!domainView);
+check('metrics: no duplicate in-page domain view selector', !duplicateViewSelector);
+const statsAdv = analysisPanel() && analysisPanel().querySelector('details.ox-adv');
+check('metrics: cache-only filters hidden in statistics view',
+	!!statsAdv && statsAdv.style.display === 'none', statsAdv && statsAdv.style.display);
 
 // Domain split markers: rows carry a "分流标记" column and expand on demand.
 check('metrics: stats column is labelled 分流标记',
@@ -665,6 +671,12 @@ check('metrics: inline split path keeps the ordered routing stages',
 	!!splitCell && splitCell.textContent.indexOf('log_abroad_req') >= 0 &&
 	splitCell.textContent.indexOf('log_outbound2cn') > splitCell.textContent.indexOf('log_abroad_req'),
 	splitCell && splitCell.textContent.slice(0, 200));
+const splitBadge = splitCell && splitCell.querySelector('.route-badge');
+check('metrics: inline split title shows a category badge',
+	!!splitBadge && /出口转内销|国外请求|国内请求|国外缓存|国内缓存|拦截|安全拦截|本地应答|内网组|未归类/.test(splitBadge.textContent),
+	splitBadge && splitBadge.textContent);
+check('metrics: outbound-to-cn is the winning category badge',
+	!!splitBadge && splitBadge.textContent.includes('出口转内销'), splitBadge && splitBadge.textContent);
 
 // Cache segment: a single cache_entries request, never a detail fan-out.
 calls.length = 0;
@@ -672,6 +684,9 @@ const cacheSeg = seg('cache');
 check('metrics: cache segment opened', !!cacheSeg);
 if (cacheSeg) cacheSeg.click();
 await sleep(150);
+const cacheAdv = analysisPanel() && analysisPanel().querySelector('details.ox-adv');
+check('metrics: cache filters visible in cache view',
+	!!cacheAdv && cacheAdv.style.display !== 'none', cacheAdv && cacheAdv.style.display);
 const cacheReady = await waitFor(() => /缓存条目|缓存为空/.test((analysisPanel()?.querySelector(':scope > .metric-note') || {}).textContent || ''), 60000);
 check('metrics: cache segment finished loading', cacheReady === true);
 const cacheCalls = calls.filter(c => c[0] === 'luci.oxidns' && c[1] === 'plugin_api_get' && c[2].action === 'cache_entries');
@@ -726,6 +741,10 @@ if (detailModal) {
 		detailText.slice(0, 300));
 	check('metrics: detail keeps the full ordered routing path',
 		abroadAt >= 0 && outboundAt > abroadAt, detailText.slice(0, 300));
+	const detailBadge = detailModal.querySelector('.route-badge');
+	check('metrics: detail header shows the same category badge',
+		!!detailBadge && detailBadge.textContent.includes('出口转内销'),
+		detailBadge && detailBadge.textContent);
 
 	// Clicking the backdrop (outside .modal) must dismiss the dialog, not just
 	// Esc — the shared modal module owns this so every dialog benefits.

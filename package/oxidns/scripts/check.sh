@@ -201,6 +201,17 @@ grep -q 'function downloadCsv' htdocs/luci-static/resources/view/oxidns/parts/re
 # record; the table itself never fans out detail requests.
 grep -q 'function loadDomainSample' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'function routingSteps' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'function routeBadges' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'function setView(id)' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'more.style.display = cacheView' htdocs/luci-static/resources/view/oxidns/metrics.js
+if grep -q 'ox-viewsel' htdocs/luci-static/resources/view/oxidns/metrics.js; then
+	echo "metrics.js still renders a duplicate in-page view selector" >&2
+	exit 1
+fi
+grep -q "tag: 'log_outbound2cn', name: '出口转内销'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q "class': 'metric-panel-title ox-split-title'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q '.oxidns-ui .route-badge{' htdocs/luci-static/resources/view/oxidns/styles.js
+grep -q '.oxidns-ui .ox-split-title{' htdocs/luci-static/resources/view/oxidns/styles.js
 grep -q 'core_probe' root/usr/libexec/rpcd/luci.oxidns
 # [Cache filter delete] browser sends only whitelisted fields; rpcd builds the
 # filter body and rejects empty selections before reaching the core.
