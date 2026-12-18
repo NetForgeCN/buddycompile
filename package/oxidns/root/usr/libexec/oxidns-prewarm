@@ -64,6 +64,10 @@ fi
 # --once are never gated, so a restart with everything up pays no wait.
 PREWARM_GATE="${PREWARM_GATE:-1}"            # 0 = disable the gate entirely
 GATE_URL="${GATE_URL:-https://cp.cloudflare.com/generate_204}"
+# Optional space-separated list overriding GATE_URL (e.g. a self-hosted or
+# regional endpoint): the gate passes when any listed URL answers. Set
+# GATE_URLS="" (empty) to skip the HTTPS stage and gate on local DNS only.
+GATE_PROBE_URLS="${GATE_URLS-$GATE_URL}"
 GATE_PROBE_NAME="${GATE_PROBE_NAME:-oxidns-health.invalid}"
 GATE_TIMEOUT="${GATE_TIMEOUT:-180}"          # total wait budget across retries, seconds
 GATE_POLL="${GATE_POLL:-5}"                  # coarse poll granularity, seconds
@@ -97,17 +101,21 @@ gate_local_dns() {
 		"$GATE_PROBE_NAME" A >/dev/null 2>&1
 }
 
-# One HTTP probe. 2xx/3xx/4xx all mean the proxy path answered: generate_204
-# returns 204 normally, but any HTTP response proves the dae export is alive.
+# One HTTP probe (tries each URL in GATE_PROBE_URLS until one answers).
+# 2xx/3xx/4xx all mean the proxy path answered: generate_204 returns 204
+# normally, but any HTTP response proves the dae export is alive.
 # Returns 0 = ready, 1 = not ready, 2 = curl missing (gate unusable).
 gate_probe() {
 	command -v curl >/dev/null 2>&1 || return 2
-	GATE_CODE="$(curl -sS -I -o /dev/null -w '%{http_code}' \
-		--connect-timeout 3 --max-time 6 "$GATE_URL" 2>/dev/null || printf '000')"
-	case "$GATE_CODE" in
-		2??|3??|4??) return 0 ;;
-		*) return 1 ;;
-	esac
+	GATE_CODE=000
+	for GATE_TRY_URL in $GATE_PROBE_URLS; do
+		GATE_CODE="$(curl -sS -I -o /dev/null -w '%{http_code}' \
+			--connect-timeout 3 --max-time 6 "$GATE_TRY_URL" 2>/dev/null || printf '000')"
+		case "$GATE_CODE" in
+			2??|3??|4??) return 0 ;;
+		esac
+	done
+	return 1
 }
 
 # Wait until the local DNS listener AND the HEAD probe answer, within GATE_TIMEOUT
@@ -115,10 +123,14 @@ gate_probe() {
 # Returns 0 = ready, 1 = timeout / not ready, 2 = gate disabled or unusable.
 wait_for_network() {
 	[ "$PREWARM_GATE" = "1" ] || return 2
-	command -v curl >/dev/null 2>&1 || {
-		log "gate: curl missing, cannot probe; run first pass ungated"
-		return 2
-	}
+	# An empty GATE_PROBE_URLS disables the HTTPS stage (DNS-only gate), so
+	# curl is not required in that configuration.
+	if [ -n "$GATE_PROBE_URLS" ]; then
+		command -v curl >/dev/null 2>&1 || {
+			log "gate: curl missing, cannot probe; run first pass ungated"
+			return 2
+		}
+	fi
 
 	GATE_START_TS="$(date +%s 2>/dev/null || printf '0')"
 	GATE_ATTEMPT=1
@@ -145,6 +157,10 @@ wait_for_network() {
 			sleep "$GATE_POLL"
 		done
 
+		if [ "$GATE_PROC_OK" = "1" ] && [ -z "$GATE_PROBE_URLS" ]; then
+			log "gate: ready on attempt $GATE_ATTEMPT (local DNS up, HTTPS probe disabled)"
+			return 0
+		fi
 		if [ "$GATE_PROC_OK" = "1" ]; then
 			# stage 2: HTTP probe; retry inside the attempt for a route that is
 			# still establishing its upstream.
@@ -185,13 +201,22 @@ detect_listener_port() {
 	[ -r "$CONFIG_PATH" ] || return 1
 	# Only a DNS listener counts: the api block has its own `listen:` (":9199").
 	awk '
-		/type:[[:space:]]/ { t = $NF; gsub(/"/, "", t); next }
-		/listen:[[:space:]]/ {
-			v = $NF
-			gsub(/"/, "", v)
+		function scalar(line, key,   v) {
+			v = line
+			sub("^[[:space:]]*" key ":[[:space:]]*", "", v)
+			sub(/[[:space:]]+#.*$/, "", v)
+			sub(/[[:space:]]+$/, "", v)
+			if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+			return v
+		}
+		/^[^[:space:]#]/ { t = ""; next }
+		/^[[:space:]]*-[[:space:]]/ { t = "" }
+		/^[[:space:]]*type:[[:space:]]/ { t = scalar($0, "type"); next }
+		/^[[:space:]]*listen:[[:space:]]/ {
+			if (t !~ /_server$/) next
+			v = scalar($0, "listen")
 			n = split(v, parts, ":")
-			if (t ~ /_server$/ && parts[n] ~ /^[0-9]+$/ &&
-			    parts[n] + 0 > 0 && parts[n] + 0 < 65536) {
+			if (parts[n] ~ /^[0-9]+$/ && parts[n] + 0 > 0 && parts[n] + 0 < 65536) {
 				print parts[n] + 0
 				exit
 			}
@@ -206,12 +231,20 @@ detect_listener_port() {
 detect_listener_server() {
 	[ -r "$CONFIG_PATH" ] || return 1
 	awk '
-		/type:[[:space:]]/ { t = $NF; gsub(/"/, "", t); next }
-		/listen:[[:space:]]/ {
-			v = $NF
-			gsub(/"/, "", v)
+		function scalar(line, key,   v) {
+			v = line
+			sub("^[[:space:]]*" key ":[[:space:]]*", "", v)
+			sub(/[[:space:]]+#.*$/, "", v)
+			sub(/[[:space:]]+$/, "", v)
+			if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+			return v
+		}
+		/^[^[:space:]#]/ { t = ""; next }
+		/^[[:space:]]*-[[:space:]]/ { t = "" }
+		/^[[:space:]]*type:[[:space:]]/ { t = scalar($0, "type"); next }
+		/^[[:space:]]*listen:[[:space:]]/ {
 			if (t !~ /_server$/) next
-			host = v
+			host = scalar($0, "listen")
 			sub(/:[0-9]+$/, "", host)       # drop the trailing :port
 			gsub(/^\[|\]$/, "", host)        # strip IPv6 brackets
 			if (host == "" || host == "0.0.0.0" || host == "::" || host == "*")
@@ -269,7 +302,7 @@ load_settings() {
 		[ -n "$SERVER" ] || SERVER="$(detect_listener_server 2>/dev/null || true)"
 		[ -n "$SERVER" ] || SERVER=127.0.0.1
 		[ -n "$PORT" ] || PORT="$(detect_listener_port 2>/dev/null || true)"
-		[ -n "$PORT" ] || PORT=5333
+		[ -n "$PORT" ] || PORT=5335
 		return 0
 	}
 	ENABLED="$(uci -q get oxidns.prewarm.enabled 2>/dev/null || printf '1')"
@@ -284,7 +317,7 @@ load_settings() {
 	[ -n "$SERVER" ] || SERVER="$(detect_listener_server 2>/dev/null || true)"
 	[ -n "$SERVER" ] || SERVER=127.0.0.1
 	[ -n "$PORT" ] || PORT="$(detect_listener_port 2>/dev/null || true)"
-	[ -n "$PORT" ] || PORT=5333
+	[ -n "$PORT" ] || PORT=5335
 
 	case "$ENABLED" in
 		0|1) ;;
@@ -313,7 +346,7 @@ load_settings() {
 			fi
 			;;
 	esac
-	[ -n "$PORT" ] || PORT=5333
+	[ -n "$PORT" ] || PORT=5335
 	case "$INTERVAL" in
 		''|*[!0-9]*) INTERVAL=300 ;;
 		*)
@@ -349,6 +382,10 @@ build_jobs() {
 				next
 			if ($0 ~ /[^A-Za-z0-9._-]/)
 				next
+			if (substr($0, 1, 1) == "-" || substr($0, 1, 1) == ".")
+				next
+			if (index($0, "..") > 0 || length($0) > 253)
+				next
 			print tolower($0)
 		}
 	' "$PREWARM_FILE" 2>/dev/null | sort -u | awk '{ print "A " $0; print "AAAA " $0; print "HTTPS " $0 }'
@@ -368,6 +405,9 @@ run_query_job() {
 	qtype="$1"
 	name="$2"
 	err_file="$3"
+	case "$qtype" in A|AAAA|HTTPS) ;; *) return 1 ;; esac
+	case "$name" in ''|-*|.*|*..*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+	case "$PORT" in ''|*[!0-9]*) return 1 ;; esac
 	tcp_flag=""
 	[ "$ACTIVE_PROTOCOL" = "tcp" ] && tcp_flag="+tcp"
 	dig +time="$PREWARM_QUERY_TIMEOUT" +tries="$PREWARM_RETRIES" \
@@ -439,6 +479,8 @@ run_pass() {
 	esac
 	if [ "$JOB_COUNT" -eq 0 ]; then
 		log "domain list is empty"
+		printf 'prewarm_summary: answered=0 total=0 failed=0 protocol=%s server=%s port=%s\n' \
+			"$PROTOCOL" "$SERVER" "$PORT"
 		return 0
 	fi
 
@@ -484,6 +526,10 @@ run_pass() {
 		sed -n '1,2p' "$ERR_FILE"
 	done 2>/dev/null | awk '{ print substr($0, 1, 160) }' | sort -u | sed -n '1,3p' | tr '\n' ';')"
 	log "answered $OK_COUNT/$JOB_COUNT queries via $ACTIVE_PROTOCOL $SERVER:$PORT (failed=$FAILED_COUNT, tool=$QUERY_TOOL)${ERROR_SAMPLE:+} errors=$ERROR_SAMPLE"
+	# Machine-readable pass summary for the rpcd prewarm_run reply (the UI
+	# shows answered/total instead of a bare ok:true).
+	printf 'prewarm_summary: answered=%s total=%s failed=%s protocol=%s server=%s port=%s\n' \
+		"$OK_COUNT" "$JOB_COUNT" "$FAILED_COUNT" "$ACTIVE_PROTOCOL" "$SERVER" "$PORT"
 	rm -rf "$WORK_DIR" 2>/dev/null || true
 	WORK_DIR=""
 	# A pass that answered nothing must not look like success: the UI showed

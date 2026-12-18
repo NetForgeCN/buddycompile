@@ -26,6 +26,11 @@ var callWarmKeeperStatus = rpc.declare({
 });
 
 var PREWARM_RUN_RPC = { object: 'luci.oxidns', method: 'prewarm_run' };
+/* A full --once pass is synchronous in rpcd: up to 200 list entries x 3
+ * record types, 4 workers, 2s query timeout and a UDP->TCP retry can take
+ * many minutes on a slow network. Keep the browser timeout well above the
+ * backend worst case instead of aborting while the router is still working. */
+var PREWARM_RUN_TIMEOUT_SECONDS = 600;
 
 var BACKEND_ERRORS = {
 	invalid_prewarm_settings: _('The prewarm port or interval is invalid.'),
@@ -202,8 +207,8 @@ function savePrewarm() {
 			setStatus(backendMessage(result, _('Failed to save prewarm settings')), true);
 			return;
 		}
-		/* 保存已完成（RPC 是同步提交 UCI + 清单）。刷新页面，让开关和状态面板
-		 * 反映刚写入的值；成功提示经 sessionStorage 跨刷新传递，避免丢失反馈。 */
+		/* 保存已完成（RPC 是同步提交 UCI + 清单）。原地重载面板以反映刚写入的值；
+		 * 成功提示由 reloadView 经 flash_notice 传入，无需跨页面存储。 */
 		reloadView(_('Prewarm settings saved.'));
 	}).catch(function(err) {
 		modal.hide();
@@ -211,30 +216,36 @@ function savePrewarm() {
 	});
 }
 
-/* Full page reload so every status field is re-read from the backend. The
- * success notice is carried across the reload in sessionStorage. jsdom does
- * not implement navigation, so there we show the notice in place instead. */
+/* In-place refresh after save / Run now. Re-read the backend and swap the
+ * rendered panel instead of reloading the whole page, preserving scroll
+ * position and the Console shell. The success notice is passed through the
+ * load result so it is shown by render() on the fresh panel. */
 function reloadView(message) {
-	var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
-	if (/jsdom/i.test(ua)) {
+	function showFallback() {
 		setStatus(message, false);
+	}
+	if (!viewHandle || !viewHandle.load) {
+		showFallback();
 		return;
 	}
-	try { window.sessionStorage.setItem('oxidns-prewarm-notice', message); } catch (e) {}
-	try {
-		if (typeof window.location.reload === 'function') {
-			window.location.reload();
-			return;
+	viewHandle.load().then(function(data) {
+		var settings = Object.assign({}, data || {}, { 'flash_notice': message });
+		var next = viewHandle.render(settings);
+		var old = viewHandle.root;
+		if (old && old.parentNode && typeof old.parentNode.replaceChild === 'function') {
+			old.parentNode.replaceChild(next, old);
 		}
-	} catch (e) {}
-	try { window.sessionStorage.removeItem('oxidns-prewarm-notice'); } catch (e) {}
-	setStatus(message, false);
+		viewHandle.root = next;
+	}).catch(showFallback);
 }
 
-function runPrewarm() {
-	modal.busy(_('OxiDNS'), _('Warming up...'));
+/* Set by render() so reloadView can re-render without a full page navigation. */
+var viewHandle = { root: null, load: null, render: null };
 
-	return callLongRpc(PREWARM_RUN_RPC, 180).then(function(result) {
+function runPrewarm() {
+	modal.busy(_('OxiDNS'), _('Warming up... This may take several minutes on a slow network.'));
+
+	return callLongRpc(PREWARM_RUN_RPC, PREWARM_RUN_TIMEOUT_SECONDS).then(function(result) {
 		modal.hide();
 		if (!result || result.ok === false) {
 			setStatus(backendMessage(result, _('Prewarm failed')), true);
@@ -242,10 +253,22 @@ function runPrewarm() {
 		}
 		/* 阶段一固定列表预热完成。刷新页面以重新读取阶段二状态（注意 Run now
 		 * 只跑固定列表，不触发动态发现；动态池由 keeper 每 5 分钟自行更新）。 */
-		reloadView(_('Prewarm completed.'));
+		var message = _('Prewarm completed.');
+		if (typeof result.total === 'number' && result.total >= 0 &&
+				typeof result.answered === 'number' && result.answered >= 0) {
+			message = _('Prewarm completed: answered %s/%s queries via %s.')
+				.format(result.answered, result.total, result.protocol || 'auto');
+		}
+		reloadView(message);
 	}).catch(function(err) {
 		modal.hide();
-		setStatus(backendMessage(err, _('Prewarm failed')), true);
+		/* A client-side timeout does not stop the synchronous backend pass:
+		 * say so instead of implying the pass never ran. */
+		var text = backendMessage(err, _('Prewarm failed'));
+		if (err && /time(d)? ?out/i.test(String(err.message || text))) {
+			text += ' ' + _('The request timed out in the browser; the pass may still be running on the router. Check the system log before retrying.');
+		}
+		setStatus(text, true);
 	});
 }
 
@@ -443,21 +466,15 @@ return baseclass.extend({
 		]).then(function(results) {
 			var settings = results[0] || {};
 			settings.warm_status = results[1];
-			/* Consume the flash notice set before a reload, so the success
-			 * message survives the fresh load together with the applied state. */
-			try {
-				var notice = window.sessionStorage.getItem('oxidns-prewarm-notice');
-				if (notice) {
-					window.sessionStorage.removeItem('oxidns-prewarm-notice');
-					settings.flash_notice = notice;
-				}
-			} catch (e) {}
 			return settings;
 		});
 	},
 
 	render: function(settings) {
 		styles.inject();
+		/* Keep a handle for in-place refresh (save / Run now). */
+		viewHandle.load = this.load;
+		viewHandle.render = this.render;
 		settings = settings || {};
 
 		var protocol = settings.protocol || 'auto';
@@ -465,7 +482,7 @@ return baseclass.extend({
 		var serverManual = settings.server_manual === true;
 		var portManual = settings.port_manual === true;
 		var resolvedServer = settings.server || settings.listener_server || '127.0.0.1';
-		var resolvedPort = settings.port || settings.listener_port || '5333';
+		var resolvedPort = settings.port || settings.listener_port || '5335';
 		var lanAddress = settings.lan_address || '';
 		var lazyTtl = settings.lazy_cache_ttl || '';
 		var interval = parseInt(settings.interval, 10);
@@ -488,7 +505,7 @@ return baseclass.extend({
 			? _('This port differs from the OxiDNS listener (%s). Queries here reach nothing, so prewarming has no effect.').format(settings.listener_port)
 			: _('0 = follow the OxiDNS listener in config.yaml (currently %s).').format(settings.listener_port);
 
-		return styles.scope(E('div', { 'class': 'cbi-map' }, [
+		var viewRoot = styles.scope(E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('Prewarm')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Keep popular domains resolved so the first visit is fast. A, AAAA and HTTPS records are sent through the OxiDNS listener; UDP/TCP and the target are derived from config.yaml.')),
@@ -586,6 +603,8 @@ return baseclass.extend({
 				}, settings.flash_notice || '')
 			])
 		]));
+		viewHandle.root = viewRoot;
+		return viewRoot;
 	},
 
 	handleSaveApply: null,

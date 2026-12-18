@@ -37,6 +37,27 @@ for required in MAKE_PKG_VERSION PKG_RELEASE PKG_MAINTAINER PKG_LICENSE; do
 	fi
 done
 
+# Single source of truth for runtime dependencies: strip the leading '+' from
+# every LUCI_DEPENDS entry so ipk Depends and apk depend lines match buildroot.
+PKG_DEPENDS="$(sed -n 's/^LUCI_DEPENDS:=//p' Makefile | head -n 1 |
+	tr ' ' '\n' | sed 's/^+//; /^$/d' | tr '\n' ' ' | sed 's/ *$//')"
+if [ -z "$PKG_DEPENDS" ]; then
+	printf 'cannot read LUCI_DEPENDS from Makefile\n' >&2
+	exit 1
+fi
+# The quick package does NOT embed or publish oxidns-core (that package is
+# produced by the buildroot feed, not by this script). Keeping it in the hard
+# Depends list made `opkg install luci-app-oxidns_*.ipk` / `apk add` fail with
+# an unsatisfied dependency on every feed that does not carry oxidns-core.
+# Drop it from the quick metadata; the Core page downloads or uploads the
+# binary afterwards. The buildroot Makefile still declares +oxidns-core for
+# image builds, where the feed resolves it.
+PKG_DEPENDS="$(printf '%s' "$PKG_DEPENDS" | tr ' ' '\n' | grep -vx 'oxidns-core' | tr '\n' ' ' | sed 's/ *$//')"
+if [ -z "$PKG_DEPENDS" ]; then
+	PKG_DEPENDS="luci-base"
+fi
+PKG_DEPENDS_IPK="$(printf '%s' "$PKG_DEPENDS" | sed 's/ /, /g')"
+
 VERSION="${1:-$MAKE_PKG_VERSION}"
 OUT_DIR="${2:-dist}"
 CORE_ARCHIVE="${3:-}"
@@ -276,22 +297,44 @@ create_apk() {
 
 write_rpcd_restart_script() {
 	out="$1"
-	cat > "$out" <<'EOF'
-#!/bin/sh
-[ -n "${IPKG_INSTROOT:-}" ] && exit 0
-# Keep the core binary, webui and configuration across firmware upgrades.
-if [ -f /etc/sysupgrade.conf ]; then
-	for entry in /etc/oxidns /etc/config/oxidns; do
-		grep -qxF "$entry" /etc/sysupgrade.conf 2>/dev/null || \
-			echo "$entry" >> /etc/sysupgrade.conf
-	done
-fi
-# Unpack an embedded core bundle on first install, so the package works
-# out of the box without downloading anything.
+	# Single source of truth: the buildroot postinst lives in the Makefile.
+	# Reuse that exact body (unescaping $$ for make) and insert the quick-only
+	# embedded-core unpack step right before the final exit 0, so the quick
+	# package keeps every upgrade migration buildroot already performs.
+	{
+		awk '
+			/^define Package\/luci-app-oxidns\/postinst[[:space:]]*$/ { inblk = 1; next }
+			inblk && /^endef[[:space:]]*$/ { exit }
+			inblk { print }
+		' Makefile | sed 's/\$\$/$/g' | awk '
+			{ lines[NR] = $0 }
+			END {
+				for (i = 1; i <= NR; i++) {
+					if (i == NR && lines[i] == "exit 0")
+						continue
+					print lines[i]
+				}
+			}
+		'
+		cat <<'EOF'
+# Quick package only: unpack an embedded core bundle on first install, so the
+# package works out of the box without downloading anything.
 BUNDLE="/usr/share/oxidns/core-bundle.tar.gz"
 if [ -f "$BUNDLE" ] && [ ! -x /etc/oxidns/core/oxidns ]; then
-	EXTRACT_DIR="$(mktemp -d /tmp/oxidns-core-bundle.XXXXXX)"
-	if tar -xzf "$BUNDLE" -C "$EXTRACT_DIR" 2>/dev/null && [ -f "$EXTRACT_DIR/oxidns" ]; then
+	# Defense in depth: the build verified the archive shape, but re-check on
+	# the device before unpacking as root. Refuse absolute/parent paths and
+	# anything that is not a regular file or directory (links/devices).
+	BUNDLE_SAFE=1
+	if tar -tzf "$BUNDLE" 2>/dev/null | grep -qE '^/|(^|/)\.\.(/|$)'; then
+		BUNDLE_SAFE=0
+	fi
+	if tar -tvzf "$BUNDLE" 2>/dev/null | awk 'BEGIN { bad = 0 } { t = substr($0, 1, 1); if (t != "-" && t != "d") bad = 1 } END { exit bad ? 0 : 1 }'; then
+		BUNDLE_SAFE=0
+	fi
+	[ "$BUNDLE_SAFE" = 1 ] || logger -t oxidns "embedded core bundle rejected by device-side archive check" 2>/dev/null || true
+	EXTRACT_DIR=""
+	[ "$BUNDLE_SAFE" = 1 ] && EXTRACT_DIR="$(mktemp -d /tmp/oxidns-core-bundle.XXXXXX)"
+	if [ -n "$EXTRACT_DIR" ] && tar -xzf "$BUNDLE" -C "$EXTRACT_DIR" 2>/dev/null && [ -f "$EXTRACT_DIR/oxidns" ]; then
 		mkdir -p /etc/oxidns/core
 		cp "$EXTRACT_DIR/oxidns" /etc/oxidns/core/oxidns
 		chmod 755 /etc/oxidns/core/oxidns
@@ -306,27 +349,12 @@ if [ -f "$BUNDLE" ] && [ ! -x /etc/oxidns/core/oxidns ]; then
 		rm -rf "$EXTRACT_DIR"
 		rm -f "$BUNDLE"
 	else
-		rm -rf "$EXTRACT_DIR"
+		[ -n "$EXTRACT_DIR" ] && rm -rf "$EXTRACT_DIR"
 	fi
-fi
-if [ -x /etc/oxidns/core/oxidns ] && [ ! -x /usr/bin/oxidns ]; then
-	mkdir -p /usr/bin
-	ln -sf /etc/oxidns/core/oxidns /usr/bin/oxidns
-fi
-if [ -d /etc/oxidns/core/webui ] && [ ! -d /usr/share/oxidns/webui ]; then
-	mkdir -p /usr/share/oxidns
-	ln -sfn /etc/oxidns/core/webui /usr/share/oxidns/webui
-fi
-rm -f /tmp/luci-indexcache* 2>/dev/null || true
-rm -rf /tmp/luci-modulecache/* 2>/dev/null || true
-if [ -d /www/luci-static/resources/view/oxidns ]; then
-	find /www/luci-static/resources/view/oxidns -type f -name '*.js' -exec touch {} + 2>/dev/null || true
-fi
-if [ -x /etc/init.d/rpcd ]; then
-	/etc/init.d/rpcd restart >/dev/null 2>&1 || true
 fi
 exit 0
 EOF
+	} > "$out"
 	chmod 755 "$out"
 }
 
@@ -337,6 +365,8 @@ write_postrm_script() {
 	cat > "$out" <<'EOF'
 #!/bin/sh
 [ -n "${IPKG_INSTROOT:-}" ] && exit 0
+# apk (25.12+) does not export IPKG_INSTROOT; see the postinst guard.
+[ -d /proc/1 ] || exit 0
 rm -f /tmp/luci-indexcache* 2>/dev/null || true
 rm -rf /tmp/luci-modulecache/* 2>/dev/null || true
 if [ -x /etc/init.d/rpcd ]; then
@@ -352,6 +382,8 @@ write_i18n_postinst_script() {
 	cat > "$out" <<'EOF'
 #!/bin/sh
 [ -n "${IPKG_INSTROOT:-}" ] && exit 0
+# apk (25.12+) does not export IPKG_INSTROOT; see the postinst guard.
+[ -d /proc/1 ] || exit 0
 if [ -x /etc/uci-defaults/luci-i18n-oxidns-zh-cn ]; then
 	/etc/uci-defaults/luci-i18n-oxidns-zh-cn >/dev/null 2>&1 || true
 fi
@@ -379,7 +411,7 @@ Package: $PKG_NAME
 Version: $PKG_VERSION-r$PKG_RELEASE
 Architecture: all
 Maintainer: $PKG_MAINTAINER
-Depends: luci-base, rpcd, jsonfilter, uclient-fetch, ca-bundle
+Depends: $PKG_DEPENDS_IPK
 Source: https://github.com/NetForgeCN/luci-app-oxidns
 Section: luci
 Priority: optional
@@ -433,12 +465,10 @@ size = $(installed_size "$DATA_DIR")
 arch = noarch
 origin = $PKG_NAME
 license = $PKG_LICENSE
-depend = luci-base
-depend = rpcd
-depend = jsonfilter
-depend = uclient-fetch
-depend = ca-bundle
 EOF
+for dep in $PKG_DEPENDS; do
+	printf 'depend = %s\n' "$dep" >> "$APK_CONTROL_DIR/.PKGINFO"
+done
 write_rpcd_restart_script "$APK_CONTROL_DIR/.post-install"
 cp "$APK_CONTROL_DIR/.post-install" "$APK_CONTROL_DIR/.post-upgrade"
 cp "$CONTROL_DIR/postrm" "$APK_CONTROL_DIR/.post-deinstall"
