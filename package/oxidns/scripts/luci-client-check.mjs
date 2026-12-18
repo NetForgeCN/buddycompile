@@ -171,6 +171,7 @@ function ubusReply(obj, method, params) {
 		health: 'READY', health_local: 1, health_tcp: 1, health_udp: 1, health_passes: 2,
 		active: 3, promoted: 2, heat_candidates: 5, last_warm_ok: 8, last_warm_total: 9,
 		last_preflush: 1, last_preflush_planned: 2, last_run: 1760000000,
+		last_stage: 'warm', last_reason: '',
 		last_expiry_date: '2026-12-17', last_expiry_dropped: 2, last_expiry_ok: 1,
 		last_expiry_state: 'COMPLETE',
 		promoted_domains: [ 'chatgpt.com', 'cloudflare.com' ],
@@ -345,6 +346,7 @@ check('prewarm: health sub-checks rendered as pass/fail chips',
 	/local \u2713[\s\S]*TCP \u2713[\s\S]*UDP \u2713/.test(pwText), pwText);
 check('prewarm: healthy reason explains two consecutive rounds',
 	/consecutive rounds; current status is healthy/.test(pwText), pwText);
+check('prewarm: last cycle completed normally', /Completed normally/.test(pwText), pwText);
 check('prewarm: last cold-domain check rendered', /2026-12-17 \/ 2/.test(pwText), pwText);
 check('prewarm: promoted domains shown in status', /chatgpt\.com/.test(pwText));
 const pwStatusCalls = calls.filter(c => c[0] === 'luci.oxidns' && c[1] === 'warm_keeper_status');
