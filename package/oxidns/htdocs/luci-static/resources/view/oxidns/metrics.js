@@ -3,6 +3,10 @@
 'require ui';
 'require view.oxidns.tabs as tabs';
 'require view.oxidns.styles as styles';
+'require view.oxidns.modal as modal';
+'require view.oxidns.parts.plugins as pluginsPanel';
+'require view.oxidns.parts.records as recordsPanel';
+'require view.oxidns.parts.query as queryPanel';
 
 /*
  * OxiDNS metrics dashboard.
@@ -27,8 +31,21 @@ var callStats = rpc.declare({
 });
 var callRecords = rpc.declare({
 	object: 'luci.oxidns', method: 'recorder_records',
-	params: ['limit', 'cursor', 'qname', 'qtype', 'rcode', 'status'],
+	params: ['limit', 'cursor', 'qname', 'qtype', 'rcode', 'status', 'qname_exact', 'client_ip'],
 	expect: { '': {} }
+});
+var callPluginGet = rpc.declare({
+	object: 'luci.oxidns', method: 'plugin_api_get',
+	params: ['action', 'tag', 'sub', 'cursor', 'limit', 'qname', 'answer_ip'],
+	expect: {}
+});
+var callPluginMutate = rpc.declare({
+	object: 'luci.oxidns', method: 'plugin_api_mutate',
+	params: ['action', 'tag', 'sub', 'mode', 'index', 'rules_text', 'qname', 'answer_ip'],
+	expect: {}
+});
+var callConfigRead = rpc.declare({
+	object: 'luci.oxidns', method: 'config_read', params: [], expect: {}
 });
 var callDetail = rpc.declare({
 	object: 'luci.oxidns', method: 'recorder_record_detail', params: ['id'], expect: { '': {} }
@@ -116,7 +133,7 @@ function settled(promise, name, errors) {
 			return null;
 		}
 		return res;
-	}, function(err) {
+	}).catch(function(err) {
 		errors.push(name + ': ' + (err && (err.message || err.code) || 'request failed'));
 		return null;
 	});
@@ -260,6 +277,123 @@ function dur(ms) {
 	return h ? h + 'h ' + m + 'm' : m + 'm';
 }
 
+function fmtTime(ms) {
+	if (!ms) return '-';
+	var d = new Date(ms);
+	return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
+		('0' + d.getDate()).slice(-2) + ' ' + ('0' + d.getHours()).slice(-2) + ':' +
+		('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+}
+
+function trimDot(s) {
+	return s && s.length > 1 ? String(s).replace(/\.$/, '') : (s || '');
+}
+
+/* ── Query detail drawer (execution path) ───────────────────────────────────
+ * One detail request per click, never per row. Opens from the domain views so
+ * the routing category (including 出口转内销 / 动态学习) is visible on demand
+ * with the exact sequence_tag / kind / tag / outcome path that produced it. */
+function rrSection(title, list) {
+	list = (list || []).filter(function(a) { return a && a.rr_type !== 'OPT'; });
+	if (!list.length) return null;
+	var table = E('table', { 'class': 'table oxidns-rr' });
+	list.forEach(function(a) {
+		table.appendChild(E('tr', {}, [
+			E('td', { 'class': 'oxidns-rr-name' }, trimDot(a.name)),
+			E('td', { 'class': 'oxidns-rr-type' }, a.rr_type || ''),
+			E('td', { 'class': 'oxidns-rr-ttl' }, (a.ttl != null ? a.ttl + 's' : '')),
+			E('td', { 'class': 'oxidns-rr-val' }, a.payload_text || '')
+		]));
+	});
+	return E('div', { 'class': 'oxidns-detail-section' }, [
+		E('div', { 'class': 'metric-panel-title' }, title + ' (' + list.length + ')'), table
+	]);
+}
+
+function showRecordDetail(opts) {
+	opts = opts || {};
+	var name = trimDot(opts.qname);
+	var body = E('div', { 'class': 'oxidns-ui oxidns-detail' },
+		E('div', { 'class': 'metric-note' }, '加载查询详情…'));
+	modal.show(name ? '查询详情 · ' + name : '查询详情', [ body ], { dismissible: true });
+
+	function fail(err) {
+		DOM.content(body, E('div', { 'class': 'alert-message error' },
+			'查询详情加载失败：' + (err && err.message ? err.message : '未知错误')));
+	}
+	function render(rec) {
+		var q = rec.questions_json && rec.questions_json[0];
+		var title = E('div', { 'class': 'oxidns-detail-head' }, [
+			E('div', { 'class': 'oxidns-detail-qname' }, trimDot(q && q.name)),
+			E('div', { 'class': 'oxidns-detail-tags' }, [
+				E('span', { 'class': 'badge-neutral' }, q ? q.qtype : '-'),
+				E('span', { 'class': rec.rcode === 'No Error' || rec.rcode === 'NOERROR' ? 'badge-good' : 'badge-warn' },
+					rec.rcode || '无应答'),
+				E('span', { 'class': 'metric-note' }, (rec.elapsed_ms || 0) + ' ms')
+			])
+		]);
+		var kv = E('div', { 'class': 'oxidns-kv' }, [
+			E('div', {}, [ E('span', {}, '时间'), E('b', {}, fmtTime(rec.created_at_ms)) ]),
+			E('div', {}, [ E('span', {}, '客户端'), E('b', {}, rec.client_ip || '-') ]),
+			E('div', {}, [ E('span', {}, '记录 ID'), E('b', {}, String(rec.id || '-')) ])
+		]);
+		if (rec.error)
+			kv.appendChild(E('div', {}, [ E('span', {}, '错误'), E('b', { 'class': 'oxidns-detail-err' }, rec.error) ]));
+
+		var kids = [ title, kv ];
+		[ '应答 Answer', '授权 Authority', '附加 Additional' ].forEach(function(t, i) {
+			var list = i === 0 ? rec.answers_json : (i === 1 ? rec.authorities_json : rec.additionals_json);
+			var sec = rrSection(t, list);
+			if (sec) kids.push(sec);
+		});
+
+		var steps = rec.steps || [];
+		var path = E('ol', { 'class': 'oxidns-steps' });
+		steps.forEach(function(s) {
+			var outcome = String(s.outcome || '');
+			var cls = /match|true|hit|executed|accept|pass/i.test(outcome) ? 'step-hit' :
+				(/false|miss|skip|drop|reject|error/i.test(outcome) ? 'step-miss' : '');
+			path.appendChild(E('li', { 'class': cls }, [
+				E('span', { 'class': 'oxidns-step-seq' },
+					String(s.sequence_tag || '') + (s.node_index != null ? '[' + s.node_index + ']' : '')),
+				E('span', { 'class': 'badge-neutral' }, s.kind || ''),
+				s.tag ? E('span', { 'class': 'oxidns-step-tag' }, s.tag) : null,
+				E('span', { 'class': 'oxidns-step-outcome' }, outcome)
+			]));
+		});
+		if (steps.length)
+			kids.push(E('div', { 'class': 'oxidns-detail-section' }, [
+				E('div', { 'class': 'metric-panel-title' }, '执行路径 (' + steps.length + ')'), path
+			]));
+		else
+			kids.push(E('div', { 'class': 'metric-note' }, '该记录未附带执行路径'));
+
+		DOM.content(body, kids);
+	}
+	function loadById(id) {
+		return callDetail(id).then(function(res) {
+			if (res && res.ok === false)
+				throw new Error(res.code || res.message || 'request failed');
+			var d = parseBody(res);
+			var rec = d && d.record ? d.record : (d && d.id ? d : null);
+			if (!rec) throw new Error('empty or unparseable response');
+			render(rec);
+		});
+	}
+	if (opts.id)
+		return loadById(opts.id).catch(fail);
+
+	var params = [ 1, undefined, opts.qname || '', undefined, undefined, undefined,
+		opts.exact ? opts.qname : undefined, opts.client || undefined ];
+	return callRecords.apply(null, params).then(function(res) {
+		if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
+		var d = parseBody(res);
+		if (!d || d.ok === false || !d.records || !d.records.length)
+			throw new Error('未找到该域名的查询记录');
+		return loadById(d.records[0].id);
+	}).catch(fail);
+}
+
 /* Card with the screenshot layout: label, big number, sub-line, badge. */
 function card(label, value, sub, badge, badgeClass) {
 	var kids = [
@@ -380,7 +514,82 @@ function chartPanel(title, chart, note) {
 	return box;
 }
 
-function buildOverview(stats, metrics, system, latency, timeseries) {
+/* Core stats endpoints enforce a <= 24h window, so the selector stops at 24h
+ * instead of offering a 7d button that the core would reject. */
+var RANGES = {
+	'15m': { label: '15 分钟', span: 900000 },
+	'1h':  { label: '1 小时',  span: 3600000 },
+	'6h':  { label: '6 小时',  span: 21600000 },
+	'24h': { label: '24 小时', span: 86400000 }
+};
+
+function makeRangeState() {
+	return {
+		key: '24h',
+		get: function() {
+			var now = Date.now();
+			return { since: now - RANGES[this.key].span, until: now };
+		}
+	};
+}
+
+function buildRangePanel(rangeState, extra, onRange) {
+	var bar = E('div', { 'class': 'oxidns-range-bar' }, [ E('span', {}, '统计范围 ') ]);
+	Object.keys(RANGES).forEach(function(k) {
+		bar.appendChild(E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button ' + (rangeState.key === k ? 'cbi-button-positive' : 'cbi-button-neutral'),
+			'click': function() { onRange(k); }
+		}, RANGES[k].label));
+	});
+
+	function linkTable(title, rows, labelFn, valFn, onClick, emptyText) {
+		var table = E('table', { 'class': 'table oxidns-link-table' });
+		if (!rows.length) {
+			table.appendChild(E('tr', {}, [ E('td', { 'class': 'metric-note' }, emptyText || '暂无数据') ]));
+		}
+		rows.forEach(function(r) {
+			table.appendChild(E('tr', { 'class': 'oxidns-clickable', 'click': function() { onClick(r); } }, [
+				E('td', { 'class': 'domain-name' }, labelFn(r)),
+				E('td', {}, valFn(r)),
+				E('td', { 'class': 'oxidns-hint' }, '查看路径')
+			]));
+		});
+		return E('div', { 'class': 'oxidns-link-box' }, [
+			E('div', { 'class': 'metric-panel-title' }, title), table
+		]);
+	}
+
+	var qRows = ((extra && extra.top_qnames && extra.top_qnames.rows) || []).slice(0, 8);
+	var cRows = ((extra && extra.top_clients && extra.top_clients.rows) || []).slice(0, 8);
+	var distRows = [];
+	[ 'qtype', 'rcode' ].forEach(function(kind) {
+		var d = extra && extra[kind];
+		(d && d.rows || []).slice(0, 6).forEach(function(r) {
+			distRows.push(kind.toUpperCase() + ' · ' + r.key + ' ' + fmt(r.count) + ' (' + pct((r.share || 0) * 100) + ')');
+		});
+	});
+
+	return E('div', { 'class': 'oxidns-range-wrap' }, [
+		bar,
+		E('div', { 'class': 'oxidns-link-grid' }, [
+			linkTable('热门域名', qRows,
+				function(r) { return trimDot(r.key); },
+				function(r) { return fmt(r.count) + ' · ' + pct((r.share || 0) * 100); },
+				function(r) { showRecordDetail({ 'qname': r.key, 'exact': true }); }),
+			linkTable('活跃客户端', cRows,
+				function(r) { return r.key; },
+				function(r) { return fmt(r.count) + ' · ' + pct((r.share || 0) * 100); },
+				function(r) {
+					window.dispatchEvent(new CustomEvent('oxidns-record-filter', { 'detail': { 'client': r.key } }));
+					window.location.hash = '#records';
+				})
+		]),
+		distRows.length ? E('div', { 'class': 'metric-note' }, '分布：' + distRows.join(' · ')) : null
+	]);
+}
+
+function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 	// Uptime / CPU / RSS are not in /api/metrics; rpcd's status reports them
 	// from /proc of the running core. Absent when the core is not running.
 	var proc = system.process || null;
@@ -404,11 +613,21 @@ function buildOverview(stats, metrics, system, latency, timeseries) {
 	var hitStale = metricSum(metrics, 'cache_hit_total', 'kind', 'stale');
 	var hitRate = lookup ? (hitFresh + hitStale) / lookup * 100 : 0;
 	var avg = latency.avg_ms || 0;
+	/* timeseries points carry mutually exclusive failure counters. Use them
+	 * instead of guessing from rcode labels, which vary across core builds. */
+	var tsPoints = timeseries && timeseries.points || [];
+	var tsTotal = 0, tsFailed = 0;
+	tsPoints.forEach(function(p) {
+		tsTotal += p.total || 0;
+		tsFailed += (p.error_count || 0) + (p.no_response_count || 0) + (p.servfail_count || 0);
+	});
+	var failureRate = tsTotal ? tsFailed / tsTotal * 100 : 0;
 
 	var cards = [
 		card('查询数量', fmt(queryTotal), querySource + ' · 采样 ' + fmt(total), '累计口径', 'badge-info'),
 		card('平均响应', avg.toFixed(1) + ' ms', 'P95 ' + fmt(latency.p95_ms || 0) + ' · max ' + fmt(latency.max_ms || 0), '实时', 'badge-info'),
 		card('缓存命中', pct(hitRate), fmt(hitFresh + hitStale) + ' / ' + fmt(lookup), 'fresh ' + fmt(hitFresh), 'badge-good'),
+		card('失败率', pct(failureRate), fmt(tsFailed) + ' / ' + fmt(tsTotal) + ' 条时间桶样本', tsFailed ? '有失败' : '正常', tsFailed ? 'badge-warn' : 'badge-good'),
 		card('拦截总计', fmt(blockAds + blockSec), '广告 ' + fmt(blockAds) + ' · 安全 ' + fmt(blockSec), '正常业务', 'badge-neutral'),
 		card('客户端数', fmt((stats.top_clients || []).length), '近 24h 去重', '观察', 'badge-info'),
 		card('运行时间', proc ? dur(proc.uptime_ms) : '-', 'v' + ((system.core && system.core.version) || '-') + (proc ? ' · PID ' + proc.pid : ''), proc ? '在线' : '未运行', proc ? 'badge-good' : 'badge-warn'),
@@ -512,10 +731,11 @@ function buildOverview(stats, metrics, system, latency, timeseries) {
 	/* 查询量趋势与缓存合并为右半列：缓存面板紧跟趋势图下方，宽度与其一致。
 	 * 上游与健康不再是独立标签，整合成概览页里的两个区块。 */
 	var trendColumn = E('div', { 'class': 'metric-stack' }, [
-		chartPanel('查询量趋势', svgLine(pts), '30 分钟聚合桶，末桶可能未完成'),
+		chartPanel('查询量趋势', svgLine(pts), '按所选范围聚合，末桶可能未完成'),
 		buildCache(metrics)
 	]);
 	return E('div', {}, [
+		extra && extra.rangePanel ? extra.rangePanel : null,
 		E('h3', { 'class': 'metric-section' }, '核心指标'), cardGrid(cards),
 		E('h3', { 'class': 'metric-section' }, '观测卡'), cardGrid(observation),
 		E('div', { 'class': 'metric-panels' }, [
@@ -778,291 +998,403 @@ function buildAllMetrics(metrics, sectionState) {
 	return E('div', { 'class': 'all-metrics' }, [ search, hint ].concat(sections));
 }
 
-/* ── Domain list: aggregate query records by qname, classify each domain ── */
-
-var DOMAIN_CATS = [
-	{ id: 'all', name: '全部' },
-	{ id: 'block', name: '广告拦截' },
-	{ id: 'security', name: '安全拦截' },
-	{ id: 'cn_geo', name: '国内 geosite' },
-	{ id: 'cn_learned', name: '动态学习' },
-	{ id: 'abroad', name: '国外请求' },
-	{ id: 'cache_cn', name: '国内缓存' },
-	{ id: 'cache_abroad', name: '国外缓存' },
-	{ id: 'cache_internal', name: '内网缓存' },
-	{ id: 'local', name: '本地应答' },
-	{ id: 'internal', name: '内网组' },
-	{ id: 'no_wanted', name: '应答缺目标记录' },
-	{ id: 'outbound2cn', name: '出口转内销' },
-	{ id: 'nxdomain', name: 'NXDOMAIN' }
-];
-
-/* Execution steps are the only source of routing truth: one query can visit
- * log_abroad_req first and then log_outbound2cn, so the more specific tag has
- * to win. Order matters here — keep it explicit instead of relying on object
- * key iteration. */
-var CAT_TAGS = [
-	[ 'security', 'log_security' ],
-	[ 'block', 'log_blocked' ],
-	[ 'outbound2cn', 'log_outbound2cn' ],
-	[ 'cn_learned', 'log_cn_learned_req' ],
-	[ 'cn_geo', 'log_cn_geo_req' ],
-	[ 'cache_internal', 'log_cache_internal' ],
-	[ 'cache_cn', 'log_cache_cn' ],
-	[ 'cache_abroad', 'log_cache_abroad' ],
-	[ 'internal', 'log_internal' ],
-	[ 'local', 'log_local' ],
-	[ 'abroad', 'log_abroad_req' ],
-	[ 'no_wanted', 'log_no_wanted' ]
-];
-
-function domainCategory(record, steps) {
-	steps = steps || [];
-	var has = function(tag) {
-		return steps.some(function(s) { return s.tag === tag; });
+/* ── Domains tab: two server-driven views ───────────────────────────────────
+ * "Cache entries" is the default: one /plugins/<tag>/entries request with
+ * server-side limit + cursor + qname. "Query stats" uses the core's
+ * /stats/top_qnames aggregation (one request, no N+1 detail loop). Routing
+ * categories live only in record execution steps, so they are shown on demand
+ * in the detail drawer when a row is clicked, never preloaded per domain. */
+function buildDomainPanel(rangeState) {
+	var cacheTag = (rangeState && rangeState.cacheTag) || 'cache_main';
+	var state = {
+		view: 'cache', q: '', answerIp: '', type: '', status: '', includeExpired: false,
+		entries: [], cursor: undefined, total: 0, cacheBusy: false,
+		rows: [], sampleSize: 0, truncated: false, statsBusy: false
 	};
-	var i;
-	for (i = 0; i < CAT_TAGS.length; i++)
-		if (has(CAT_TAGS[i][1]))
-			return CAT_TAGS[i][0];
-
-	/* A list response has no steps; 0.0.0.0 still identifies a block, and
-	 * a missing requested qtype is worth a detail lookup, not a verdict. */
-	var q = record.questions_json && record.questions_json[0];
-	var answers = record.answers_json || [];
-	var addrs = answers.filter(function(a) { return a.rr_type === 'A' || a.rr_type === 'AAAA'; })
-		.map(function(a) { return String(a.payload_text || ''); });
-	if (addrs.length > 0 && addrs.every(function(a) {
-		return a.indexOf('0.0.0.0') === 0 || a.indexOf('::') === 0;
-	}))
-		return 'block';
-	if (record.rcode === 'Non-Existent Domain') return 'nxdomain';
-	if (q && answers.length > 0 &&
-		!answers.some(function(a) { return a.rr_type === q.qtype; }))
-		return 'no_wanted';
-	return 'other';
-}
-
-function catName(id) {
-	for (var i = 0; i < DOMAIN_CATS.length; i++)
-		if (DOMAIN_CATS[i].id === id) return DOMAIN_CATS[i].name;
-	return '其他';
-}
-
-
-function buildDomainPanel() {
-	var state = { rows: [], cat: 'all', q: '', qtype: '', loaded: false, busy: false };
 	var wrap = E('div', { 'class': 'domain-panel' });
 	var filterBar = E('div', { 'class': 'domain-filters' });
-	var catSel = E('select', { 'class': 'cbi-input-select' });
-	DOMAIN_CATS.forEach(function(c) {
-		catSel.appendChild(E('option', { 'value': c.id }, c.name));
-	});
-	var qtypeSel = E('select', { 'class': 'cbi-input-select' });
-	['', 'A', 'AAAA', 'HTTPS', 'SVCB', 'PTR'].forEach(function(t) {
-		qtypeSel.appendChild(E('option', { 'value': t }, t || '全部类型'));
-	});
-	var qInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': '域名关键字' });
-	var limitSel = E('select', { 'class': 'cbi-input-select' });
-	[200, 500, 1000, 2000].forEach(function(n) {
-		limitSel.appendChild(E('option', { 'value': String(n) }, '最近 ' + fmt(n) + ' 条'));
-	});
-	limitSel.value = '500';
-	var refreshBtn = E('button', {
-		'type': 'button',
-		'class': 'btn cbi-button cbi-button-neutral'
-	}, '刷新');
+	var viewSel = E('select', { 'class': 'cbi-input-select' }, [
+		E('option', { 'value': 'cache' }, '缓存条目'),
+		E('option', { 'value': 'stats' }, '查询统计')
+	]);
+	var qInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': '按域名搜索' });
+	var ipInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': '应答 IP（精确）', 'style': 'width:140px' });
+	var typeSel = E('select', { 'class': 'cbi-input-select' }, [
+		E('option', { 'value': '' }, '全部类型'),
+		E('option', { 'value': 'A' }, 'A'),
+		E('option', { 'value': 'AAAA' }, 'AAAA'),
+		E('option', { 'value': 'CNAME' }, 'CNAME'),
+		E('option', { 'value': 'HTTPS' }, 'HTTPS'),
+		E('option', { 'value': 'TXT' }, 'TXT')
+	]);
+	var statusSel = E('select', { 'class': 'cbi-input-select' }, [
+		E('option', { 'value': '' }, '全部状态'),
+		E('option', { 'value': 'positive' }, '正缓存'),
+		E('option', { 'value': 'negative' }, '负缓存')
+	]);
+	var expiredCb = E('input', { 'type': 'checkbox' });
+	var refreshBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral' }, '刷新');
+	var deleteFilterBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, '按筛选删除');
+	var flushBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, '清空缓存');
 
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '类别 '), catSel]));
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '类型 '), qtypeSel]));
+	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '视图 '), viewSel]));
 	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '域名 '), qInput]));
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '范围 '), limitSel]));
+	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '应答 IP '), ipInput]));
+	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '类型 '), typeSel]));
+	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '状态 '), statusSel]));
+	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [ expiredCb, E('span', {}, ' 显示已到期') ]));
 	filterBar.appendChild(refreshBtn);
+	filterBar.appendChild(deleteFilterBtn);
+	filterBar.appendChild(flushBtn);
 
 	var summary = E('div', { 'class': 'metric-note' }, '加载中…');
 	var tableWrap = E('div', { 'class': 'domain-table-wrap' });
+	var foot = E('div', { 'class': 'domain-foot' });
 
-	function render() {
-		var q = state.q.trim().toLowerCase();
-		var filtered = state.rows.filter(function(r) {
-			if (state.cat !== 'all' && r.cat !== state.cat) return false;
-			if (state.qtype && r.qtype !== state.qtype) return false;
-			if (q && r.name.toLowerCase().indexOf(q) < 0) return false;
+	function entryStatus(e) {
+		if (e.status) return e.status;
+		return /nxdomain|nodata|negative/i.test(String(e.rcode || '')) ? 'negative' : 'positive';
+	}
+
+	function visibleEntries() {
+		return state.entries.filter(function(e) {
+			if (state.type && e.record_type !== state.type) return false;
+			if (state.status && entryStatus(e) !== state.status) return false;
+			if (!state.includeExpired && e.stale) return false;
 			return true;
 		});
-		filtered.sort(function(a, b) { return b.count - a.count; });
-		summary.textContent = '共 ' + fmt(filtered.length) + ' 个域名 · 合计 ' +
-			fmt(filtered.reduce(function(s, r) { return s + r.count; }, 0)) + ' 次查询';
+	}
 
+	function renderCache() {
 		var table = E('table', { 'class': 'table domain-table' });
 		table.appendChild(E('tr', {}, [
-			E('th', {}, '域名'), E('th', {}, '类别'), E('th', {}, '类型'),
-			E('th', {}, '次数'), E('th', {}, '占比'), E('th', {}, '平均延迟')
+			E('th', {}, '域名'), E('th', {}, '类型'), E('th', {}, '状态'), E('th', {}, 'RCODE'),
+			E('th', {}, '应答'), E('th', {}, '剩余 TTL'), E('th', {}, '最近访问'), E('th', {}, '')
 		]));
-		filtered.forEach(function(r) {
-			table.appendChild(E('tr', {}, [
-				E('td', { 'class': 'domain-name' }, r.name),
-				E('td', {}, E('span', { 'class': 'domain-cat cat-' + r.cat }, catName(r.cat))),
-				E('td', {}, r.qtype), E('td', {}, fmt(r.count)),
-				E('td', {}, pct(state.total ? r.count / state.total * 100 : 0)),
-				E('td', {}, r.avg ? fmt(Math.round(r.avg)) + ' ms' : '-')
+		visibleEntries().forEach(function(e) {
+			var ratio = e.ttl ? Math.min(1, (e.remaining_ttl || 0) / e.ttl) : 0;
+			var ttlCell = E('div', { 'class': 'oxidns-ttl' }, [
+				E('div', { 'class': 'oxidns-ttl-meter' + (e.stale ? ' stale' : '') },
+					E('i', { 'style': 'width:' + (ratio * 100).toFixed(0) + '%' })),
+				E('span', { 'class': 'oxidns-ttl-val' }, e.stale ? '已过期' : ((e.remaining_ttl || 0) + 's'))
+			]);
+			table.appendChild(E('tr', {
+				'class': 'oxidns-clickable',
+				'click': function() { showRecordDetail({ 'qname': trimDot(e.domain) }); }
+			}, [
+				E('td', { 'class': 'domain-name' }, trimDot(e.domain)),
+				E('td', {}, e.record_type || '-'),
+				E('td', {}, E('span', { 'class': entryStatus(e) === 'positive' ? 'badge-good' : 'badge-warn' },
+					entryStatus(e) === 'positive' ? '正缓存' : '负缓存')),
+				E('td', {}, E('span', { 'class': e.rcode === 'NOERROR' ? 'badge-good' : 'badge-warn' }, e.rcode || '-')),
+				E('td', {}, String(e.answer_count != null ? e.answer_count : '-')),
+				E('td', {}, ttlCell),
+				E('td', {}, fmtTime(e.last_access_unix_ms)),
+				E('td', {}, E('div', { 'class': 'oxidns-cluster' }, [
+					E('button', {
+						'type': 'button', 'class': 'btn cbi-button cbi-button-neutral oxidns-xs',
+						'click': function(ev) {
+							ev.stopPropagation();
+							if (pluginsPanel.addRuleDialog) pluginsPanel.addRuleDialog(trimDot(e.domain));
+						}
+					}, '加规则'),
+					E('button', {
+					'type': 'button', 'class': 'btn cbi-button cbi-button-neutral oxidns-xs',
+					'click': function(ev) {
+						ev.stopPropagation();
+						callPluginMutate('cache_delete', cacheTag, e.id, undefined, undefined, undefined,
+							undefined, undefined).then(function(res) {
+							if (res && res.ok === false) throw new Error(res.code || res.message);
+							var d = parseBody(res);
+							if (!d || d.ok === false) throw new Error((d && (d.code || d.message)) || 'request failed');
+							state.entries = state.entries.filter(function(x) { return x.id !== e.id; });
+							state.total = Math.max(0, state.total - 1);
+							renderCache();
+						}).catch(function(err) {
+							summary.textContent = '删除失败：' + (err && err.message ? err.message : '未知错误');
+						});
+					}
+				}, '删除')
+				]))
 			]));
 		});
 		DOM.content(tableWrap, table);
+		var shown = visibleEntries().length;
+		summary.textContent = shown
+			? '显示 ' + fmt(shown) + ' / 共 ' + fmt(state.total) + ' 条缓存条目（点击任意行查看执行路径）'
+			: (state.q || state.type || state.status || state.answerIp ? '没有匹配的缓存条目' : '缓存为空');
+		var more = [];
+		if (state.cursor)
+			more.push(E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral',
+				'click': function() { loadCache(true, state.cursor); } }, '加载更多'));
+		DOM.content(foot, more);
 	}
 
-	function classifyRecords(records, done) {
-		/* Single pass: aggregate by (qname|qtype) and remember one sample
-		 * record per key for category inference. */
-		var map = {};
-		records.forEach(function(r) {
-			var q = r.questions_json && r.questions_json[0];
-			if (!q) return;
-			var key = q.name + '|' + q.qtype;
-			if (!map[key]) map[key] = {
-				name: q.name, qtype: q.qtype, count: 0, totalMs: 0,
-				cat: null, sample: r
-			};
-			map[key].count++;
-			map[key].totalMs += (r.elapsed_ms || 0);
+	function renderStats() {
+		var q = state.q.trim().toLowerCase();
+		var rows = state.rows.filter(function(r) {
+			return !q || trimDot(r.key).toLowerCase().indexOf(q) >= 0;
 		});
-		var keys = Object.keys(map);
-		keys.forEach(function(k) { map[k].cat = domainCategory(map[k].sample, null); });
-
-		/* The list response has no execution steps. Every routing category —
-		 * including 出口转内销 and 动态学习命中 — exists only in a detail
-		 * record, so enrich every domain once, not just "other" records. */
-		var idx = 0, completed = 0, active = 0, finished = false;
-		var LIMIT = 400, CONCURRENCY = 6;
-		function finishAll() {
-			if (finished) return;
-			finished = true;
-			keys.forEach(function(k) { delete map[k].sample; });
-			done(map);
-		}
-		if (!keys.length) { finishAll(); return; }
-		function worker() {
-			if (idx >= keys.length || completed >= LIMIT) {
-				if (--active === 0) finishAll();
-				return;
-			}
-			var k = keys[idx++];
-			completed++;
-			function next() { worker(); }
-			callDetail(map[k].sample.id).then(function(res) {
-				var d = parseBody(res);
-				var rec = d && d.record ? d.record : (d && d.id ? d : null);
-				if (rec && rec.steps && rec.steps.length)
-					map[k].cat = domainCategory(rec, rec.steps);
-				next();
-			}, next);
-		}
-		for (var w = 0; w < Math.min(CONCURRENCY, keys.length); w++) {
-			active++;
-			worker();
-		}
+		var table = E('table', { 'class': 'table domain-table' });
+		table.appendChild(E('tr', {}, [
+			E('th', {}, '域名'), E('th', {}, '次数'), E('th', {}, '占比'), E('th', {}, '执行路径')
+		]));
+		rows.forEach(function(r) {
+			table.appendChild(E('tr', {
+				'class': 'oxidns-clickable',
+				'click': function() { showRecordDetail({ 'qname': r.key, 'exact': true }); }
+			}, [
+				E('td', { 'class': 'domain-name' }, trimDot(r.key)),
+				E('td', {}, fmt(r.count)),
+				E('td', {}, pct((r.share || 0) * 100)),
+				E('td', { 'class': 'oxidns-hint' }, '点击查看')
+			]));
+		});
+		DOM.content(tableWrap, table);
+		summary.textContent = '共 ' + fmt(rows.length) + ' 个域名 · 采样 ' + fmt(state.sampleSize) + ' 条查询' +
+			(state.truncated ? '（已截断）' : '') + '（点击任意行查看执行路径）';
+		DOM.content(foot, []);
 	}
 
-	/* One ubus reply may not exceed 1 MiB. A full record is roughly 1-2 KB of
-	 * JSON, so 500 records already approach that and 1,000 would be dropped
-	 * before the browser ever saw them. Follow the recorder cursor in pages of
-	 * 200 instead of asking for the whole range at once. */
-	var PAGE_SIZE = 200;
-	function fetchRecords(limit) {
-		var out = [];
-		function page(cursor) {
-			return callRecords(Math.min(PAGE_SIZE, limit - out.length), cursor).then(function(res) {
-				if (res && res.ok === false)
-					throw new Error(res.code || res.message || 'request failed');
-				var d = parseBody(res);
-				if (!d || !d.records) throw new Error('no records');
-				if (d.ok === false) throw new Error(d.code || d.message || 'request failed');
-				out = out.concat(d.records);
-				if (d.next_cursor && out.length < limit)
-					return page(d.next_cursor);
-				return out;
-			});
-		}
-		return page(undefined);
+	function loadCache(append, cursor) {
+		if (state.cacheBusy) return;
+		state.cacheBusy = true;
+		if (!append) summary.textContent = '加载中…';
+		callPluginGet('cache_entries', cacheTag, '', cursor, 100, state.q.trim(),
+			state.answerIp.trim()).then(function(res) {
+			if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
+			var d = parseBody(res);
+			if (!d || d.ok === false || !d.entries) throw new Error((d && (d.code || d.message)) || 'no cache entries');
+			state.entries = append ? state.entries.concat(d.entries) : d.entries;
+			state.cursor = d.next_cursor;
+			state.total = d.total_entries != null ? d.total_entries : state.entries.length;
+			state.cacheBusy = false;
+			renderCache();
+		}).catch(function(err) {
+			state.cacheBusy = false;
+			summary.textContent = '缓存条目加载失败：' + (err && err.message ? err.message : '未知错误');
+		});
+	}
+
+	function loadStats() {
+		if (state.statsBusy) return;
+		state.statsBusy = true;
+		summary.textContent = '加载中…';
+		var range = rangeState ? rangeState.get() : { since: Date.now() - DAY_MS, until: Date.now() };
+		callStats('top_qnames', range.since, range.until, undefined, undefined, 100).then(function(res) {
+			if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
+			var d = parseBody(res);
+			if (!d) throw new Error('no top_qnames response');
+			if (d.ok === false) throw new Error(d.code || d.message || 'request failed');
+			state.rows = d.rows || [];
+			state.sampleSize = d.sample_size || 0;
+			state.truncated = !!d.sample_truncated;
+			state.statsBusy = false;
+			renderStats();
+		}).catch(function(err) {
+			state.statsBusy = false;
+			summary.textContent = '查询统计加载失败：' + (err && err.message ? err.message : '未知错误');
+		});
 	}
 
 	function load() {
-		if (state.busy) return;
-		state.busy = true;
-		summary.textContent = '加载中…';
-		var limit = parseInt(limitSel.value, 10) || 500;
-		fetchRecords(limit).then(function(records) {
-			state.total = records.length;
-			classifyRecords(records, function(map) {
-				state.rows = Object.keys(map).map(function(k) {
-					var r = map[k];
-					r.avg = r.count ? r.totalMs / r.count : 0;
-					return r;
-				});
-				state.loaded = true;
-				state.busy = false;
-				render();
+		if (state.view === 'cache') loadCache(false, undefined);
+		else loadStats();
+	}
+
+	function deleteByFilter() {
+		var q = state.q.trim(), ip = state.answerIp.trim();
+		if (!q && !ip) {
+			summary.textContent = '请先填写域名或应答 IP，再按筛选删除';
+			return;
+		}
+		var scope = '将删除缓存插件 ' + cacheTag + ' 中所有匹配';
+		if (q) scope += '域名包含「' + q + '」';
+		if (q && ip) scope += ' 且 ';
+		if (ip) scope += '应答 IP 为「' + ip + '」';
+		scope += ' 的条目（含尚未加载的条目），无法撤销。';
+		modal.confirm('按筛选删除缓存？', scope, { destructive: true }).then(function(ok) {
+			if (!ok) return;
+			summary.textContent = '删除中…';
+			callPluginMutate('cache_delete_filter', cacheTag, undefined, undefined, undefined,
+				undefined, q, ip).then(function(res) {
+				if (res && res.ok === false) throw new Error(res.code || res.message);
+				var d = parseBody(res);
+				if (!d || d.ok === false) throw new Error((d && (d.code || d.message)) || 'request failed');
+				summary.textContent = '已删除 ' + (d.deleted_entries || 0) + ' 条缓存条目';
+				loadCache(false, undefined);
+			}).catch(function(err) {
+				summary.textContent = '按筛选删除失败：' + (err && err.message ? err.message : '未知错误');
 			});
-		}).catch(function(e) {
-			state.busy = false;
-			summary.textContent = '加载失败：' + (e && e.message ? e.message : '未知错误');
 		});
 	}
 
-	catSel.addEventListener('change', function() { state.cat = catSel.value; render(); });
-	qtypeSel.addEventListener('change', function() { state.qtype = qtypeSel.value; render(); });
-	qInput.addEventListener('input', function() { state.q = qInput.value; render(); });
+	var debounceTimer = null;
+	qInput.addEventListener('input', function() {
+		state.q = qInput.value;
+		if (debounceTimer) window.clearTimeout(debounceTimer);
+		if (state.view === 'cache') {
+			debounceTimer = window.setTimeout(function() { loadCache(false, undefined); }, 300);
+		} else {
+			debounceTimer = window.setTimeout(renderStats, 100);
+		}
+	});
+	ipInput.addEventListener('input', function() {
+		state.answerIp = ipInput.value;
+		if (debounceTimer) window.clearTimeout(debounceTimer);
+		debounceTimer = window.setTimeout(function() { loadCache(false, undefined); }, 300);
+	});
+	typeSel.addEventListener('change', function() { state.type = typeSel.value; renderCache(); });
+	statusSel.addEventListener('change', function() { state.status = statusSel.value; renderCache(); });
+	expiredCb.addEventListener('change', function() { state.includeExpired = !!expiredCb.checked; renderCache(); });
+	deleteFilterBtn.addEventListener('click', deleteByFilter);
+	viewSel.addEventListener('change', function() {
+		state.view = viewSel.value;
+		var cacheView = state.view === 'cache';
+		[ ipInput, typeSel, statusSel, expiredCb, deleteFilterBtn, flushBtn ].forEach(function(node) {
+			node.style.display = cacheView ? '' : 'none';
+		});
+		load();
+	});
 	refreshBtn.addEventListener('click', load);
+	flushBtn.addEventListener('click', function() {
+		modal.confirm('清空全部缓存？', '将清空 <code>' + cacheTag + '</code> 的所有缓存条目，后续查询会重新访问上游。',
+			{ destructive: true }).then(function(ok) {
+			if (!ok) return;
+			callPluginMutate('cache_flush', cacheTag, undefined, undefined, undefined,
+				undefined, undefined, undefined).then(function(res) {
+				if (res && res.ok === false) throw new Error(res.code || res.message);
+				var d = parseBody(res);
+				if (!d || d.ok === false) throw new Error((d && (d.code || d.message)) || 'request failed');
+				loadCache(false, undefined);
+			}).catch(function(err) {
+				summary.textContent = '清空失败：' + (err && err.message ? err.message : '未知错误');
+			});
+		});
+	});
+	window.addEventListener('oxidns-range-change', function() {
+		if (state.view === 'stats') loadStats();
+	});
 
 	wrap.appendChild(filterBar);
 	wrap.appendChild(summary);
 	wrap.appendChild(tableWrap);
+	wrap.appendChild(foot);
 	load();
 	return wrap;
 }
 
+function parseCacheTag(content) {
+	var cur = '', inPlugins = false;
+	var lines = String(content || '').split('\n');
+	for (var i = 0; i < lines.length; i++) {
+		var line = lines[i];
+		if (/^[A-Za-z_][A-Za-z0-9_]*:/.test(line)) {
+			inPlugins = /^plugins:/.test(line);
+			cur = '';
+			continue;
+		}
+		if (!inPlugins) continue;
+		var m = line.match(/^\s*-\s+tag:\s*"?([A-Za-z0-9_-]+)"?/);
+		if (m) { cur = m[1]; continue; }
+		if (cur && /^\s{2,}type:\s*"?cache"?/i.test(line)) return cur;
+	}
+	return 'cache_main';
+}
+
+function fetchRange(data, range, errors) {
+	// rpc.declare() with an array `params` binds arguments by position.
+	// Passing an object here nests it under the first key, so rpcd sees
+	// kind={...} and no time window and answers invalid_query.
+	return Promise.all([
+		settled(callStats('plugins', range.since, range.until), 'plugins', errors),
+		settled(callStats('latency', range.since, range.until), 'latency', errors),
+		settled(callStats('timeseries', range.since, range.until, 'auto', 60), 'timeseries', errors),
+		settled(callStats('top_clients', range.since, range.until, undefined, undefined, 100), 'top_clients', errors),
+		settled(callStats('qtype', range.since, range.until), 'qtype', errors),
+		settled(callStats('rcode', range.since, range.until), 'rcode', errors),
+		settled(callStats('top_qnames', range.since, range.until, undefined, undefined, 100), 'top_qnames', errors)
+	]).then(function(r) {
+		data.stats = parseChannel(r[0], 'plugins', errors) || { stats: [], query_total: 0 };
+		data.latency = parseChannel(r[1], 'latency', errors) || {};
+		data.timeseries = parseChannel(r[2], 'timeseries', errors) || { points: [] };
+		data.clients = parseChannel(r[3], 'top_clients', errors) || { rows: [] };
+		data.qtype = parseChannel(r[4], 'qtype', errors) || { rows: [] };
+		data.rcode = parseChannel(r[5], 'rcode', errors) || { rows: [] };
+		data.top_qnames = parseChannel(r[6], 'top_qnames', errors) || { rows: [] };
+		data.stats.top_clients = data.clients.rows || [];
+		return data;
+	});
+}
+
 return view.extend({
 	load: function() {
-		var now = Date.now();
-		var since = now - DAY_MS;
 		var errors = [];
+		var data = { errors: errors, rangeState: makeRangeState(), cacheTag: 'cache_main' };
 		return Promise.all([
-			// rpc.declare() with an array `params` binds arguments by position.
-			// Passing an object here nests it under the first key, so rpcd sees
-			// kind={...} and no time window and answers invalid_query.
-			settled(callStats('plugins', since, now), 'plugins', errors),
-			settled(callStats('latency', since, now), 'latency', errors),
-			settled(callStats('timeseries', since, now, 'auto', 60), 'timeseries', errors),
-			settled(callStats('top_clients', since, now, undefined, undefined, 100), 'top_clients', errors),
+			fetchRange(data, data.rangeState.get(), errors),
 			settled(callSnapshot({}), 'metrics', errors),
-			settled(callStatus(), 'status', errors)
+			settled(callStatus(), 'status', errors),
+			settled(callConfigRead(), 'config', errors)
 		]).then(function(r) {
-			return {
-				stats: parseChannel(r[0], 'plugins', errors) || { stats: [], query_total: 0 },
-				latency: parseChannel(r[1], 'latency', errors) || {},
-				timeseries: parseChannel(r[2], 'timeseries', errors) || { points: [] },
-				clients: parseChannel(r[3], 'top_clients', errors) || { rows: [] },
-				metrics: parsePrometheusReply(r[4]),
-				system: (r[5] && typeof r[5] == 'object' ? r[5] : {}),
-				errors: errors
-			};
+			data.metrics = parsePrometheusReply(r[1]);
+			data.system = (r[2] && typeof r[2] == 'object' ? r[2] : {});
+			var cfg = r[3] && r[3].ok !== false ? r[3] : null;
+			if (cfg && cfg.content) data.cacheTag = parseCacheTag(cfg.content);
+			data.rangeState.cacheTag = data.cacheTag;
+			return data;
 		});
 	},
 	render: function(data) {
-		data.stats.top_clients = data.clients.rows || [];
-		var banner = errorBanner(data.errors || []);
 		var catalogueState = { expanded: false };
-		/* 上游、缓存、健康已并入概览页：标签只保留概览、域名、全部指标。 */
+		var overviewHost = E('div', {});
+		function renderOverview() {
+			DOM.content(overviewHost, buildOverview(data.stats, data.metrics, data.system,
+				data.latency, data.timeseries, {
+					rangePanel: buildRangePanel(data.rangeState, data, onRange)
+				}));
+		}
+		var bannerHost = E('div', {});
+		function onRange(key) {
+			data.rangeState.key = key;
+			var errors = [];
+			fetchRange(data, data.rangeState.get(), errors).then(function() {
+				data.errors = errors;
+				DOM.content(bannerHost, errorBanner(data.errors || []) || '');
+				renderOverview();
+				window.dispatchEvent(new CustomEvent('oxidns-range-change'));
+			});
+		}
+		renderOverview();
+		DOM.content(bannerHost, errorBanner(data.errors || []) || '');
+
+		/* A filter may be requested before the lazily rendered Records tab
+		 * exists. Keep it in shared state, then let the panel apply it on
+		 * first render (and again for later clicks via the window event). */
+		var recordFilter = { qname: '', client: '' };
+		window.addEventListener('oxidns-record-filter', function(ev) {
+			var f = (ev && ev.detail) || {};
+			if (f.qname != null) recordFilter.qname = f.qname;
+			if (f.client != null) recordFilter.client = f.client;
+		});
+
 		var content = tabs.build([
-			{ id: 'overview', title: _('Overview'), render: function() {
-				return buildOverview(data.stats, data.metrics, data.system, data.latency, data.timeseries);
+			{ id: 'overview', title: _('Overview'), render: function() { return overviewHost; } },
+			{ id: 'records', title: _('Records'), render: function() {
+				return recordsPanel.render({
+					'filter': recordFilter,
+					'openDetail': function(id) { showRecordDetail({ 'id': id }); },
+					'addRule': function(name) { pluginsPanel.addRuleDialog(name); }
+				});
 			} },
-			{ id: 'domains', title: _('Domains'), render: function() { return buildDomainPanel(); } },
+			{ id: 'domains', title: _('Domains'), render: function() { return buildDomainPanel(data.rangeState); } },
+			{ id: 'query', title: _('Query'), render: function() { return queryPanel.render(); } },
+			{ id: 'plugins', title: _('Plugins'), render: function() { return pluginsPanel.render(); } },
 			{ id: 'all-metrics', title: _('All Metrics'), render: function() {
 				return buildAllMetrics(data.metrics, catalogueState);
 			} }
 		]);
-		return banner ? E('div', {}, [ banner, content ]) : content;
+		return E('div', {}, [ bannerHost, content ]);
 	},
 	handleSaveApply: null,
 	handleSave: null,

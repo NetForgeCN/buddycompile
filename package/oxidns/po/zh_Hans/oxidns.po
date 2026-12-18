@@ -718,6 +718,9 @@ msgstr "并发管线探测"
 msgid "Plugin"
 msgstr "插件"
 
+msgid "Plugins"
+msgstr "插件"
+
 msgid "Port"
 msgstr "端口"
 
@@ -801,6 +804,9 @@ msgstr "从 config.yaml 读取转发上游并逐个直接查询。"
 
 msgid "Recommendation"
 msgstr "建议"
+
+msgid "Records"
+msgstr "解析记录"
 
 msgid "Redirect LAN DNS requests on port 53 (TCP and UDP, IPv4 and IPv6) to the local OxiDNS DNS listener."
 msgstr "将局域网 53 端口的 DNS 请求（TCP 和 UDP、IPv4 和 IPv6）重定向到本机 OxiDNS 监听地址。"

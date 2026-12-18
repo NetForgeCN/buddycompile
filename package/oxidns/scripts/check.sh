@@ -183,8 +183,25 @@ fi
 # [Metrics] blocked totals must survive a missing recorder row, and the
 # outbound2cn stage must outrank the earlier abroad log in domain filtering.
 grep -q 'blackhole_block_total' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q "\[ 'outbound2cn', 'log_outbound2cn' \]" htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'callDetail(map\[k\].sample.id)' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q "'log_outbound2cn': '出口转内销'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'callDetail(id)' htdocs/luci-static/resources/view/oxidns/metrics.js
+# [DNS analysis tabs] records/query must stay server-driven and connected to
+# the detail drawer and runtime rule action; no per-row detail N+1.
+grep -q "id: 'records'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q "id: 'query'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'recordsPanel.render' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'queryPanel.render' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'oxidns-record-filter' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'addRuleDialog' htdocs/luci-static/resources/view/oxidns/parts/plugins.js
+grep -q 'failureRate' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'function downloadCsv' htdocs/luci-static/resources/view/oxidns/parts/records.js
+grep -q 'callCoreProbe' htdocs/luci-static/resources/view/oxidns/parts/query.js
+# [Cache filter delete] browser sends only whitelisted fields; rpcd builds the
+# filter body and rejects empty selections before reaching the core.
+grep -q 'cache_delete_filter' root/usr/libexec/rpcd/luci.oxidns
+grep -q 'missing_filter' root/usr/libexec/rpcd/luci.oxidns
+grep -q 'answer_ip' root/usr/libexec/rpcd/luci.oxidns
+grep -q 'cache_delete_filter' htdocs/luci-static/resources/view/oxidns/metrics.js
 # [Metrics catalogue] last tab must reuse the Prometheus snapshot only, mark
 # families already shown on earlier tabs, and keep system basics collapsed.
 grep -q 'function buildAllMetrics' htdocs/luci-static/resources/view/oxidns/metrics.js
@@ -2201,6 +2218,37 @@ for TOKEN_CSS in '--ox-canvas:#0b1220' '--ox-oxy:#3dd9c4' '--ox-warm:#f6a45b' \
 		echo "styles.js lost design-system token: $TOKEN_CSS" >&2
 		exit 1
 	}
+done
+
+# Runtime plugin control + server-driven domains views (v1.8.1-perf).
+RPCD='root/usr/libexec/rpcd/luci.oxidns'
+ACL='root/usr/share/rpcd/acl.d/luci-app-oxidns.json'
+for TOKEN in '"plugin_api_get"' '"plugin_api_mutate"' 'emit_plugin_api()' \
+	'metrics_core_req()'; do
+	grep -qF "$TOKEN" "$RPCD" || { echo "rpcd lost runtime plugin API: $TOKEN" >&2; exit 1; }
+done
+for METHOD in plugin_api_get plugin_api_mutate; do
+	grep -qF "\"$METHOD\"" "$ACL" || { echo "ACL missing $METHOD" >&2; exit 1; }
+done
+python3 -m json.tool "$ACL" >/dev/null || { echo "ACL JSON invalid" >&2; exit 1; }
+
+# The domains tab must stay single-request per view: cache_entries by default,
+# top_qnames for stats. The old 400-detail N+1 classifier must never return.
+for TOKEN in "callPluginGet('cache_entries'" "callStats('top_qnames'" \
+	'function showRecordDetail(' "'执行路径 ('" 'oxidns-steps'; do
+	grep -qF "$TOKEN" "$METRICS" || { echo "metrics.js missing fast-view contract: $TOKEN" >&2; exit 1; }
+done
+if grep -qE 'LIMIT = 400|CONCURRENCY = 6|classifyRecords' "$METRICS"; then
+	echo "metrics.js regressed to per-domain detail N+1" >&2
+	exit 1
+fi
+PLUGINS_JS='htdocs/luci-static/resources/view/oxidns/parts/plugins.js'
+[ -f "$PLUGINS_JS" ] || { echo "missing plugins runtime panel" >&2; exit 1; }
+for TOKEN in 'plugin_api_get' 'plugin_api_mutate' 'cron_run' 'cache_flush' 'rules_clear'; do
+	grep -qF "$TOKEN" "$PLUGINS_JS" || { echo "plugins.js missing $TOKEN" >&2; exit 1; }
+done
+for JS in "$METRICS" "$PLUGINS_JS" "$STYLES"; do
+	node --check "$JS" || { echo "JS syntax error: $JS" >&2; exit 1; }
 done
 
 # The shell guards above run unconditionally. If node was absent, report that
