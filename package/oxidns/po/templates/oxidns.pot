@@ -521,8 +521,6 @@ msgstr ""
 msgid "Health"
 msgstr ""
 
-msgid "Health & control"
-msgstr ""
 
 msgid "Health check"
 msgstr ""
@@ -851,8 +849,6 @@ msgstr ""
 msgid "Probed %s upstreams with the core (%s / %s)."
 msgstr ""
 
-msgid "Probes & logs"
-msgstr ""
 
 msgid "Probing upstreams..."
 msgstr ""
@@ -986,8 +982,6 @@ msgstr ""
 msgid "Root-only file"
 msgstr ""
 
-msgid "Rules & core"
-msgstr ""
 
 msgid "Rules were written, but the firewall reload failed. The rules take effect on the next firewall reload or reboot."
 msgstr ""
@@ -1313,8 +1307,6 @@ msgstr ""
 msgid "Timed out with dial_addr %s; retried without the pinned IP."
 msgstr ""
 
-msgid "Traffic & domains"
-msgstr ""
 
 msgid "Type"
 msgstr ""
@@ -1448,8 +1440,6 @@ msgstr ""
 msgid "Working directory"
 msgstr ""
 
-msgid "Workspace navigation"
-msgstr ""
 
 msgid "Write to system log"
 msgstr ""

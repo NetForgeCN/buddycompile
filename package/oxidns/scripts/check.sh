@@ -186,17 +186,22 @@ fi
 grep -q 'blackhole_block_total' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q "'log_outbound2cn': '出口转内销'" htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'callDetail(id)' htdocs/luci-static/resources/view/oxidns/metrics.js
-# [DNS analysis tabs] records/query must stay server-driven and connected to
-# the detail drawer and runtime rule action; no per-row detail N+1.
+# [DNS analysis tabs] records stay server-driven and connected to the detail
+# drawer and runtime rule action; no per-row detail N+1. The former standalone
+# "query" tab duplicated the diagnostics core probe and is now a plugins tab.
 grep -q "id: 'records'" htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q "id: 'query'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q "id: 'plugins'" htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'recordsPanel.render' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'queryPanel.render' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'pluginsPanel.render' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'oxidns-record-filter' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'addRuleDialog' htdocs/luci-static/resources/view/oxidns/parts/plugins.js
 grep -q 'failureRate' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'function downloadCsv' htdocs/luci-static/resources/view/oxidns/parts/records.js
-grep -q 'callCoreProbe' htdocs/luci-static/resources/view/oxidns/parts/query.js
+# On-demand domain split markers: a clicked domain loads exactly one sample
+# record; the table itself never fans out detail requests.
+grep -q 'function loadDomainSample' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'function routingSteps' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'core_probe' root/usr/libexec/rpcd/luci.oxidns
 # [Cache filter delete] browser sends only whitelisted fields; rpcd builds the
 # filter body and rejects empty selections before reaching the core.
 grep -q 'cache_delete_filter' root/usr/libexec/rpcd/luci.oxidns
@@ -2245,9 +2250,16 @@ if grep -qE 'LIMIT = 400|CONCURRENCY = 6|classifyRecords' "$METRICS"; then
 fi
 PLUGINS_JS='htdocs/luci-static/resources/view/oxidns/parts/plugins.js'
 [ -f "$PLUGINS_JS" ] || { echo "missing plugins runtime panel" >&2; exit 1; }
-for TOKEN in 'plugin_api_get' 'plugin_api_mutate' 'cron_run' 'cache_flush' 'rules_clear'; do
+for TOKEN in 'plugin_api_get' 'plugin_api_mutate' 'cron_run' 'rules_clear'; do
 	grep -qF "$TOKEN" "$PLUGINS_JS" || { echo "plugins.js missing $TOKEN" >&2; exit 1; }
 done
+# Cache clearing lives in one place only: the Domains > Cache view. The plugin
+# runtime panel must not duplicate a second clear-cache entry point.
+grep -qF 'cache_flush' "$METRICS"
+if grep -qF "confirmMutate('清空全部缓存？'" "$PLUGINS_JS"; then
+	echo "plugins.js still duplicates the cache-clear action" >&2
+	exit 1
+fi
 for JS in "$METRICS" "$PLUGINS_JS" "$STYLES"; do
 	node --check "$JS" || { echo "JS syntax error: $JS" >&2; exit 1; }
 done
@@ -2258,11 +2270,17 @@ done
 # workspace key, and the shell must expose all four workspaces.
 SHELL='htdocs/luci-static/resources/view/oxidns/shell.js'
 test -s "$SHELL" || { echo "missing unified shell module" >&2; exit 1; }
-for TOK in 'function wrap(active, content)' 'function buildNav(active)' \
+for TOK in 'function wrap(active, content)' \
 	'function buildStatusStrip()' 'function refreshStatus()' \
 	'view.oxidns.styles as styles'; do
 	grep -qF "$TOK" "$SHELL" || { echo "shell.js missing contract: $TOK" >&2; exit 1; }
 done
+# Single navigation: the shell must NOT render a second workspace bar that
+# duplicates the LuCI side menu.
+if grep -qF 'buildNav(' "$SHELL" || grep -qF 'ox-shell-nav' "$SHELL"; then
+	echo "shell.js still renders a duplicate workspace navigation" >&2
+	exit 1
+fi
 for WS in overview metrics logs config; do
 	grep -qF "key: '$WS'" "$SHELL" || { echo "shell.js missing workspace: $WS" >&2; exit 1; }
 done
@@ -2274,7 +2292,7 @@ for PAIR in 'overview.js:overview' 'config.js:config' 'logs.js:logs' 'metrics.js
 	grep -qF "shell.wrap('$KEY'" "$VIEW" || { echo "$FILE missing shell.wrap('$KEY')" >&2; exit 1; }
 done
 # Shell styles must be present and scoped under the design-system root.
-for CSS in '.oxidns-ui .ox-shell{' '.oxidns-ui .ox-shell-nav{' \
+for CSS in '.oxidns-ui .ox-shell{' \
 	'.oxidns-ui .ox-shell-status-pill{' '.oxidns-ui .ox-shell-footer{'; do
 	grep -qF "$CSS" "$STYLES" || { echo "styles.js lost shell CSS: $CSS" >&2; exit 1; }
 done

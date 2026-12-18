@@ -20,13 +20,13 @@ var callStatus = rpc.declare({
 	expect: {}
 });
 
-/* Stable workspace catalogue. href targets the real LuCI routes so browser
- * history, bookmarks and ACLs keep working. activeKey selects the highlight. */
+/* Workspace labels used by the brand bar to show the current location.
+ * Navigation itself lives only in the LuCI side menu — no duplicate bar. */
 var WORKSPACES = [
-	{ key: 'overview', title: _('Dashboard'), desc: _('Health & control'), href: 'admin/services/oxidns/overview', glyph: '\u25C8' },
-	{ key: 'metrics',  title: _('Insights'),  desc: _('Traffic & domains'), href: 'admin/services/oxidns/metrics',  glyph: '\u25CE' },
-	{ key: 'logs',     title: _('Diagnostics'), desc: _('Probes & logs'), href: 'admin/services/oxidns/logs', glyph: '\u25C7' },
-	{ key: 'config',   title: _('Setup'),     desc: _('Rules & core'), href: 'admin/services/oxidns/config',   glyph: '\u25A6' }
+	{ key: 'overview', title: _('Dashboard') },
+	{ key: 'metrics',  title: _('Insights') },
+	{ key: 'logs',     title: _('Diagnostics') },
+	{ key: 'config',   title: _('Setup') }
 ];
 
 function workspaceByKey(key) {
@@ -104,27 +104,6 @@ function buildBrand(active) {
 	]);
 }
 
-/* ---- workspace navigation -------------------------------------------- */
-
-function buildNav(active) {
-	var items = WORKSPACES.map(function(ws) {
-		var on = ws.key === active;
-		return E('a', {
-			'class': 'ox-shell-nav-item' + (on ? ' active' : ''),
-			'href': L.url(ws.href),
-			'data-workspace': ws.key
-		}, [
-			E('span', { 'class': 'ox-shell-nav-glyph' }, ws.glyph),
-			E('span', { 'class': 'ox-shell-nav-copy' }, [
-				E('b', {}, ws.title),
-				E('small', {}, ws.desc)
-			])
-		]);
-	});
-
-	return E('nav', { 'class': 'ox-shell-nav', 'aria-label': _('Workspace navigation') }, items);
-}
-
 /* ---- global status strip --------------------------------------------- */
 
 function buildStatusStrip() {
@@ -199,9 +178,11 @@ function wrap(active, content) {
 	styles.inject();
 
 	var nodes = Array.isArray(content) ? content : [ content ];
+	/* Navigation lives in one place only: the LuCI side menu. The shell used
+	 * to render a second four-item workspace bar that duplicated those exact
+	 * routes; it is gone so there is a single, unambiguous navigation. */
 	var shell = E('div', { 'class': 'ox-shell' }, [
 		E('header', { 'class': 'ox-shell-top' }, [ buildBrand(active), buildStatusStrip() ]),
-		buildNav(active),
 		E('main', { 'class': 'ox-shell-main' }, nodes),
 		buildFooter()
 	]);

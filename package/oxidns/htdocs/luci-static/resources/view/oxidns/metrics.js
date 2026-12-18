@@ -7,7 +7,6 @@
 'require view.oxidns.modal as modal';
 'require view.oxidns.parts.plugins as pluginsPanel';
 'require view.oxidns.parts.records as recordsPanel';
-'require view.oxidns.parts.query as queryPanel';
 
 /*
  * OxiDNS metrics dashboard.
@@ -311,6 +310,45 @@ function rrSection(title, list) {
 	]);
 }
 
+/* Render the ordered routing path for one record. Shared by the detail
+ * drawer and the inline "domain split marker" expander so the two stay in
+ * sync. Each step is one plugin/route the query passed through. */
+function routingSteps(rec) {
+	var steps = (rec && rec.steps) || [];
+	var path = E('ol', { 'class': 'oxidns-steps' });
+	steps.forEach(function(s) {
+		var outcome = String(s.outcome || '');
+		var cls = /match|true|hit|executed|accept|pass/i.test(outcome) ? 'step-hit' :
+			(/false|miss|skip|drop|reject|error/i.test(outcome) ? 'step-miss' : '');
+		path.appendChild(E('li', { 'class': cls }, [
+			E('span', { 'class': 'oxidns-step-seq' },
+				String(s.sequence_tag || '') + (s.node_index != null ? '[' + s.node_index + ']' : '')),
+			E('span', { 'class': 'badge-neutral' }, s.kind || ''),
+			s.tag ? E('span', { 'class': 'oxidns-step-tag' }, s.tag) : null,
+			E('span', { 'class': 'oxidns-step-outcome' }, outcome)
+		]));
+	});
+	return steps.length ? path : null;
+}
+
+/* Load one representative record for a domain (on demand) and hand it back.
+ * Used when a domain row is expanded to reveal its split markers. */
+function loadDomainSample(qname) {
+	var params = [ 1, undefined, qname || '', undefined, undefined, undefined,
+		qname || '', undefined ];
+	return callRecords.apply(null, params).then(function(res) {
+		if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
+		var d = parseBody(res);
+		if (!d || d.ok === false || !d.records || !d.records.length)
+			throw new Error('未找到该域名的查询记录');
+		return callDetail(d.records[0].id).then(function(r2) {
+			if (r2 && r2.ok === false) throw new Error(r2.code || r2.message || 'request failed');
+			var body = parseBody(r2);
+			return body && body.record ? body.record : (body && body.id ? body : d.records[0]);
+		});
+	});
+}
+
 function showRecordDetail(opts) {
 	opts = opts || {};
 	var name = trimDot(opts.qname);
@@ -348,23 +386,10 @@ function showRecordDetail(opts) {
 			if (sec) kids.push(sec);
 		});
 
-		var steps = rec.steps || [];
-		var path = E('ol', { 'class': 'oxidns-steps' });
-		steps.forEach(function(s) {
-			var outcome = String(s.outcome || '');
-			var cls = /match|true|hit|executed|accept|pass/i.test(outcome) ? 'step-hit' :
-				(/false|miss|skip|drop|reject|error/i.test(outcome) ? 'step-miss' : '');
-			path.appendChild(E('li', { 'class': cls }, [
-				E('span', { 'class': 'oxidns-step-seq' },
-					String(s.sequence_tag || '') + (s.node_index != null ? '[' + s.node_index + ']' : '')),
-				E('span', { 'class': 'badge-neutral' }, s.kind || ''),
-				s.tag ? E('span', { 'class': 'oxidns-step-tag' }, s.tag) : null,
-				E('span', { 'class': 'oxidns-step-outcome' }, outcome)
-			]));
-		});
-		if (steps.length)
+		var path = routingSteps(rec);
+		if (path)
 			kids.push(E('div', { 'class': 'oxidns-detail-section' }, [
-				E('div', { 'class': 'metric-panel-title' }, '执行路径 (' + steps.length + ')'), path
+				E('div', { 'class': 'metric-panel-title' }, '执行路径 (' + ((rec.steps || []).length) + ')'), path
 			]));
 		else
 			kids.push(E('div', { 'class': 'metric-note' }, '该记录未附带执行路径'));
@@ -1201,24 +1226,66 @@ function buildDomainPanel(rangeState) {
 		var rows = state.rows.filter(function(r) {
 			return !q || trimDot(r.key).toLowerCase().indexOf(q) >= 0;
 		});
-		var table = E('table', { 'class': 'table domain-table' });
+		var table = E('table', { 'class': 'table domain-table ox-split-table' });
 		table.appendChild(E('tr', {}, [
-			E('th', {}, '域名'), E('th', {}, '次数'), E('th', {}, '占比'), E('th', {}, '执行路径')
+			E('th', {}, '域名'), E('th', {}, '次数'), E('th', {}, '占比'), E('th', {}, '分流标记')
 		]));
 		rows.forEach(function(r) {
-			table.appendChild(E('tr', {
-				'class': 'oxidns-clickable',
-				'click': function() { showRecordDetail({ 'qname': r.key, 'exact': true }); }
+			var detailTr = E('tr', { 'class': 'ox-split-detail-row' });
+			var open = false;
+			var loaded = false;
+			var chev = E('span', { 'class': 'ox-split-chev' }, '\u25B8');
+			var row = E('tr', {
+				'class': 'oxidns-clickable ox-split-row',
+				'click': function() {
+					open = !open;
+					chev.textContent = open ? '\u25BE' : '\u25B8';
+					row.classList.toggle('open', open);
+					if (!open) {
+						DOM.content(detailTr, []);
+						return;
+					}
+					/* 按需加载：只有被点开的域名才请求它的一条样例记录，
+					 * 绝不为整张表批量刷新分流类别。 */
+					DOM.content(detailTr, E('td', { 'colspan': '4', 'class': 'ox-split-detail' },
+						E('div', { 'class': 'metric-note' }, '加载分流标记…')));
+					if (loaded) {
+						paintDetail(r.cachedRecord);
+						return;
+					}
+					loadDomainSample(r.key).then(function(rec) {
+						loaded = true;
+						r.cachedRecord = rec;
+						if (open) paintDetail(rec);
+					}).catch(function(err) {
+						if (open)
+							DOM.content(detailTr, E('td', { 'colspan': '4', 'class': 'ox-split-detail' },
+								E('div', { 'class': 'alert-message error' },
+									'分流标记加载失败：' + (err && err.message ? err.message : '未知错误'))));
+					});
+				}
 			}, [
-				E('td', { 'class': 'domain-name' }, trimDot(r.key)),
+				E('td', { 'class': 'domain-name' }, [ chev, ' ', trimDot(r.key) ]),
 				E('td', {}, fmt(r.count)),
 				E('td', {}, pct((r.share || 0) * 100)),
-				E('td', { 'class': 'oxidns-hint' }, '点击查看')
-			]));
+				E('td', { 'class': 'oxidns-hint' }, '点击展开')
+			]);
+			function paintDetail(rec) {
+				var path = routingSteps(rec);
+				var kids = [ E('div', { 'class': 'metric-panel-title' },
+					'分流标记 · ' + trimDot(r.key)) ];
+				if (path)
+					kids.push(path);
+				else
+					kids.push(E('div', { 'class': 'metric-note' }, '该域名最近的查询未附带分流路径'));
+				DOM.content(detailTr, E('td', { 'colspan': '4', 'class': 'ox-split-detail' }, kids));
+			}
+			table.appendChild(row);
+			table.appendChild(detailTr);
 		});
 		DOM.content(tableWrap, table);
 		summary.textContent = '共 ' + fmt(rows.length) + ' 个域名 · 采样 ' + fmt(state.sampleSize) + ' 条查询' +
-			(state.truncated ? '（已截断）' : '') + '（点击任意行查看执行路径）';
+			(state.truncated ? '（已截断）' : '') + '（点击域名按需展开分流标记）';
 		DOM.content(foot, []);
 	}
 
@@ -1376,7 +1443,9 @@ function buildAnalysis(opts) {
 		buttons.forEach(function(b) { b.classList.toggle('on', b.getAttribute('data-seg') === id); });
 		if (id === 'records') {
 			domain.style.display = 'none';
-			recordsHost.style.display = '';
+			/* CSS hides .ox-analysis-records by default; an empty inline
+			 * value falls back to that rule, so set an explicit value. */
+			recordsHost.style.display = 'block';
 			if (!recordsHost.firstChild)
 				DOM.content(recordsHost, recordsPanel.render({
 					'filter': opts.filter,
@@ -1407,12 +1476,11 @@ function buildAnalysis(opts) {
 	return host;
 }
 
-function buildDiagnostics() {
+/* 运行时插件控制单独成页。原来的「查询」主动探测与「诊断」里的
+ * 内核完整探测是同一个 core_probe 后端功能，已合并到诊断页一处，
+ * 这里不再重复提供第二套探测 UI。 */
+function buildPlugins() {
 	return E('div', { 'class': 'ox-diagnostics' }, [
-		E('div', { 'class': 'metric-panel' }, [
-			E('div', { 'class': 'metric-panel-title' }, _('Query')),
-			queryPanel.render()
-		]),
 		E('div', { 'class': 'metric-panel' }, [
 			E('div', { 'class': 'metric-panel-title' }, _('Plugins')),
 			pluginsPanel.render()
@@ -1527,8 +1595,8 @@ return view.extend({
 			{ id: 'domains', title: _('Domains'), hashes: [ 'records' ], render: function() {
 				return buildAnalysis(analysisOpts);
 			} },
-			{ id: 'query', title: _('Query'), hashes: [ 'plugins' ], render: function() {
-				return buildDiagnostics();
+			{ id: 'plugins', title: _('Plugins'), hashes: [ 'query', 'plugins' ], render: function() {
+				return buildPlugins();
 			} },
 			{ id: 'all-metrics', title: _('All Metrics'), render: function() {
 				return buildAllMetrics(data.metrics, catalogueState);
