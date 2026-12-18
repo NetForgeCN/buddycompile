@@ -51,13 +51,57 @@ PREFLUSH_TTL_FRAC="${WK_PREFLUSH_FRAC:-80}"  # refresh when remaining TTL <= 80%
 LAZY_TTL="${WK_LAZY_TTL:-}"               # empty = detect from config.yaml
 # Health probes are configurable so restricted networks are not misjudged.
 HEALTH_TCP_URL="${WK_HEALTH_TCP_URL:-https://cp.cloudflare.com/generate_204}"
-HEALTH_UDP_TARGETS="${WK_HEALTH_UDP_TARGETS:-1.1.1.1 8.8.8.8}"
+# Every health target is operator-overridable. Space-separated lists: TCP
+# passes when any URL answers, UDP when any resolver answers. An explicitly
+# empty list disables that check (counted as passed), and the defaults can be
+# replaced wholesale (e.g. a self-hosted probe or a domestic resolver).
+HEALTH_TCP_URLS="${WK_HEALTH_TCP_URLS-$HEALTH_TCP_URL}"
+HEALTH_UDP_TARGETS="${WK_HEALTH_UDP_TARGETS-1.1.1.1 8.8.8.8}"
 HEALTH_UDP_NAME="${WK_HEALTH_UDP_NAME:-dns.google}"
 HEALTH_PROBE_NAME="${WK_HEALTH_PROBE_NAME:-oxidns-health.invalid}"
-case "$HEAT_HISTORY_DAYS" in ''|*[!0-9]*) HEAT_HISTORY_DAYS=30 ;; esac
+wk_valid_hostport() {  # host:port or [ipv6]:port
+	wvh_hp="$1"
+	case "$wvh_hp" in
+		\[*\]:*)
+			wvh_port="${wvh_hp##*:}"
+			wvh_inner="${wvh_hp%:*}"
+			wvh_inner="${wvh_inner#\[}"
+			wvh_inner="${wvh_inner%\]}"
+			case "$wvh_inner" in ''|*[!0-9A-Fa-f:.]*) return 1 ;; esac
+			case "$wvh_port" in ''|*[!0-9]*) return 1 ;; esac
+			return 0
+			;;
+	esac
+	case "$wvh_hp" in
+		''|*[!A-Za-z0-9._:-]*) return 1 ;;
+	esac
+	return 0
+}
+
+sanitize_wk_int() {  # $1 value, $2 default, $3 min, $4 max
+	swi_val="$1"; swi_def="$2"; swi_min="$3"; swi_max="$4"
+	case "$swi_val" in ''|*[!0-9]*) swi_val="$swi_def" ;; esac
+	[ "$swi_val" -ge "$swi_min" ] 2>/dev/null || swi_val="$swi_min"
+	[ "$swi_val" -le "$swi_max" ] 2>/dev/null || swi_val="$swi_max"
+	printf '%s' "$swi_val"
+}
+PROMOTE_HOT_DAYS="$(sanitize_wk_int "$PROMOTE_HOT_DAYS" 3 1 365)"
+EXPIRE_COLD_DAYS="$(sanitize_wk_int "$EXPIRE_COLD_DAYS" 15 1 365)"
+HEAT_WINDOW="$(sanitize_wk_int "$HEAT_WINDOW" 1800 60 86400)"
+DISCOVER_LIMIT="$(sanitize_wk_int "$DISCOVER_LIMIT" 0 0 100000)"
+HEAT_MIN="$(sanitize_wk_int "$HEAT_MIN" 3 1 100000)"
+QUERY_TIMEOUT="$(sanitize_wk_int "$QUERY_TIMEOUT" 2 1 30)"
+QUERY_RETRIES="$(sanitize_wk_int "$QUERY_RETRIES" 1 0 5)"
+WORKERS="$(sanitize_wk_int "$WORKERS" 4 1 32)"
+INTERVAL="$(sanitize_wk_int "$INTERVAL" 300 5 86400)"
+HEAT_HISTORY_DAYS="$(sanitize_wk_int "$HEAT_HISTORY_DAYS" 30 1 3650)"
 [ "$HEAT_HISTORY_DAYS" -ge "$PROMOTE_HOT_DAYS" ] || HEAT_HISTORY_DAYS="$PROMOTE_HOT_DAYS"
-case "$PREFLUSH_TTL_FRAC" in ''|*[!0-9]*) PREFLUSH_TTL_FRAC=80 ;; esac
-[ "$PREFLUSH_TTL_FRAC" -ge 1 ] && [ "$PREFLUSH_TTL_FRAC" -le 99 ] || PREFLUSH_TTL_FRAC=80
+PREFLUSH_TTL_FRAC="$(sanitize_wk_int "$PREFLUSH_TTL_FRAC" 80 1 99)"
+case "$LISTENER_PORT" in ''|*[!0-9]*) LISTENER_PORT="" ;; esac
+if [ -n "$LISTENER_PORT" ]; then
+	[ "$LISTENER_PORT" -ge 1 ] && [ "$LISTENER_PORT" -le 65535 ] || LISTENER_PORT=""
+fi
+case "$LAZY_TTL" in ''|*[!0-9]*) LAZY_TTL="" ;; esac
 
 log() { logger -t oxidns-wk "${1:-}" 2>/dev/null || printf '%s\n' "${1:-}"; }
 
@@ -90,9 +134,19 @@ detect_lazy_ttl() {
 	[ -n "$LAZY_TTL" ] && { printf '%s\n' "$LAZY_TTL"; return 0; }
 	[ -r "$CONFIG_PATH" ] || return 1
 	awk '
-		/type:[[:space:]]/ { t = $NF; gsub(/"/, "", t); next }
-		t == "cache" && /lazy_cache_ttl:[[:space:]]/ {
-			v = $NF; gsub(/"/, "", v)
+		function scalar(line, key,   v) {
+			v = line
+			sub("^[[:space:]]*" key ":[[:space:]]*", "", v)
+			sub(/[[:space:]]+#.*$/, "", v)
+			sub(/[[:space:]]+$/, "", v)
+			if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+			return v
+		}
+		/^[^[:space:]#]/ { t = ""; next }
+		/^[[:space:]]*-[[:space:]]/ { t = "" }
+		/^[[:space:]]*type:[[:space:]]/ { t = scalar($0, "type"); next }
+		t == "cache" && /^[[:space:]]*lazy_cache_ttl:[[:space:]]/ {
+			v = scalar($0, "lazy_cache_ttl")
 			if (v ~ /^[0-9]+$/) { print v + 0; exit }
 		}
 	' "$CONFIG_PATH"
@@ -108,8 +162,25 @@ api_setup() {
 	# explicit WK_API_ADDR override; loopback is only the last-resort fallback.
 	if [ -z "$API_ADDR" ]; then
 		API_ADDR="$(detect_api_addr 2>/dev/null || true)"
-		[ -n "$API_ADDR" ] || API_ADDR="127.0.0.1:9199"
+		if [ -z "$API_ADDR" ]; then
+			# Never fail silently: an unparsed api block would send every
+			# recorder/cache request to a possibly wrong loopback endpoint.
+			if [ -r "$CONFIG_PATH" ]; then
+				log "warning: could not parse api.http.listen from $CONFIG_PATH; falling back to http://127.0.0.1:9199"
+			fi
+			API_ADDR="http://127.0.0.1:9199"
+		fi
 		log "api address: $API_ADDR"
+	fi
+	case "$API_ADDR" in
+		https://*) WK_API_SCHEME="https://"; WK_API_HOSTPORT="${API_ADDR#https://}" ;;
+		http://*)  WK_API_SCHEME="http://";  WK_API_HOSTPORT="${API_ADDR#http://}" ;;
+		*) WK_API_SCHEME="http://"; WK_API_HOSTPORT="$API_ADDR" ;;
+	esac
+	if wk_valid_hostport "$WK_API_HOSTPORT"; then
+		API_ADDR="$WK_API_SCHEME$WK_API_HOSTPORT"
+	else
+		API_ADDR="http://127.0.0.1:9199"
 	fi
 	# Any fixture mode short-circuits credential loading so offline tests run.
 	{ [ -n "${WK_FIXTURE_RECORDS:-}" ] || [ -n "${WK_FIXTURE_CACHE:-}" ] || [ -n "${WK_FIXTURE_DETAIL:-}" ]; } && return 0
@@ -118,10 +189,23 @@ api_setup() {
 	. "$AUTH_LIB" 2>/dev/null || return 1
 	load_api_credentials 2>/dev/null || true
 	[ "$AUTH_FILE_SAFE" = 1 ] && [ -n "$API_USER" ] && [ -n "$API_PASS" ] || return 1
-	CURL_AUTH_FILE="$(mktemp "$TMP_ROOT/wk-auth.XXXXXX" 2>/dev/null || true)"
+	# Keep the 0600 auth file inside the private state directory (0700) when
+	# possible; only fall back to TMP_ROOT if that directory is unwritable.
+	AUTH_TMP_DIR="$STATE_DIR"
+	mkdir -p "$AUTH_TMP_DIR" 2>/dev/null && chmod 700 "$AUTH_TMP_DIR" 2>/dev/null || AUTH_TMP_DIR="$TMP_ROOT"
+	CURL_AUTH_FILE="$(mktemp "$AUTH_TMP_DIR/.wk-auth.XXXXXX" 2>/dev/null || true)"
+	if [ -z "$CURL_AUTH_FILE" ] && [ "$AUTH_TMP_DIR" != "$TMP_ROOT" ]; then
+		CURL_AUTH_FILE="$(mktemp "$TMP_ROOT/wk-auth.XXXXXX" 2>/dev/null || true)"
+	fi
 	[ -n "$CURL_AUTH_FILE" ] || return 1
-	chmod 600 "$CURL_AUTH_FILE" 2>/dev/null || true
-	printf 'user = "%s:%s"\n' "$API_USER" "$API_PASS" > "$CURL_AUTH_FILE"
+	if ! chmod 600 "$CURL_AUTH_FILE" 2>/dev/null; then
+		api_cleanup; return 1
+	fi
+	API_CU="$(printf '%s' "$API_USER" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+	API_CP="$(printf '%s' "$API_PASS" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+	if ! printf 'user = "%s:%s"\n' "$API_CU" "$API_CP" > "$CURL_AUTH_FILE"; then
+		api_cleanup; return 1
+	fi
 	return 0
 }
 
@@ -139,7 +223,7 @@ api_get() {  # $1 = path with query string; writes body to stdout
 	fi
 	[ -n "$CURL_AUTH_FILE" ] || return 1
 	curl -sS -K "$CURL_AUTH_FILE" --connect-timeout 2 --max-time 8 \
-		"http://$API_ADDR$1" 2>/dev/null
+		"$API_ADDR$1" 2>/dev/null
 }
 
 # Delete one cache entry by its base64url id, forcing a cold re-resolve on the
@@ -148,17 +232,27 @@ api_get() {  # $1 = path with query string; writes body to stdout
 api_delete_entry() {  # $1 = encoded id
 	id="$1"
 	[ -n "$id" ] || return 1
-	case "$id" in */*|*' '*) return 1 ;; esac  # id is url-safe base64, guard injection
+	# Cache ids are URL-safe base64 tokens; refuse anything that could alter
+	# the request path or inject query parameters.
+	case "$id" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
 	if [ -n "${WK_DELETE_LOG:-}" ]; then
 		printf '%s\n' "$id" >> "$WK_DELETE_LOG"
 		return 0
 	fi
 	[ -n "$CURL_AUTH_FILE" ] || return 1
 	curl -sS -X DELETE -K "$CURL_AUTH_FILE" --connect-timeout 2 --max-time 8 \
-		"http://$API_ADDR/api/plugins/cache_main/entries/$id" 2>/dev/null
+		"$API_ADDR/api/plugins/cache_main/entries/$id" 2>/dev/null
 }
 
 api_cleanup() { [ -n "$CURL_AUTH_FILE" ] && rm -f "$CURL_AUTH_FILE" 2>/dev/null; CURL_AUTH_FILE=""; }
+
+# Never leave the 0600 Basic Auth file behind when the keeper exits, is
+# signalled, or an unexpected command triggers shell exit. api_cleanup is
+# idempotent so explicit calls mid-cycle and the EXIT trap can both run.
+trap 'api_cleanup' EXIT
+trap 'api_cleanup; exit 129' HUP
+trap 'api_cleanup; exit 130' INT
+trap 'api_cleanup; exit 143' TERM
 
 # Resolve the management API address from the core's own config. OxiDNS binds
 # api.http.listen to whatever the deployment chooses — loopback on the stock
@@ -168,24 +262,63 @@ api_cleanup() { [ -n "$CURL_AUTH_FILE" ] && rm -f "$CURL_AUTH_FILE" 2>/dev/null;
 # reports "partial snapshot" forever. Detect once, fall back to loopback.
 detect_api_addr() {
 	[ -r "$CONFIG_PATH" ] || return 1
-	awk '
+	# Only the top-level api: block counts. Any other top-level key ends the
+	# block, so a listen: nested elsewhere after api: cannot be misread.
+	WK_RAW_ADDR="$(awk '
 		{ line=$0; sub(/#.*/, "", line) }
-		line ~ /^[[:space:]]*api:[[:space:]]*$/ { inapi=1; next }
-		inapi && line ~ /listen:[[:space:]]/ {
+		/^[^[:space:]#]/ && line !~ /^api:[[:space:]]*$/ { if (seen) exit; next }
+		line ~ /^api:[[:space:]]*$/ { seen=1; inapi=1; next }
+		inapi && line ~ /^[[:space:]]+listen:[[:space:]]/ {
 			v=line; sub(/^.*listen:[[:space:]]*/, "", v)
 			gsub(/["\047]/, "", v)
 			if (v ~ /:[0-9]+$/) { print v; exit }
 		}
-		inapi && line ~ /^[[:space:]]*plugins:/ { exit }
-	' "$CONFIG_PATH"
+	' "$CONFIG_PATH")"
+	[ -n "$WK_RAW_ADDR" ] || return 1
+	# Mirror rpcd core_api_base_url(): keep an explicit scheme, otherwise use
+	# api.http.ssl from config.yaml, and map wildcard binds to loopback.
+	WK_SCHEME=""
+	case "$WK_RAW_ADDR" in
+		https://*) WK_SCHEME="https"; WK_RAW_ADDR="${WK_RAW_ADDR#https://}" ;;
+		http://*)  WK_SCHEME="http";  WK_RAW_ADDR="${WK_RAW_ADDR#http://}" ;;
+	esac
+	if [ -z "$WK_SCHEME" ]; then
+		if awk '
+			/^[^[:space:]#]/ { top = $0; sub(/:.*/, "", top); second = ""; next }
+			top == "api" && /^[[:space:]]+http:[[:space:]]*[^[:space:]#]/ { second = "short"; next }
+			top == "api" && /^[[:space:]]+http:[[:space:]]*$/ { second = "http"; next }
+			top == "api" && second == "http" && /^[[:space:]]+ssl:/ { found = 1; exit }
+			END { exit found ? 0 : 1 }
+		' "$CONFIG_PATH" 2>/dev/null; then
+			WK_SCHEME="https"
+		else
+			WK_SCHEME="http"
+		fi
+	fi
+	WK_RAW_ADDR="${WK_RAW_ADDR%/}"
+	case "$WK_RAW_ADDR" in
+		:*|0.0.0.0:*|'[::]:'*|'::'*) WK_RAW_ADDR="127.0.0.1:${WK_RAW_ADDR##*:}" ;;
+	esac
+	wk_valid_hostport "$WK_RAW_ADDR" || return 1
+	printf '%s://%s' "$WK_SCHEME" "$WK_RAW_ADDR"
 }
 
 detect_listener_port() {
 	[ -r "$CONFIG_PATH" ] || return 1
 	awk '
-		/type:[[:space:]]/ { t=$NF; gsub(/"/,"",t); next }
-		/listen:[[:space:]]/ {
-			v=$NF; gsub(/"/,"",v); n=split(v,p,":")
+		function scalar(line, key,   v) {
+			v = line
+			sub("^[[:space:]]*" key ":[[:space:]]*", "", v)
+			sub(/[[:space:]]+#.*$/, "", v)
+			sub(/[[:space:]]+$/, "", v)
+			if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+			return v
+		}
+		/^[^[:space:]#]/ { t = ""; next }
+		/^[[:space:]]*-[[:space:]]/ { t = "" }
+		/^[[:space:]]*type:[[:space:]]/ { t = scalar($0, "type"); next }
+		/^[[:space:]]*listen:[[:space:]]/ {
+			v = scalar($0, "listen"); n = split(v, p, ":")
 			if (t ~ /_server$/ && p[n] ~ /^[0-9]+$/ && p[n]+0>0 && p[n]+0<65536) { print p[n]+0; exit }
 		}
 	' "$CONFIG_PATH"
@@ -197,6 +330,8 @@ detect_listener_port() {
 ensure_state_dir() {
 	mkdir -p "$STATE_DIR" 2>/dev/null || return 1
 	chmod 700 "$STATE_DIR" 2>/dev/null || true
+	# Leftovers from a previous killed instance (SIGKILL cannot run the trap).
+	rm -f "$STATE_DIR"/.wk-auth.* 2>/dev/null || true
 	[ -s "$HEAT_FILE" ] || : > "$HEAT_FILE"
 	[ -s "$HEAT_DAYS_FILE" ] || : > "$HEAT_DAYS_FILE"
 	[ -s "$OBS_FILE" ] || : > "$OBS_FILE"
@@ -222,8 +357,12 @@ stamp_self_query() {
 keeper_dig() {
 	qtype="$1"
 	name="$2"
+	case "$qtype" in A|AAAA|HTTPS) ;; *) return 1 ;; esac
+	case "$name" in ''|-*|.*|*..*|*[!A-Za-z0-9._-]*) return 1 ;; esac
 	port="${DIG_PORT:-$LISTENER_PORT}"
 	[ -n "$port" ] || port="$(detect_listener_port 2>/dev/null || printf '5335')"
+	case "$port" in ''|*[!0-9]*) port="5335" ;; esac
+	[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || port="5335"
 	dig +time="$QUERY_TIMEOUT" +tries="$QUERY_RETRIES" @"127.0.0.1" \
 		-p "$port" "$qtype" "$name" >/dev/null 2>&1
 	rc=$?
@@ -266,7 +405,7 @@ discover() {
 	RAW="$(mktemp "$TMP_ROOT/wk-raw.XXXXXX" 2>/dev/null || true)"
 	[ -n "$RAW" ] || { api_cleanup; return 1; }
 	CURSOR=""; pages=0; complete=1
-	while [ "$pages" -lt 100 ]; do
+	while [ "$pages" -lt 50 ]; do
 		pages=$((pages + 1))
 		q="/api/plugins/recorder_main/records?limit=200&since_ms=$SINCE_MS"
 		[ -n "$CURSOR" ] && q="$q&cursor=$CURSOR"
@@ -275,9 +414,12 @@ discover() {
 		printf '%s\n' "$body" >> "$RAW"
 		next="$(printf '%s' "$body" | sed -n 's/.*"next_cursor"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
 		cnt="$(printf '%s' "$body" | grep -o '"created_at_ms"' | wc -l | tr -d ' ')"
-		if [ "$pages" -ge 100 ] && [ -n "$next" ]; then complete=0; fi
+		if [ "$pages" -ge 50 ] && [ -n "$next" ]; then complete=0; fi
 		[ -n "$next" ] || break
 		[ "${cnt:-0}" -ge 200 ] || break
+		case "$next" in
+			*[!A-Za-z0-9._:-]*) complete=0; break ;;
+		esac
 		CURSOR="$next"
 	done
 	api_cleanup
@@ -458,7 +600,7 @@ observe_expiry() {
 	RAW="$(mktemp "$TMP_ROOT/wk-exp-raw.XXXXXX" 2>/dev/null || true)"
 	[ -n "$RAW" ] || { api_cleanup; rm -rf "$WORK_EXP"; return 0; }
 	cursor=""; pages=0; complete=1
-	while [ "$pages" -lt 100 ]; do
+	while [ "$pages" -lt 50 ]; do
 		pages=$((pages + 1))
 		q="/api/plugins/recorder_main/records?limit=200&since_ms=$SINCE_MS"
 		[ -n "$cursor" ] && q="$q&cursor=$cursor"
@@ -467,7 +609,7 @@ observe_expiry() {
 		printf '%s\n' "$body" >> "$RAW"
 		next="$(printf '%s' "$body" | sed -n 's/.*"next_cursor"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
 		cnt="$(printf '%s' "$body" | grep -o '"created_at_ms"' | wc -l | tr -d ' ')"
-		if [ "$pages" -ge 100 ] && [ -n "$next" ]; then complete=0; fi
+		if [ "$pages" -ge 50 ] && [ -n "$next" ]; then complete=0; fi
 		[ -n "$next" ] || break
 		[ "${cnt:-0}" -ge 200 ] || break
 		cursor="$next"
@@ -510,21 +652,23 @@ observe_expiry() {
 
 	# Join: genuine query = any query ts NOT within QUIET_WINDOW of a warm stamp.
 	awk -F'\t' -v stamps="$WARM_STAMP_FILE" -v quiet="$QUIET_WINDOW" -v obs="$OBS_FILE" -v parsed="$PARSED" -v out="$PROMOTED_FILE" -v expdays="$EXPIRE_COLD_DAYS" '
-		FILENAME == stamps { st[$1] = st[$1] " " $2; next }
+		FILENAME == stamps { st[$1, ++stn[$1]] = $2; next }
 		FILENAME == obs    { cold[$1] = $3+0; present[$1]=1; next }
-		FILENAME == parsed { q[$1] = q[$1] " " $2; next }
+		FILENAME == parsed { q[$1, ++qn[$1]] = $2; next }
 		FILENAME == out    { promo[$0] = 1; next }
 		END {
 			for (d in promo) {
 				genuine = 0
-				n = split(q[d], ts, " ")
-				m = split(st[d], ss, " ")
+				n = qn[d] + 0
+				m = stn[d] + 0
 				for (i = 1; i <= n; i++) {
-					if (ts[i] == "") continue
+					ts = q[d, i]
+					if (ts == "") continue
 					near = 0
 					for (j = 1; j <= m; j++) {
-						if (ss[j] == "") continue
-						diff = ts[i]/1000 - ss[j]; if (diff < 0) diff = -diff
+						ss = st[d, j]
+						if (ss == "") continue
+						diff = ts/1000 - ss; if (diff < 0) diff = -diff
 						if (diff <= quiet) { near = 1; break }
 					}
 					if (!near) { genuine = 1; break }
@@ -640,13 +784,20 @@ health_check() {
 		local_ok=0
 		keeper_dig A "$HEALTH_PROBE_NAME" >/dev/null 2>&1 && local_ok=1
 		tcp_ok=0
-		if command -v curl >/dev/null 2>&1; then
-			code="$(curl -sS -I -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 6 \
-				"$HEALTH_TCP_URL" 2>/dev/null)"
-			case "$code" in 2??|3??|4??) tcp_ok=1 ;; esac
+		if [ -z "$HEALTH_TCP_URLS" ]; then
+			tcp_ok=1
+		elif command -v curl >/dev/null 2>&1; then
+			for url in $HEALTH_TCP_URLS; do
+				[ -n "$url" ] || continue
+				code="$(curl -sS -I -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 6 \
+					"$url" 2>/dev/null)"
+				case "$code" in 2??|3??|4??) tcp_ok=1; break ;; esac
+			done
 		fi
 		udp_ok=0
-		if command -v dig >/dev/null 2>&1; then
+		if [ -z "$HEALTH_UDP_TARGETS" ]; then
+			udp_ok=1
+		elif command -v dig >/dev/null 2>&1; then
 			for target in $HEALTH_UDP_TARGETS; do
 				[ -n "$target" ] || continue
 				dig +time=2 +tries=1 @"$target" "$HEALTH_UDP_NAME" A >/dev/null 2>&1 && { udp_ok=1; break; }
@@ -691,7 +842,7 @@ load_cache_state() {  # $1 = output index file
 	: > "$out"
 	api_setup || return 1  # auth is intentionally kept until the cycle ends
 	cursor=""; pages=0; complete=1
-	while [ "$pages" -lt 200 ]; do
+	while [ "$pages" -lt 100 ]; do
 		pages=$((pages + 1))
 		q="/api/plugins/cache_main/entries?limit=200"
 		[ -n "$cursor" ] && q="$q&cursor=$cursor"
@@ -726,7 +877,7 @@ load_cache_state() {  # $1 = output index file
 		' >> "$out"
 		next="$(printf '%s' "$body" | sed -n 's/.*"next_cursor"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
 		cnt="$(printf '%s' "$body" | grep -o '"domain"[[:space:]]*:' | wc -l | tr -d ' ')"
-		if [ "$pages" -ge 200 ] && [ -n "$next" ]; then complete=0; fi
+		if [ "$pages" -ge 100 ] && [ -n "$next" ]; then complete=0; fi
 		[ -n "$next" ] || break
 		[ "${cnt:-0}" -ge 200 ] || break
 		cursor="$next"

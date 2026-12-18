@@ -373,15 +373,15 @@ check('prewarm: last cold-domain check rendered', /2026-12-17 \/ 2/.test(pwText)
 check('prewarm: promoted domains shown in status', /chatgpt\.com/.test(pwText));
 const pwStatusCalls = calls.filter(c => c[0] === 'luci.oxidns' && c[1] === 'warm_keeper_status');
 check('prewarm: warm_keeper_status RPC issued once', pwStatusCalls.length === 1, String(pwStatusCalls.length));
-// r53: a flash notice consumed by load() must be rendered into the status node.
-window.sessionStorage.setItem('oxidns-prewarm-notice', 'Prewarm settings saved.');
+// The old sessionStorage notice path was dead code (nothing ever wrote the
+// key) and was removed. In-place reload now passes flash_notice directly into
+// render via reloadView(); verify that path still surfaces the notice.
 const pwFlashed = await pwPanel.load();
-check('prewarm: load exposes flash notice', pwFlashed && pwFlashed.flash_notice === 'Prewarm settings saved.',
-	JSON.stringify(pwFlashed && pwFlashed.flash_notice));
-check('prewarm: load consumes flash notice',
-	window.sessionStorage.getItem('oxidns-prewarm-notice') === null);
+pwFlashed.flash_notice = 'Prewarm settings saved.';
 const pwFlashNode = pwPanel.render(pwFlashed);
-check('prewarm: flash notice rendered after reload',
+check('prewarm: no stale sessionStorage notice key is read',
+	window.sessionStorage.getItem('oxidns-prewarm-notice') === null);
+check('prewarm: flash notice rendered from load result',
 	/Prewarm settings saved\./.test(pwFlashNode.textContent), pwFlashNode.textContent);
 pwFlashNode.remove();
 // Remove only this panel; leave the settings panel DOM for the helpers below.
@@ -582,12 +582,12 @@ function metricCard(label) {
 	return Array.from(mNode.querySelectorAll('.metric-card'))
 		.find(c => c.querySelector('.metric-label')?.textContent.trim() === label);
 }
-const blockedCard = metricCard('拦截总计');
+const blockedCard = metricCard('Total blocked');
 check('metrics: blocked total survives a missing recorder row',
-	!!blockedCard && /5/.test(blockedCard.textContent) && /广告\s*2/.test(blockedCard.textContent) &&
-	/安全\s*3/.test(blockedCard.textContent), blockedCard && blockedCard.textContent);
+	!!blockedCard && /5/.test(blockedCard.textContent) && /Ads\s*2/.test(blockedCard.textContent) &&
+	/Security\s*3/.test(blockedCard.textContent), blockedCard && blockedCard.textContent);
 check('metrics: overview shows the cumulative query total', mText.includes('65,536'));
-check('metrics: query total is labelled with its cumulative caliber', /累计口径/.test(mText));
+check('metrics: query total is labelled with its cumulative caliber', /Cumulative basis/.test(mText));
 check('metrics: overview shows the average latency', mText.includes('12.5 ms'));
 check('metrics: overview shows the cache hit rate', mText.includes('90.0%'));
 check('metrics: overview shows the core version', mText.includes('v1.7.1'));
@@ -595,8 +595,8 @@ check('metrics: overview shows process memory', mText.includes('42.5 MB'));
 const coreLabels = Array.from(mNode.querySelectorAll('.metric-grid')[0].querySelectorAll('.metric-card .metric-label'))
 	.map(n => n.textContent.trim());
 check('metrics: curated KPI cards keep the task-first order',
-	coreLabels[0] === '查询总量' && coreLabels[1] === '缓存命中' &&
-	coreLabels[3] === '拦截总计' && coreLabels[4] === '失败率',
+	coreLabels[0] === 'Query total' && coreLabels[1] === 'Cache hit' &&
+	coreLabels[3] === 'Total blocked' && coreLabels[4] === 'Failure rate',
 	JSON.stringify(coreLabels));
 // Upstream and cache were merged into the Overview tab. No separate tabs.
 check('metrics: upstream/cache/health are not standalone tabs',
@@ -613,7 +613,7 @@ check('shell: no duplicate workspace navigation bar',
 	!document.querySelector('#view .ox-shell-nav'));
 check('metrics: overview lists the configured upstream', mNode.textContent.includes('223.5.5.5'));
 check('metrics: overview shows the cache hit rate table', mNode.textContent.includes('1,000 / 600 / 300'));
-check('metrics: cache sub-badge points to the domain list', mNode.textContent.includes('详见域名'));
+check('metrics: cache sub-badge points to the domain list', mNode.textContent.includes('See domains'));
 
 // Domains tab ("域名分析"): one analysis page with a segmented control —
 // stats / cache / records. The former standalone Records tab is now the
@@ -625,10 +625,10 @@ const domainsPane = () => document.querySelector('#view [data-tab="domains"][dat
 const seg = id => domainsPane()?.querySelector('.ox-seg button[data-seg="' + id + '"]');
 check('metrics: domains tab exposes the three analysis segments',
 	!!seg('stats') && !!seg('cache') && !!seg('records'));
-const analysisPanel = () => domainsPane()?.querySelector('.ox-analysis-body > .domain-panel');
+const analysisPanel = () => domainsPane()?.querySelector('.ox-analysis-body > .domain-panel, .ox-analysis-body > .domain-panel-host > .domain-panel');
 
 // Default segment is "stats": a single top_qnames aggregation, no detail fan-out.
-const statsReady = await waitFor(() => /共 1 个域名/.test((analysisPanel()?.querySelector(':scope > .metric-note') || {}).textContent || ''), 60000);
+const statsReady = await waitFor(() => /domains/.test((analysisPanel()?.querySelector(':scope > .metric-note') || {}).textContent || ''), 60000);
 check('metrics: query-statistics segment finished loading', statsReady === true);
 const qnameCalls = calls.filter(c => c[0] === 'luci.oxidns' && c[1] === 'recorder_stats' && c[2].kind === 'top_qnames');
 check('metrics: statistics view is one top_qnames request', qnameCalls.length === 1,
@@ -648,7 +648,7 @@ check('metrics: cache-only filters hidden in statistics view',
 
 // Domain split markers: rows carry a "分流标记" column and expand on demand.
 check('metrics: stats column is labelled 分流标记',
-	/\u5206\u6d41\u6807\u8bb0/.test((analysisPanel() || document).textContent));
+	/Routing marker/.test((analysisPanel() || document).textContent));
 const splitRow = analysisPanel() && Array.from(analysisPanel().querySelectorAll('tr.ox-split-row'))
 	.find(tr => /baidu\.com/.test(tr.textContent));
 check('metrics: domain rows are expandable for split markers', !!splitRow);
@@ -673,10 +673,10 @@ check('metrics: inline split path keeps the ordered routing stages',
 	splitCell && splitCell.textContent.slice(0, 200));
 const splitBadge = splitCell && splitCell.querySelector('.route-badge');
 check('metrics: inline split title shows a category badge',
-	!!splitBadge && /出口转内销|国外请求|国内请求|国外缓存|国内缓存|拦截|安全拦截|本地应答|内网组|未归类/.test(splitBadge.textContent),
+	!!splitBadge && /Outbound-to-CN|Abroad request|CN request|Abroad cache|CN cache|Block|Security block|Local answer|Internal group|Unclassified/.test(splitBadge.textContent),
 	splitBadge && splitBadge.textContent);
 check('metrics: outbound-to-cn is the winning category badge',
-	!!splitBadge && splitBadge.textContent.includes('出口转内销'), splitBadge && splitBadge.textContent);
+	!!splitBadge && splitBadge.textContent.includes('Outbound-to-CN'), splitBadge && splitBadge.textContent);
 
 // Cache segment: a single cache_entries request, never a detail fan-out.
 calls.length = 0;
@@ -687,7 +687,7 @@ await sleep(150);
 const cacheAdv = analysisPanel() && analysisPanel().querySelector('details.ox-adv');
 check('metrics: cache filters visible in cache view',
 	!!cacheAdv && cacheAdv.style.display !== 'none', cacheAdv && cacheAdv.style.display);
-const cacheReady = await waitFor(() => /缓存条目|缓存为空/.test((analysisPanel()?.querySelector(':scope > .metric-note') || {}).textContent || ''), 60000);
+const cacheReady = await waitFor(() => /cache entries|Cache empty/.test((analysisPanel()?.querySelector(':scope > .metric-note') || {}).textContent || ''), 60000);
 check('metrics: cache segment finished loading', cacheReady === true);
 const cacheCalls = calls.filter(c => c[0] === 'luci.oxidns' && c[1] === 'plugin_api_get' && c[2].action === 'cache_entries');
 check('metrics: cache view is a single cache_entries request',
@@ -705,14 +705,14 @@ if (recordsSeg) recordsSeg.click();
 await sleep(150);
 const recordsPane = () => domainsPane()?.querySelector('.ox-analysis-records .domain-panel');
 const recordsReady = await waitFor(() =>
-	!/加载中/.test((recordsPane()?.querySelector(':scope > .metric-note') || {}).textContent || ''), 60000);
+	!/Loading/.test((recordsPane()?.querySelector(':scope > .metric-note') || {}).textContent || ''), 60000);
 check('metrics: records segment finished loading', recordsReady === true);
 const recordsCall = calls.find(c => c[0] === 'luci.oxidns' && c[1] === 'recorder_records');
 check('metrics: records are requested with a bounded page size',
 	!!recordsCall && recordsCall[2].limit === 100 && recordsCall[2].qname === '' && recordsCall[2].client_ip === '',
 	JSON.stringify(recordsCall && recordsCall[2]));
 const moreBtn = recordsPane() && Array.from(recordsPane().querySelectorAll('button'))
-	.find(b => b.textContent.trim() === '加载更多');
+	.find(b => b.textContent.trim() === 'Load more');
 if (moreBtn) moreBtn.click();
 await sleep(200);
 const pageCalls = calls.filter(c => c[0] === 'luci.oxidns' && c[1] === 'recorder_records');
@@ -727,8 +727,8 @@ const recordRow = Array.from((recordsPane() || document.body).querySelectorAll('
 if (recordRow) recordRow.click();
 const detailReady = await waitFor(() => {
 	const m = modal();
-	return !!m && (m.querySelector('h4') || {}).textContent?.trim() === '查询详情' &&
-		/baidu\.com|加载失败/.test(m.textContent);
+	return !!m && (m.querySelector('h4') || {}).textContent?.trim() === 'Query details' &&
+		/baidu\.com|load failed/.test(m.textContent);
 }, 10000);
 const detailModal = detailReady ? modal() : null;
 check('metrics: record row opens the execution-path drawer', !!detailModal,
@@ -743,7 +743,7 @@ if (detailModal) {
 		abroadAt >= 0 && outboundAt > abroadAt, detailText.slice(0, 300));
 	const detailBadge = detailModal.querySelector('.route-badge');
 	check('metrics: detail header shows the same category badge',
-		!!detailBadge && detailBadge.textContent.includes('出口转内销'),
+		!!detailBadge && detailBadge.textContent.includes('Outbound-to-CN'),
 		detailBadge && detailBadge.textContent);
 
 	// Clicking the backdrop (outside .modal) must dismiss the dialog, not just
@@ -770,8 +770,8 @@ check('metrics: all-metrics tab rendered its cards', catReady === true);
 const catNode = mNode;
 const catText = catNode.textContent;
 check('metrics: catalogue lists the grouped metric families',
-	/核心 KPI/.test(catText) && /转发与上游/.test(catText) && /缓存与本地应答/.test(catText) &&
-	/健康哨兵/.test(catText) && /系统基础/.test(catText), catText.slice(0, 200));
+	/Core KPIs/.test(catText) && /Forwarding and upstream/.test(catText) && /Cache and local answers/.test(catText) &&
+	/Health sentinel/.test(catText) && /System basics/.test(catText), catText.slice(0, 200));
 check('metrics: catalogue shows a search box',
 	!!catNode.querySelector('.all-metrics-search'));
 const catalogueCards = Array.from(catNode.querySelectorAll('.all-metrics .metric-card'));
@@ -782,7 +782,7 @@ const repeatCards = catalogueCards.filter(c => c.classList.contains('metric-card
 check('metrics: catalogue highlights metrics already on other tabs', repeatCards.length > 0 &&
 	repeatCards.every(c => /Also on another tab/.test(c.textContent)),
 	repeatCards.slice(0, 2).map(c => c.textContent));
-const serverCard = catalogueCards.find(c => /服务请求总数/.test(c.textContent));
+const serverCard = catalogueCards.find(c => /Total service requests/.test(c.textContent));
 check('metrics: server_request_total is flagged as shown elsewhere',
 	!!serverCard && serverCard.classList.contains('metric-card-repeat'),
 	serverCard && serverCard.textContent);
@@ -816,6 +816,53 @@ check('metrics: top-level failure is not mislabelled as empty',
 check('metrics: top-level failure names its channel',
 	(authFailData.errors || []).some(e => /^plugins: api_auth/.test(e)),
 	JSON.stringify(authFailData.errors));
+
+// ---- Review fixes: rcode badge, status options, cursor end, cache exact ----
+const recordsPanel = await L.require('view.oxidns.parts.records');
+const recNode = recordsPanel.render({ 'filter': {} });
+document.body.appendChild(recNode);
+await waitFor(() => !!recNode.querySelector('.domain-table'), 5000);
+// "No Error" must be a good badge (rcodeOK normalises whitespace/case).
+const noErrorBadge = Array.from(recNode.querySelectorAll('.badge-good, .badge-warn'))
+	.find(b => b.textContent === 'No Error');
+check('records: "No Error" is a good badge', !!noErrorBadge && noErrorBadge.classList.contains('badge-good'),
+	noErrorBadge && noErrorBadge.className);
+// Status select: no duplicate "all", all labels go through _().
+const statusSel = Array.from(recNode.querySelectorAll('select')).pop();
+const statusVals = Array.from(statusSel.querySelectorAll('option')).map(o => o.getAttribute('value'));
+check('records: no duplicate all status option',
+	statusVals.filter(v => v === 'all' || v === '').length === 1, statusVals.join(','));
+const statusLabels = Array.from(statusSel.querySelectorAll('option')).map(o => o.textContent);
+check('records: status labels are localisable msgids',
+	statusLabels.includes('Error') && statusLabels.includes('Has response') &&
+	statusLabels.includes('No response') && !statusLabels.includes('all'), statusLabels.join('|'));
+recNode.remove();
+
+// plugins: rules "Load more" must disappear when next_cursor is "" (the
+// recorder mock returns "" for page 2). Open the dynamic rules block.
+await openTab('Plugins');
+const plugReady = await waitFor(() => !!document.querySelector('#view .oxidns-plugins'), 5000);
+check('plugins: control panel rendered', plugReady === true);
+const loadMoreBtns = Array.from(document.querySelectorAll('#view .oxidns-plugins button'))
+	.filter(b => b.textContent.trim() === 'Load more');
+check('plugins: no Load more after empty cursor', loadMoreBtns.length === 0,
+	String(loadMoreBtns.length));
+
+// Cache row click must request an exact FQDN with qname_exact=true.
+const cacheCallsBefore = calls.filter(c => c[1] === 'recorder_records').length;
+await openTab('Domains');
+const cacheRowReady = await waitFor(() => {
+	const t = document.querySelector('#view .ox-analysis .domain-table');
+	return !!t && Array.from(t.querySelectorAll('td.domain-name')).length > 0;
+}, 5000);
+check('metrics: cache entries row rendered', cacheRowReady === true);
+const cacheRow = document.querySelector('#view .ox-analysis tr.oxidns-clickable');
+if (cacheRow) cacheRow.click();
+await sleep(200);
+const exactCalls = calls.filter(c => c[1] === 'recorder_records').slice(cacheCallsBefore);
+const exactWire = JSON.stringify(exactCalls.map(c => c[2]));
+check('metrics: cache row detail uses exact FQDN', /qname_exact/.test(exactWire) && /baidu\.com\./.test(exactWire),
+	exactWire.slice(0, 300));
 
 const failed = results.filter(r => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

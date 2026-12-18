@@ -38,6 +38,8 @@ for (const file of [
 	'htdocs/luci-static/resources/view/oxidns/parts/settings.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/prewarm.js',
 	'htdocs/luci-static/resources/view/oxidns/parts/hijack.js',
+	'htdocs/luci-static/resources/view/oxidns/parts/plugins.js',
+	'htdocs/luci-static/resources/view/oxidns/parts/records.js',
 ]) {
 	const source = fs.readFileSync(file, 'utf8');
 	const re = /_\(\s*(['"])((?:\\.|[^\\])*?)\1\s*\)/g;
@@ -184,7 +186,7 @@ fi
 # [Metrics] blocked totals must survive a missing recorder row, and the
 # outbound2cn stage must outrank the earlier abroad log in domain filtering.
 grep -q 'blackhole_block_total' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q "'log_outbound2cn': '出口转内销'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q "'log_outbound2cn': _('Outbound-to-CN')" htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'callDetail(id)' htdocs/luci-static/resources/view/oxidns/metrics.js
 # [DNS analysis tabs] records stay server-driven and connected to the detail
 # drawer and runtime rule action; no per-row detail N+1. The former standalone
@@ -208,7 +210,7 @@ if grep -q 'ox-viewsel' htdocs/luci-static/resources/view/oxidns/metrics.js; the
 	echo "metrics.js still renders a duplicate in-page view selector" >&2
 	exit 1
 fi
-grep -q "tag: 'log_outbound2cn', name: '出口转内销'" htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q "tag: 'log_outbound2cn', name: _('Outbound-to-CN')" htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q "class': 'metric-panel-title ox-split-title'" htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q '.oxidns-ui .route-badge{' htdocs/luci-static/resources/view/oxidns/styles.js
 grep -q '.oxidns-ui .ox-split-title{' htdocs/luci-static/resources/view/oxidns/styles.js
@@ -236,7 +238,7 @@ grep -q 'auth_random_secret()' root/usr/libexec/oxidns-auth
 grep -q 'auth_random_user()' root/usr/libexec/oxidns-auth
 grep -q 'auth_write_file()' root/usr/libexec/oxidns-auth
 grep -q 'ensure_api_credentials' root/etc/init.d/oxidns
-grep -q 'uci -q delete "$UCI_PACKAGE.$UCI_SECTION.api_pass"' root/usr/libexec/rpcd/luci.oxidns
+grep -q 'uci_delete_if_present "$UCI_PACKAGE.$UCI_SECTION.api_pass"' root/usr/libexec/rpcd/luci.oxidns
 grep -q 'api-credentials' htdocs/luci-static/resources/view/oxidns/parts/settings.js
 # [Credential UI] 生成弹窗里的密码框按 LuCI 自带控件渲染：cbi-input-password
 # 星号 + .control-group 里的显隐按钮。查看弹窗则是纯文本只读值 + 复制按钮，
@@ -771,7 +773,7 @@ for RL_GUARD in 'service_reload' '"service_reload":{}'; do
 		exit 1
 	}
 done
-awk '/^emit_config_save\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+awk '/^emit_config_save_locked\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
 	root/usr/libexec/rpcd/luci.oxidns | grep -qF 'core_api_reload' || {
 	echo "config_save must prefer the in-process reload" >&2
 	exit 1
@@ -787,8 +789,10 @@ fi
 # is installed, so the only branch that actually runs on a stock image is the
 # dd + tr loop. The first three steps are optional shortcuts for hosts that
 # happen to have them; the last one is mandatory.
-CRED_FN="$(awk '/^credentials_random_secret\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
-	root/usr/libexec/rpcd/luci.oxidns)"
+# The implementation lives in the shared oxidns-auth library (rpcd wraps it);
+# exercise the real auth_random_secret and require rpcd to stay a thin wrapper.
+CRED_FN="$(awk '/^auth_random_secret\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/oxidns-auth)"
 for CRED_STEP in 'command -v openssl' 'command -v base64' 'command -v od' 'dd if=/dev/urandom'; do
 	printf '%s\n' "$CRED_FN" | grep -qF "$CRED_STEP" || {
 		echo "credentials_random_secret lost fallback step: $CRED_STEP" >&2
@@ -804,9 +808,9 @@ mkdir -p "$CRED_TMP/broken"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$CRED_TMP/broken/openssl"
 chmod 755 "$CRED_TMP/broken/openssl"
 CRED_OUT="$(PATH="$CRED_TMP/broken:$PATH" /bin/sh -c "$CRED_FN
-credentials_random_secret")" || CRED_OUT=''
+auth_random_secret")" || CRED_OUT=''
 [ "${#CRED_OUT}" -ge 8 ] || {
-	echo "credentials_random_secret returned empty when openssl rand fails" >&2
+	echo "auth_random_secret returned empty when openssl rand fails" >&2
 	rm -rf "$CRED_TMP"
 	exit 1
 }
@@ -828,9 +832,9 @@ for CRED_TOOL in tr cut; do
 	[ -n "$CRED_ABS" ] && ln -s "$CRED_ABS" "$CRED_TMP/minimal/$CRED_TOOL"
 done
 CRED_OUT="$(PATH="$CRED_TMP/minimal" /bin/sh -c "$CRED_FN
-credentials_random_secret")" || CRED_OUT=''
+auth_random_secret")" || CRED_OUT=''
 [ "${#CRED_OUT}" -eq 32 ] || {
-	echo "credentials_random_secret returned '${CRED_OUT}' (len ${#CRED_OUT}) with only dd/tr/cut (stock 25.12 busybox)" >&2
+	echo "auth_random_secret returned '${CRED_OUT}' (len ${#CRED_OUT}) with only dd/tr/cut (stock 25.12 busybox)" >&2
 	rm -rf "$CRED_TMP"
 	exit 1
 }
@@ -1190,17 +1194,20 @@ grep -q 'emit_warm_keeper_status()' root/usr/libexec/rpcd/luci.oxidns
 grep -q '"warm_keeper_status":{}' root/usr/libexec/rpcd/luci.oxidns
 grep -q '"warm_keeper_status"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
 grep -q 'callWarmKeeperStatus' htdocs/luci-static/resources/view/oxidns/parts/prewarm.js
-# r53: save and Run now must reload the view so status/switch fields are re-read;
-# the success notice is carried across the reload and consumed on the next load.
+# Save and Run now must refresh the panel in place (no full page reload) so
+# scroll position and the Console shell survive; the success notice is passed
+# into the freshly rendered panel via flash_notice.
 PW_JS='htdocs/luci-static/resources/view/oxidns/parts/prewarm.js'
 grep -q 'function reloadView(message)' "$PW_JS" || \
 	{ echo "prewarm: reloadView helper missing" >&2; exit 1; }
 [ "$(grep -c 'reloadView(' "$PW_JS")" -ge 3 ] || \
 	{ echo "prewarm: save and Run now must both trigger reloadView" >&2; exit 1; }
-grep -qF "sessionStorage.setItem('oxidns-prewarm-notice', message)" "$PW_JS" || \
-	{ echo "prewarm: success notice must survive reload" >&2; exit 1; }
-grep -qF "sessionStorage.getItem('oxidns-prewarm-notice')" "$PW_JS" || \
-	{ echo "prewarm: load() must consume the flash notice" >&2; exit 1; }
+grep -qF 'viewHandle.load()' "$PW_JS" || \
+	{ echo "prewarm: reloadView must re-read the backend in place" >&2; exit 1; }
+grep -qF 'window.location.reload()' "$PW_JS" && \
+	{ echo "prewarm: full page reload must be gone" >&2; exit 1; }
+grep -qF "'flash_notice': message" "$PW_JS" || \
+	{ echo "prewarm: success notice must reach the fresh render" >&2; exit 1; }
 grep -q 'settings.flash_notice' "$PW_JS" || \
 	{ echo "prewarm: render() must display the flash notice" >&2; exit 1; }
 # A5: pool domains must be excluded from heat; domestic verdict tags present.
@@ -1511,11 +1518,18 @@ if ! awk '/^validate_uploaded_binary\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
 	echo "validate_uploaded_binary() must compare the ELF magic with cmp" >&2
 	exit 1
 fi
-# 5) credentials_random_secret() only knew openssl -> base64 -> od, all absent
+# 5) auth_random_secret() only knew openssl -> base64 -> od, all absent
 #    on 25.12, so every "Generate credentials" click failed with random_failed.
-if ! awk '/^credentials_random_secret\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
-	root/usr/libexec/rpcd/luci.oxidns | grep -q 'dd if=/dev/urandom'; then
-	echo "credentials_random_secret() needs a dd/tr fallback (no openssl/base64/od on 25.12)" >&2
+if ! awk '/^auth_random_secret\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
+	root/usr/libexec/oxidns-auth | grep -q 'dd if=/dev/urandom'; then
+	echo "auth_random_secret() needs a dd/tr fallback (no openssl/base64/od on 25.12)" >&2
+	exit 1
+fi
+# rpcd must delegate to oxidns-auth instead of carrying a second copy (A-20).
+CRED_WRAP="$(awk '/^credentials_random_secret\(\) \{/{f=1} f{print} f&&/^}/{exit}' root/usr/libexec/rpcd/luci.oxidns)"
+if ! printf '%s\n' "$CRED_WRAP" | grep -q 'auth_random_secret' || \
+	printf '%s\n' "$CRED_WRAP" | grep -q 'openssl'; then
+	echo "credentials_random_secret() must delegate to auth_random_secret (no duplicated implementation)" >&2
 	exit 1
 fi
 # 6) core upload preflight must not demand od either.
@@ -1826,6 +1840,23 @@ for (const [, arch, target] of rows) {
 if (!mk.includes('CONFIG_SOFTFLOAT'))
 	throw new Error('soft-float ARM must be excluded from the hard-float core build');
 
+// A-21: targets.json separates "runtime detectable" from "published release".
+// Entries without supported_release are published and must match the pins
+// manifest one-to-one; runtime-only entries must be explicitly marked false.
+const pins = JSON.parse(fs.readFileSync('root/usr/share/oxidns/runtime-pins.json', 'utf8'));
+const pinned = new Set(Object.values(pins.core.targets).map((t) => t.rust_target));
+for (const t of data.targets) {
+	const published = t.supported_release !== false;
+	if (published && !pinned.has(t.rust_target))
+		throw new Error(`targets.json marks ${t.rust_target} publishable but runtime-pins.json has no pin`);
+	if (!published && pinned.has(t.rust_target))
+		throw new Error(`targets.json marks ${t.rust_target} unsupported but it is pinned/buildable`);
+}
+for (const rt of pinned) {
+	if (!data.targets.some((t) => t.rust_target === rt && t.supported_release !== false))
+		throw new Error(`runtime-pins.json target ${rt} is missing from targets.json as a published target`);
+}
+
 // package.mk calls Download/default whenever PKG_SOURCE_URL is non-empty,
 // but FILE comes from PKG_SOURCE which is only set for a recognised ARCH.
 // An unconditional URL breaks feed index generation (ARCH is undefined then).
@@ -1983,7 +2014,9 @@ node <<'NODE'
 const fs = require('fs');
 const pins = JSON.parse(fs.readFileSync('root/usr/share/oxidns/runtime-pins.json', 'utf8'));
 const sha = /^[0-9a-f]{64}$/;
-for (const key of ['core', 'geoip', 'geosite']) {
+if (pins.format !== 2)
+  throw new Error('runtime-pins.json must use format 2 (per-target core pins)');
+for (const key of ['geoip', 'geosite']) {
   if (!pins[key] || !/^v?[0-9][0-9A-Za-z.\-_]*$/.test(String(pins[key].tag)))
     throw new Error(`${key}.tag missing or invalid`);
   if (!sha.test(pins[key].sha256))
@@ -1994,14 +2027,49 @@ for (const key of ['core', 'geoip', 'geosite']) {
 // pinned rules tag would freeze the data until the whole firmware is rebuilt.
 if (pins.rules)
   throw new Error('runtime-pins.json must not pin rules; the channel follows the newest published release');
-if (!sha.test(pins.core.binary_sha256))
-  throw new Error('core.binary_sha256 must be 64 lowercase hex');
+const core = pins.core;
+if (!core || !/^v?[0-9][0-9A-Za-z.\-_]*$/.test(String(core.tag)))
+  throw new Error('core.tag missing or invalid');
+if (!core.targets || typeof core.targets !== 'object')
+  throw new Error('core.targets must map each architecture to its pin');
+const expected = ['x86_64', 'aarch64', 'i386', 'armv7', 'armv6'];
+const keys = Object.keys(core.targets).sort();
+if (JSON.stringify(keys) !== JSON.stringify(expected.slice().sort()))
+  throw new Error(`core.targets keys must be exactly ${expected.join(',')}; got ${keys.join(',')}`);
+// Makefile is the build-time source of truth: each released target maps to
+// its release archive hash. Check both directions so a target added to one
+// side cannot silently lack a pin or carry a stale hash.
 const coreMk = fs.readFileSync('oxidns-core/Makefile', 'utf8');
-for (const [, hash] of coreMk.matchAll(/PKG_HASH:=([0-9a-f]{64})/g)) {
-  if (hash !== pins.core.sha256) continue;
-  process.exit(0);
+const mkPairs = {};
+for (const m of coreMk.matchAll(/OXIDNS_RUST_TARGET:=([a-z0-9_-]+)\n\s*OXIDNS_PKG_HASH:=([0-9a-f]{64})/g))
+  mkPairs[m[1]] = m[2];
+if (Object.keys(mkPairs).length !== expected.length)
+  throw new Error(`expected ${expected.length} buildable targets in oxidns-core/Makefile; found ${Object.keys(mkPairs).length}`);
+const seen = new Set();
+for (const key of expected) {
+  const entry = core.targets[key];
+  if (!entry || typeof entry !== 'object')
+    throw new Error(`core.targets.${key} missing`);
+  if (typeof entry.rust_target !== 'string' || !entry.rust_target)
+    throw new Error(`core.targets.${key}.rust_target missing`);
+  if (seen.has(entry.rust_target))
+    throw new Error(`core.targets.${key}.rust_target duplicated: ${entry.rust_target}`);
+  seen.add(entry.rust_target);
+  if (!sha.test(entry.sha256))
+    throw new Error(`core.targets.${key}.sha256 must be 64 lowercase hex`);
+  if (mkPairs[entry.rust_target] !== entry.sha256)
+    throw new Error(`core.targets.${key}.sha256 does not match oxidns-core/Makefile hash for ${entry.rust_target}`);
+  if (entry.binary_sha256 !== undefined && !sha.test(entry.binary_sha256))
+    throw new Error(`core.targets.${key}.binary_sha256 must be 64 lowercase hex`);
 }
-throw new Error('core.sha256 must match a PKG_HASH pinned in oxidns-core/Makefile');
+for (const rustTarget of Object.keys(mkPairs)) {
+  if (!seen.has(rustTarget))
+    throw new Error(`oxidns-core/Makefile target ${rustTarget} has no entry in runtime-pins.json`);
+}
+if (!sha.test(core.targets.x86_64.binary_sha256 || ''))
+  throw new Error('core.targets.x86_64.binary_sha256 must be 64 lowercase hex');
+if ('sha256' in core || 'binary_sha256' in core)
+  throw new Error('core.sha256/binary_sha256 moved under core.targets in format 2');
 NODE
 fi
 # [geo follows releases/latest] Geo data is a data channel, not an executable.
@@ -2027,6 +2095,35 @@ if ! grep -q 'release_pin_required' root/usr/libexec/rpcd/luci.oxidns; then
 	echo "runtime updates must fail closed when no pin is available" >&2
 	exit 1
 fi
+# A-21: unsupported architectures must fail before requesting a non-existent asset.
+grep -q 'rust_target_is_published' root/usr/libexec/rpcd/luci.oxidns || {
+	echo "release install/update must reject unpublished architectures early" >&2
+	exit 1
+}
+# A-13: credential temp files need signal/exit cleanup; warm-keeper keeps its
+# auth file in the private state dir when possible.
+grep -qF "trap 'api_cleanup' EXIT" root/usr/libexec/oxidns-warm-keeper || {
+	echo "warm-keeper must clean up its credential temp file on exit" >&2
+	exit 1
+}
+grep -q 'CORE_API_CLEANUP_FILES' root/usr/libexec/rpcd/luci.oxidns || {
+	echo "core_api_reload must trap-clean its credential temp files" >&2
+	exit 1
+}
+grep -q 'MCH_AUTH' root/usr/libexec/rpcd/luci.oxidns || {
+	echo "metrics_core_http must trap-clean its credential temp file" >&2
+	exit 1
+}
+# A-19: sysupgrade persistence works even without a pre-existing conf, and an
+# upgrade that changes the init script restarts the service once.
+grep -q '/lib/upgrade/keep.d/luci-app-oxidns' Makefile || {
+	echo "postinst must register sysupgrade keep.d entries" >&2
+	exit 1
+}
+grep -q 'INIT_STAMP=/etc/oxidns/.init-script.sha256' Makefile || {
+	echo "postinst must restart oxidns when the init script changes on upgrade" >&2
+	exit 1
+}
 if ! awk '/^default_api_listen\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
 	root/usr/libexec/rpcd/luci.oxidns | grep -q '127.0.0.1'; then
 	echo "API listen fallback must be loopback, not 0.0.0.0" >&2
@@ -2206,11 +2303,11 @@ for REGION_STEP in 'function regionShares(stats, total)' \
 	'cachePct: t ? cache / t * 100 : 0' 'reqPct: t ? req / t * 100 : 0' \
 	'function svgDonut(slices, centerValue, centerSub, opts)' \
 	'function splitBlock(title, sup, r, cacheColor, reqColor)' \
-	"splitBlock('国外 total', '1', region.abroad, 3, 4)" \
-	"splitBlock('国内 total', '2', region.cn, 2, 1)" \
-	'国外 total = 国外缓存 + 国外请求' \
-	'国内 total = 国内缓存 + 国内请求（geosite 命中 + 动态学习）' \
-	'其他 total = 拦截 + 安全拦截 + 本地应答 + 内网组 + 内网缓存'; do
+	"splitBlock(_('Abroad total'), '1', region.abroad, 3, 4)" \
+	"splitBlock(_('CN total'), '2', region.cn, 2, 1)" \
+	' Abroad total = abroad cache + abroad request' \
+	' CN total = CN cache + CN request (geosite hit + learned)' \
+	' Other total = block + security block + local answer + internal group + internal cache (total - abroad - CN)'; do
 	grep -qF "$REGION_STEP" "$METRICS" || {
 		echo "metrics.js lost region-aggregation step: $REGION_STEP" >&2
 		exit 1
@@ -2252,7 +2349,7 @@ python3 -m json.tool "$ACL" >/dev/null || { echo "ACL JSON invalid" >&2; exit 1;
 # The domains tab must stay single-request per view: cache_entries by default,
 # top_qnames for stats. The old 400-detail N+1 classifier must never return.
 for TOKEN in "callPluginGet('cache_entries'" "callStats('top_qnames'" \
-	'function showRecordDetail(' "'执行路径 ('" 'oxidns-steps'; do
+	'function showRecordDetail(' "_('Execution path (')" 'oxidns-steps'; do
 	grep -qF "$TOKEN" "$METRICS" || { echo "metrics.js missing fast-view contract: $TOKEN" >&2; exit 1; }
 done
 if grep -qE 'LIMIT = 400|CONCURRENCY = 6|classifyRecords' "$METRICS"; then
@@ -2267,7 +2364,7 @@ done
 # Cache clearing lives in one place only: the Domains > Cache view. The plugin
 # runtime panel must not duplicate a second clear-cache entry point.
 grep -qF 'cache_flush' "$METRICS"
-if grep -qF "confirmMutate('清空全部缓存？'" "$PLUGINS_JS"; then
+if grep -qF "confirmMutate(_('Flush all cache entries?')" "$PLUGINS_JS"; then
 	echo "plugins.js still duplicates the cache-clear action" >&2
 	exit 1
 fi
@@ -2308,6 +2405,132 @@ for CSS in '.oxidns-ui .ox-shell{' \
 	grep -qF "$CSS" "$STYLES" || { echo "styles.js lost shell CSS: $CSS" >&2; exit 1; }
 done
 node --check "$SHELL" || { echo "JS syntax error: $SHELL" >&2; exit 1; }
+
+# [high] metrics_query_build must percent-encode each byte. The previous
+# implementation fed a character to printf "%02X", which awk coerced to 0 and
+# silently produced "%00" for every non-whitelisted byte. Extract the REAL
+# function from rpcd and execute it so this guard can never drift from the
+# shipped code. Covers space, &, +, /, %, quotes, UTF-8 and opaque cursors.
+MQ_FN_TMP="$(mktemp "${TMPDIR:-/tmp}/oxidns-mq-fn.XXXXXX")"
+awk '/^metrics_query_build\(\)/{f=1} f{print} f&&/^}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns > "$MQ_FN_TMP"
+[ -s "$MQ_FN_TMP" ] || { echo "cannot extract metrics_query_build" >&2; exit 1; }
+. "$MQ_FN_TMP"
+rm -f "$MQ_FN_TMP"
+assert_query() {
+	[ "$(metrics_query_build "$1" "$2")" = "$3" ] || {
+		echo "metrics_query_build encoding regression: $1=$2 expected '$3', got '$(metrics_query_build "$1" "$2")'" >&2
+		exit 1
+	}
+}
+assert_query q 'No Error'            'q=No%20Error'
+assert_query q 'a b&c'               'q=a%20b%26c'
+assert_query q 'a+b/c%'              'q=a%2Bb%2Fc%25'
+assert_query q '"quoted"'            'q=%22quoted%22'
+assert_query q '中文'                'q=%E4%B8%AD%E6%96%87'
+assert_query cursor '1760000000000:1' 'cursor=1760000000000:1'
+assert_query q 'a.b_c-d~e'           'q=a.b_c-d~e'
+unset -f assert_query
+# ids cap must be explicit, not a silent break past 500.
+grep -q 'too_many_ids' root/usr/libexec/rpcd/luci.oxidns || {
+	echo "cache_delete_filter must reject >500 ids explicitly" >&2; exit 1;
+}
+# opaque rules cursor must be rejected explicitly, never silently blanked.
+grep -q 'invalid_cursor' root/usr/libexec/rpcd/luci.oxidns || {
+	echo "rules_get must reject invalid cursors explicitly" >&2; exit 1;
+}
+
+# [low] listener port is unified on 5335 everywhere: tracked config template,
+# prewarm fallback and README examples must not drift back to old 5333.
+if grep -q ':5333' root/usr/share/oxidns/config.full.yaml README.md README.en.md; then
+	echo "listener port must be 5335 (config template + README)" >&2; exit 1;
+fi
+grep -q '5335' root/usr/share/oxidns/config.full.yaml || {
+	echo "config.full.yaml must listen on 5335" >&2; exit 1;
+}
+grep -q "|| '5335'" htdocs/luci-static/resources/view/oxidns/parts/prewarm.js || {
+	echo "prewarm port fallback must be 5335" >&2; exit 1;
+}
+# Console navigation uses four workspaces; no stale "Insights"/"Assets" hints.
+if grep -qE 'Insights|洞察' README.md README.en.md \
+	htdocs/luci-static/resources/view/oxidns/parts/plugins.js; then
+	echo "stale Insights/Assets navigation hint found" >&2; exit 1;
+fi
+
+# [full-review 2026-12] regression guards for the repository-wide audit.
+# H1: pending reloads are replayed even when the in-flight response was
+# superseded. The final .then must not early-return before clearing busy.
+grep -q 'var current = token === state.cacheSeq;' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'if (pending) runCache(pending, ++state.cacheSeq);' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'runStats(++state.statsSeq)' htdocs/luci-static/resources/view/oxidns/metrics.js
+grep -q 'var current = token === state.loadSeq;' htdocs/luci-static/resources/view/oxidns/parts/records.js
+# H2: settings_read must never echo the download proxy (it may embed user:pass).
+awk '/^emit_settings_read\(\) \{/{f=1} f{print} f&&/^\}/{exit}' root/usr/libexec/rpcd/luci.oxidns |
+	grep -qF 'json_field_string download_proxy ""'
+if awk '/^emit_settings_read\(\) \{/{f=1} f{print} f&&/^\}/{exit}' root/usr/libexec/rpcd/luci.oxidns |
+	grep -qF 'json_field_string download_proxy "$DOWNLOAD_PROXY"'; then
+	echo "settings_read must not echo download_proxy" >&2; exit 1
+fi
+# M1: quick packages inherit dependencies and postinst from the Makefile.
+grep -q 'LUCI_DEPENDS' scripts/build-luci-package.sh
+grep -qF 'Depends: $PKG_DEPENDS_IPK' scripts/build-luci-package.sh
+grep -q 'define Package\\/luci-app-oxidns\\/postinst' scripts/build-luci-package.sh
+# M2: credential passwords reject quotes, backslash and whitespace.
+grep -qF '_~!@#$%^&*+=:,./?;{}|<>@-' root/usr/libexec/oxidns-auth
+# rpcd must delegate password validation to oxidns-auth instead of keeping a
+# second copy of the character-set rule (A-20).
+grep -qF 'auth_valid_pass' root/usr/libexec/rpcd/luci.oxidns
+if grep -qF '_~!@#$%^&*+=:,./?;{}|<>@-' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "rpcd must not duplicate auth_valid_pass character rules" >&2
+	exit 1
+fi
+# M3/M4/M5/M6/M7: credential clear, unified API base URL, repo slug, log path,
+# hijack marker guard.
+grep -q 'credentials_clear_apply' root/usr/libexec/rpcd/luci.oxidns
+grep -q '^core_api_base_url()' root/usr/libexec/rpcd/luci.oxidns
+grep -q '^valid_repo_slug()' root/usr/libexec/rpcd/luci.oxidns
+grep -q '/tmp/oxidns\*.log' root/usr/libexec/rpcd/luci.oxidns
+awk '/^hijack_managed_sections\(\) \{/{f=1} f{print} f&&/^\}/{exit}' root/usr/libexec/rpcd/luci.oxidns |
+	grep -q 'HIJACK_MARK'
+# M10/L3/L10/L11: keeper input sanitising, no pidof in init, no fingerprint,
+# no dead "true" restart branch.
+grep -q 'sanitize_wk_int' root/usr/libexec/oxidns-warm-keeper
+grep -q 'wk_valid_hostport' root/usr/libexec/oxidns-warm-keeper
+if grep -q 'pidof oxidns' root/etc/init.d/oxidns; then
+	echo "reload_service must not depend on the optional pidof applet" >&2; exit 1
+fi
+if grep -q '"fingerprint"' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "credentials_status must not expose a credential fingerprint" >&2; exit 1
+fi
+if grep -q 'RESTART" = "true"' root/usr/libexec/rpcd/luci.oxidns; then
+	echo "config_save dead restart branch reappeared" >&2; exit 1
+fi
+# Behaviour: repository slug validator and upstream default ports.
+VG_FN_TMP="$(mktemp "${TMPDIR:-/tmp}/oxidns-audit-fn.XXXXXX")"
+awk '/^valid_repo_slug\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns > "$VG_FN_TMP"
+[ -s "$VG_FN_TMP" ] || { echo "cannot extract valid_repo_slug" >&2; exit 1; }
+. "$VG_FN_TMP"
+valid_repo_slug 'svenshi/oxidns' || { echo "valid_repo_slug rejected a valid slug" >&2; exit 1; }
+for bad_repo in 'x' 'a/b/c' 'a/../b' '..' 'a//b' '.a/b' 'a/.b' 'a/b' 'a/b c' 'a/b;rm'; do
+	if [ "$bad_repo" = 'a/b' ]; then continue; fi
+	valid_repo_slug "$bad_repo" && { echo "valid_repo_slug accepted invalid slug: $bad_repo" >&2; exit 1; }
+done
+awk '/^parse_upstream_addr\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/luci.oxidns > "$VG_FN_TMP"
+[ -s "$VG_FN_TMP" ] || { echo "cannot extract parse_upstream_addr" >&2; exit 1; }
+. "$VG_FN_TMP"
+check_port() {
+	got="$(parse_upstream_addr "$1" | awk -F '\t' '{ print $3 }')"
+	[ "$got" = "$2" ] || { echo "parse_upstream_addr $1 default port=$got want $2" >&2; exit 1; }
+}
+check_port 'http://dns.example' 80
+check_port 'https://dns.example' 443
+check_port 'tls://dns.example' 853
+check_port 'quic://dns.example' 853
+check_port 'h3://dns.example' 443
+unset -f check_port
+rm -f "$VG_FN_TMP"
 
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a

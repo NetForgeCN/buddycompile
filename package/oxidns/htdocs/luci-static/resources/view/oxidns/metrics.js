@@ -36,12 +36,12 @@ var callRecords = rpc.declare({
 });
 var callPluginGet = rpc.declare({
 	object: 'luci.oxidns', method: 'plugin_api_get',
-	params: ['action', 'tag', 'sub', 'cursor', 'limit', 'qname', 'answer_ip'],
+	params: ['action', 'tag', 'sub', 'cursor', 'limit', 'qname', 'answer_ip', 'record_type', 'status', 'include_expired'],
 	expect: {}
 });
 var callPluginMutate = rpc.declare({
 	object: 'luci.oxidns', method: 'plugin_api_mutate',
-	params: ['action', 'tag', 'sub', 'mode', 'index', 'rules_text', 'qname', 'answer_ip'],
+	params: ['action', 'tag', 'sub', 'mode', 'index', 'rules_text', 'qname', 'answer_ip', 'ids'],
 	expect: {}
 });
 var callConfigRead = rpc.declare({
@@ -59,23 +59,41 @@ var callStatus = rpc.declare({
 styles.inject();
 
 var DAY_MS = 86400000;
+
+/* Window-level event bus. Register each window listener exactly once. Each
+ * event holds a SINGLE replaceable handler, never a growing array: pushing a
+ * handler on every render leaked old DOM/closures and let detached panels
+ * react to later filter clicks. The current owner installs itself and clears
+ * its handler on cleanup. */
+var EVENTS = { 'range': null, 'recordFilter': null };
+if (typeof window !== 'undefined') {
+	window.addEventListener('oxidns-range-change', function(ev) {
+		if (EVENTS.range)
+			EVENTS.range(ev);
+	});
+	window.addEventListener('oxidns-record-filter', function(ev) {
+		if (EVENTS.recordFilter)
+			EVENTS.recordFilter(ev);
+	});
+}
+
 var ROUTING = [
-	{ tag: 'log_cn_geo_req',     name: '国内请求·geosite命中', color: 1 },
-	{ tag: 'log_cache_cn',       name: '国内缓存',            color: 2 },
-	{ tag: 'log_cache_abroad',   name: '国外缓存',            color: 3 },
-	{ tag: 'log_abroad_req',     name: '国外请求',            color: 4 },
-	{ tag: 'log_cn_learned_req', name: '国内请求·动态学习',   color: 5 },
-	{ tag: 'log_local',          name: '本地应答',            color: 6 },
-	{ tag: 'log_internal',       name: '内网组',              color: 7 },
-	{ tag: 'log_cache_internal', name: '内网缓存',            color: 8 },
-	{ tag: 'log_blocked',        name: '拦截',                color: 9 },
-	{ tag: 'log_security',       name: '安全拦截',            color: 9 }
+	{ tag: 'log_cn_geo_req',     name: _('CN request (geosite hit)'), color: 1 },
+	{ tag: 'log_cache_cn',       name: _('CN cache'),            color: 2 },
+	{ tag: 'log_cache_abroad',   name: _('Abroad cache'),            color: 3 },
+	{ tag: 'log_abroad_req',     name: _('Abroad request'),            color: 4 },
+	{ tag: 'log_cn_learned_req', name: _('CN request (learned)'),   color: 5 },
+	{ tag: 'log_local',          name: _('Local answer'),            color: 6 },
+	{ tag: 'log_internal',       name: _('Internal group'),              color: 7 },
+	{ tag: 'log_cache_internal', name: _('Internal cache'),            color: 8 },
+	{ tag: 'log_blocked',        name: _('Block'),                color: 9 },
+	{ tag: 'log_security',       name: _('Security block'),            color: 9 }
 ];
-var EXTRA_TAGS = { 'log_outbound2cn': '出口转内销', 'log_no_wanted': '应答缺目标记录' };
+var EXTRA_TAGS = { 'log_outbound2cn': _('Outbound-to-CN'), 'log_no_wanted': _('Missing wanted answer') };
 /* The last primary log stage executed decides the displayed category. The
  * outbound-to-cn re-query logs after the abroad log, so it wins naturally;
  * log_no_wanted is an observation and is shown as a secondary badge. */
-var PRIMARY_TAGS = ROUTING.concat([ { tag: 'log_outbound2cn', name: '出口转内销', color: 4 } ]);
+var PRIMARY_TAGS = ROUTING.concat([ { tag: 'log_outbound2cn', name: _('Outbound-to-CN'), color: 4 } ]);
 
 function routeBadgeClass(tag) {
 	if (tag === 'log_outbound2cn' || tag === 'log_abroad_req' || tag === 'log_cache_abroad')
@@ -104,7 +122,7 @@ function routeBadges(rec) {
 	});
 	var badges = [ E('span', { 'class': 'route-badge ' +
 		(primary ? routeBadgeClass(primary.tag) : 'badge-neutral') },
-		primary ? primary.name : '未归类') ];
+		primary ? primary.name : _('Unclassified')) ];
 	extras.forEach(function(name) {
 		badges.push(E('span', { 'class': 'route-badge badge-neutral' }, name));
 	});
@@ -189,21 +207,67 @@ function errorBanner(errors) {
 }
 
 function parsePrometheus(text) {
+	/* Prometheus text exposition format: metric{label="value",...} <number>
+	 * Label values may contain escaped quotes/backslashes and commas; values
+	 * may be NaN, +Inf or -Inf. Parse the label block character by character
+	 * instead of splitting on commas and a strict numeric regex. */
 	var out = {};
 	if (!text) return out;
-	text.split('\n').forEach(function(line) {
+
+	function parseValue(raw) {
+		if (/^[+]?Inf$/i.test(raw)) return Infinity;
+		if (/^-Inf$/i.test(raw)) return -Infinity;
+		if (/^NaN$/i.test(raw)) return NaN;
+		if (/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(raw))
+			return parseFloat(raw);
+		return null;
+	}
+
+	String(text).split(/\r?\n/).forEach(function(rawLine) {
+		var line = rawLine.trim();
 		if (!line || line.charAt(0) === '#') return;
-		var m = line.match(/^([a-z0-9_]+)(?:\{([^}]*)\})?\s+([0-9.eE+-]+)$/);
-		if (!m) return;
+		var nameMatch = line.match(/^([a-zA-Z_:][a-zA-Z0-9_:]*)/);
+		if (!nameMatch) return;
+		var name = nameMatch[1];
+		var pos = name.length;
 		var labels = {};
-		if (m[2]) {
-			m[2].split(',').forEach(function(pair) {
-				var kv = pair.match(/^\s*([a-z_]+)="([^"]*)"\s*$/);
-				if (kv) labels[kv[1]] = kv[2];
-			});
+
+		if (line.charAt(pos) === '{') {
+			var key = '', val = '', inKey = true, inQuote = false, esc = false;
+			var closed = false;
+			for (var i = pos + 1; i < line.length; i++) {
+				var ch = line.charAt(i);
+				if (inQuote) {
+					if (esc) { val += ch; esc = false; }
+					else if (ch === '\\') esc = true;
+					else if (ch === '"') {
+						inQuote = false;
+						if (key.trim()) labels[key.trim()] = val;
+						key = ''; val = ''; inKey = true;
+					} else val += ch;
+				} else if (ch === '"') {
+					inQuote = true;
+				} else if (ch === '=' && inKey) {
+					inKey = false;
+				} else if (ch === ',') {
+					key = ''; val = ''; inKey = true;
+				} else if (ch === '}') {
+					pos = i + 1;
+					closed = true;
+					break;
+				} else if (inKey) {
+					key += ch;
+				}
+			}
+			if (!closed) return;
 		}
-		if (!out[m[1]]) out[m[1]] = [];
-		out[m[1]].push({ labels: labels, value: parseFloat(m[3]) });
+
+		var rest = line.slice(pos).trim().split(/\s+/);
+		if (!rest.length || !rest[0]) return;
+		var value = parseValue(rest[0]);
+		if (value === null) return;
+		if (!out[name]) out[name] = [];
+		out[name].push({ labels: labels, value: value });
 	});
 	return out;
 }
@@ -327,6 +391,31 @@ function trimDot(s) {
 	return s && s.length > 1 ? String(s).replace(/\.$/, '') : (s || '');
 }
 
+/* The recorder's exact-name filter requires a fully qualified name (trailing
+ * dot). Normalise once here so every exact query agrees with warm-keeper. */
+function fqdn(name) {
+	var n = trimDot(name);
+	return n ? n + '.' : '';
+}
+
+/* Recorder/core spell success as "NoError", "NOERROR" or "No Error".
+ * Normalise whitespace and case once here so every view agrees; records.js
+ * keeps an identical local copy (no shared util module in this LuCI tree). */
+function rcodeOK(rcode) {
+	return String(rcode || '').replace(/\s+/g, '').toUpperCase() === 'NOERROR';
+}
+
+/* recorder_records declares a fixed positional parameter list:
+ * ['limit','cursor','qname','qtype','rcode','status','qname_exact','client_ip'].
+ * Always build it here: the 7th slot is the 'true'/'false' flag, never a
+ * domain name, and an exact qname must carry its FQDN trailing dot. */
+function recordQueryParams(opts) {
+	opts = opts || {};
+	var q = opts.exact ? fqdn(opts.qname) : (opts.qname || '');
+	return [ opts.limit || 1, undefined, q, undefined, undefined, undefined,
+		opts.exact ? 'true' : undefined, opts.client || undefined ];
+}
+
 /* ── Query detail drawer (execution path) ───────────────────────────────────
  * One detail request per click, never per row. Opens from the domain views so
  * the routing category (including 出口转内销 / 动态学习) is visible on demand
@@ -372,13 +461,12 @@ function routingSteps(rec) {
 /* Load one representative record for a domain (on demand) and hand it back.
  * Used when a domain row is expanded to reveal its split markers. */
 function loadDomainSample(qname) {
-	var params = [ 1, undefined, qname || '', undefined, undefined, undefined,
-		qname || '', undefined ];
+	var params = recordQueryParams({ 'limit': 1, 'qname': qname, 'exact': true });
 	return callRecords.apply(null, params).then(function(res) {
 		if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
 		var d = parseBody(res);
 		if (!d || d.ok === false || !d.records || !d.records.length)
-			throw new Error('未找到该域名的查询记录');
+			throw new Error(_('No query records found for this domain'));
 		return callDetail(d.records[0].id).then(function(r2) {
 			if (r2 && r2.ok === false) throw new Error(r2.code || r2.message || 'request failed');
 			var body = parseBody(r2);
@@ -391,19 +479,19 @@ function showRecordDetail(opts) {
 	opts = opts || {};
 	var name = trimDot(opts.qname);
 	var body = E('div', { 'class': 'oxidns-ui oxidns-detail' },
-		E('div', { 'class': 'metric-note' }, '加载查询详情…'));
-	modal.show(name ? '查询详情 · ' + name : '查询详情', [ body ], { dismissible: true });
+		E('div', { 'class': 'metric-note' }, _('Loading query details...')));
+	modal.show(name ? _('Query details - ') + name : _('Query details'), [ body ], { dismissible: true });
 
 	function fail(err) {
 		DOM.content(body, E('div', { 'class': 'alert-message error' },
-			'查询详情加载失败：' + (err && err.message ? err.message : '未知错误')));
+			_('Query details load failed: ') + (err && err.message ? err.message : _('unknown error'))));
 	}
 	function render(rec) {
 		var q = rec.questions_json && rec.questions_json[0];
 		var detailTags = E('div', { 'class': 'oxidns-detail-tags' }, [
 			E('span', { 'class': 'badge-neutral' }, q ? q.qtype : '-'),
-			E('span', { 'class': rec.rcode === 'No Error' || rec.rcode === 'NOERROR' ? 'badge-good' : 'badge-warn' },
-				rec.rcode || '无应答'),
+			E('span', { 'class': rcodeOK(rec.rcode) ? 'badge-good' : 'badge-warn' },
+				rec.rcode || _('No response')),
 			E('span', { 'class': 'metric-note' }, (rec.elapsed_ms || 0) + ' ms')
 		]);
 		routeBadges(rec).forEach(function(b) { detailTags.appendChild(b); });
@@ -412,15 +500,15 @@ function showRecordDetail(opts) {
 			detailTags
 		]);
 		var kv = E('div', { 'class': 'oxidns-kv' }, [
-			E('div', {}, [ E('span', {}, '时间'), E('b', {}, fmtTime(rec.created_at_ms)) ]),
-			E('div', {}, [ E('span', {}, '客户端'), E('b', {}, rec.client_ip || '-') ]),
-			E('div', {}, [ E('span', {}, '记录 ID'), E('b', {}, String(rec.id || '-')) ])
+			E('div', {}, [ E('span', {}, _('Time')), E('b', {}, fmtTime(rec.created_at_ms)) ]),
+			E('div', {}, [ E('span', {}, _('Client')), E('b', {}, rec.client_ip || '-') ]),
+			E('div', {}, [ E('span', {}, _('Record ID')), E('b', {}, String(rec.id || '-')) ])
 		]);
 		if (rec.error)
-			kv.appendChild(E('div', {}, [ E('span', {}, '错误'), E('b', { 'class': 'oxidns-detail-err' }, rec.error) ]));
+			kv.appendChild(E('div', {}, [ E('span', {}, _('Error')), E('b', { 'class': 'oxidns-detail-err' }, rec.error) ]));
 
 		var kids = [ title, kv ];
-		[ '应答 Answer', '授权 Authority', '附加 Additional' ].forEach(function(t, i) {
+		[ _('Answer'), _('Authority'), _('Additional') ].forEach(function(t, i) {
 			var list = i === 0 ? rec.answers_json : (i === 1 ? rec.authorities_json : rec.additionals_json);
 			var sec = rrSection(t, list);
 			if (sec) kids.push(sec);
@@ -429,10 +517,10 @@ function showRecordDetail(opts) {
 		var path = routingSteps(rec);
 		if (path)
 			kids.push(E('div', { 'class': 'oxidns-detail-section' }, [
-				E('div', { 'class': 'metric-panel-title' }, '执行路径 (' + ((rec.steps || []).length) + ')'), path
+				E('div', { 'class': 'metric-panel-title' }, _('Execution path (') + ((rec.steps || []).length) + ')'), path
 			]));
 		else
-			kids.push(E('div', { 'class': 'metric-note' }, '该记录未附带执行路径'));
+			kids.push(E('div', { 'class': 'metric-note' }, _('This record has no execution path')));
 
 		DOM.content(body, kids);
 	}
@@ -449,13 +537,13 @@ function showRecordDetail(opts) {
 	if (opts.id)
 		return loadById(opts.id).catch(fail);
 
-	var params = [ 1, undefined, opts.qname || '', undefined, undefined, undefined,
-		opts.exact ? opts.qname : undefined, opts.client || undefined ];
+	var params = recordQueryParams({ 'limit': 1, 'qname': opts.qname, 'exact': !!opts.exact,
+		'client': opts.client });
 	return callRecords.apply(null, params).then(function(res) {
 		if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
 		var d = parseBody(res);
 		if (!d || d.ok === false || !d.records || !d.records.length)
-			throw new Error('未找到该域名的查询记录');
+			throw new Error(_('No query records found for this domain'));
 		return loadById(d.records[0].id);
 	}).catch(fail);
 }
@@ -583,10 +671,10 @@ function chartPanel(title, chart, note) {
 /* Core stats endpoints enforce a <= 24h window, so the selector stops at 24h
  * instead of offering a 7d button that the core would reject. */
 var RANGES = {
-	'15m': { label: '15 分钟', span: 900000 },
-	'1h':  { label: '1 小时',  span: 3600000 },
-	'6h':  { label: '6 小时',  span: 21600000 },
-	'24h': { label: '24 小时', span: 86400000 }
+	'15m': { label: _('15 min'), span: 900000 },
+	'1h':  { label: _('1 hour'),  span: 3600000 },
+	'6h':  { label: _('6 hours'),  span: 21600000 },
+	'24h': { label: _('24 hours'), span: 86400000 }
 };
 
 function makeRangeState() {
@@ -610,7 +698,7 @@ function buildStatusStrip(system) {
 	var proc = system.process || null;
 	var meta = [
 		E('span', {}, 'v' + ((system.core && system.core.version) || '-')),
-		proc ? E('span', {}, '运行 ' + dur(proc.uptime_ms)) : null,
+		proc ? E('span', {}, _('Running ') + dur(proc.uptime_ms)) : null,
 		proc ? E('span', {}, 'PID ' + proc.pid) : null,
 		proc ? E('span', {}, 'CPU ' + (proc.cpu_percent || 0).toFixed(1) + '%') : null,
 		proc ? E('span', {}, 'RSS ' + fmt(proc.memory_mb) + ' MB') : null
@@ -618,7 +706,7 @@ function buildStatusStrip(system) {
 	return E('div', { 'class': 'ox-statusbar' }, [
 		E('div', { 'class': 'ox-status' }, [
 			E('span', { 'class': 'ox-status-dot' + (proc ? '' : ' off') }),
-			E('b', {}, proc ? '运行中' : '未运行')
+			E('b', {}, proc ? _('Running') : _('Not running'))
 		]),
 		E('div', { 'class': 'ox-status-meta' }, meta)
 	]);
@@ -627,7 +715,7 @@ function buildStatusStrip(system) {
 /* Standalone range selector so it can sit directly under the page heading;
  * The shortcut boards live in buildInsightPanel() below. */
 function buildRangeBar(rangeState, onRange) {
-	var bar = E('div', { 'class': 'oxidns-range-bar ox-rangebar' }, [ E('span', {}, '统计范围 ') ]);
+	var bar = E('div', { 'class': 'oxidns-range-bar ox-rangebar' }, [ E('span', {}, _('Range ')) ]);
 	Object.keys(RANGES).forEach(function(k) {
 		bar.appendChild(E('button', {
 			'type': 'button',
@@ -643,12 +731,12 @@ function buildInsightPanel(extra) {
 	function linkTable(title, rows, labelFn, valFn, onClick, emptyText) {
 		var table = E('table', { 'class': 'table oxidns-link-table' });
 		if (!rows.length)
-			table.appendChild(E('tr', {}, [ E('td', { 'class': 'metric-note' }, emptyText || '暂无数据') ]));
+			table.appendChild(E('tr', {}, [ E('td', { 'class': 'metric-note' }, emptyText || _('No data')) ]));
 		rows.forEach(function(r) {
 			table.appendChild(E('tr', { 'class': 'oxidns-clickable', 'click': function() { onClick(r); } }, [
 				E('td', { 'class': 'domain-name' }, labelFn(r)),
 				E('td', {}, valFn(r)),
-				E('td', { 'class': 'oxidns-hint' }, '查看路径')
+				E('td', { 'class': 'oxidns-hint' }, _('View path'))
 			]));
 		});
 		return E('div', { 'class': 'oxidns-link-box' }, [
@@ -666,11 +754,11 @@ function buildInsightPanel(extra) {
 	});
 	return E('div', { 'class': 'ox-insights' }, [
 		E('div', { 'class': 'oxidns-link-grid' }, [
-			linkTable('热门域名', qRows,
+			linkTable(_('Top domains'), qRows,
 				function(r) { return trimDot(r.key); },
 				function(r) { return fmt(r.count) + ' · ' + pct((r.share || 0) * 100); },
 				function(r) { showRecordDetail({ 'qname': r.key, 'exact': true }); }),
-			linkTable('活跃客户端', cRows,
+			linkTable(_('Active clients'), cRows,
 				function(r) { return r.key; },
 				function(r) { return fmt(r.count) + ' · ' + pct((r.share || 0) * 100); },
 				function(r) {
@@ -678,7 +766,7 @@ function buildInsightPanel(extra) {
 					window.location.hash = '#records';
 				})
 		]),
-		distRows.length ? E('div', { 'class': 'metric-note' }, '分布：' + distRows.join(' · ')) : null
+		distRows.length ? E('div', { 'class': 'metric-note' }, _('Distribution:') + distRows.join(' · ')) : null
 	]);
 }
 
@@ -689,14 +777,14 @@ function buildTrafficPanel(region, total) {
 		{ value: region.abroad.total, color: 3 },
 		{ value: region.cn.total, color: 2 },
 		{ value: region.other.total, color: 9 }
-	], fmt(total), '总量');
+	], fmt(total), _('Total'));
 	var legend = E('div', { 'class': 'stack-legend' }, [
-		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-3' }), document.createTextNode('国外 ' + pct(region.abroad.share))]),
-		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-2' }), document.createTextNode('国内 ' + pct(region.cn.share))]),
-		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-9' }), document.createTextNode('其他 ' + pct(region.other.share))])
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-3' }), document.createTextNode(_('Abroad ') + pct(region.abroad.share))]),
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-2' }), document.createTextNode(_('CN ') + pct(region.cn.share))]),
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-9' }), document.createTextNode(_('Other ') + pct(region.other.share))])
 	]);
-	return chartPanel('流量去向', E('div', { 'class': 'ox-traffic' }, [ donut, legend ]),
-		'互斥分流 · 每个查询只落入一类；其他 = 拦截 / 本地 / 内网');
+	return chartPanel(_('Traffic destination'), E('div', { 'class': 'ox-traffic' }, [ donut, legend ]),
+		_('Exclusive routing - each query falls into one class; Other = block / local / internal'));
 }
 
 function buildOverview(stats, metrics, system, latency, timeseries, extra) {
@@ -707,7 +795,7 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 	var serverRequests = metricSum(metrics, 'server_request_total');
 	var promQueryTotal = metricSum(metrics, 'query_total');
 	var queryTotal = promQueryTotal || serverRequests || total;
-	var querySource = promQueryTotal ? '累计口径' : (serverRequests ? '服务累计' : '近24h采样');
+	var querySource = promQueryTotal ? _('Cumulative basis') : (serverRequests ? _('Service cumulative') : _('24h sample'));
 	var noWanted = statTag(stats.stats, 'log_no_wanted');
 	var blocked = blockedCounts(metrics, stats.stats);
 	var blockAds = blocked.ads;
@@ -728,12 +816,12 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 
 	/* Six curated KPIs — the questions users actually ask first. */
 	var heroes = cardGrid([
-		card('查询总量', fmt(queryTotal), querySource + ' · 采样 ' + fmt(total), '累计', 'badge-info'),
-		card('缓存命中', pct(hitRate), fmt(hitFresh + hitStale) + ' / ' + fmt(lookup), 'fresh ' + fmt(hitFresh), 'badge-good'),
-		card('平均响应', avg.toFixed(1) + ' ms', 'P95 ' + fmt(latency.p95_ms || 0) + ' · max ' + fmt(latency.max_ms || 0), '实时', 'badge-info'),
-		card('拦截总计', fmt(blockAds + blockSec), '广告 ' + fmt(blockAds) + ' · 安全 ' + fmt(blockSec), '正常业务', 'badge-neutral'),
-		card('失败率', pct(failureRate), fmt(tsFailed) + ' / ' + fmt(tsTotal) + ' 时间桶样本', tsFailed ? '有失败' : '正常', tsFailed ? 'badge-warn' : 'badge-good'),
-		card('客户端数', fmt((stats.top_clients || []).length), '近 24h 去重', '观察', 'badge-info')
+		card(_('Query total'), fmt(queryTotal), querySource + _(' · sample ') + fmt(total), _('Cumulative'), 'badge-info'),
+		card(_('Cache hit'), pct(hitRate), fmt(hitFresh + hitStale) + ' / ' + fmt(lookup), 'fresh ' + fmt(hitFresh), 'badge-good'),
+		card(_('Avg response'), avg.toFixed(1) + ' ms', 'P95 ' + fmt(latency.p95_ms || 0) + ' · max ' + fmt(latency.max_ms || 0), _('Real-time'), 'badge-info'),
+		card(_('Total blocked'), fmt(blockAds + blockSec), _('Ads ') + fmt(blockAds) + _(' · Security ') + fmt(blockSec), _('Normal traffic'), 'badge-neutral'),
+		card(_('Failure rate'), pct(failureRate), fmt(tsFailed) + ' / ' + fmt(tsTotal) + _('  time-bucket samples'), tsFailed ? _('Has failures') : _('Normal'), tsFailed ? 'badge-warn' : 'badge-good'),
+		card(_('Clients'), fmt((stats.top_clients || []).length), _('Deduplicated over 24h'), _('Observe'), 'badge-info')
 	]);
 
 	var pts = (timeseries.points || []).map(function(p) {
@@ -744,16 +832,16 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 
 	/* ── folded deep-dive: everything that used to crowd the first screen ── */
 	var observation = E('div', { 'class': 'ox-observed' }, [
-		card('应答缺目标记录', fmt(noWanted), (total ? pct(noWanted / total * 100) : '0%') + ' · CNAME / NODATA', '非故障', 'badge-warn'),
-		card('出口转内销', fmt(outbound), '国外 IP 落 geoip:cn 后重查', '附加观测', 'badge-neutral'),
-		card('拦截域名', fmt(blockAds + blockSec), '在域名列表筛选广告 / 安全拦截', '详见域名', 'badge-neutral')
+		card(_('Missing wanted answer'), fmt(noWanted), (total ? pct(noWanted / total * 100) : '0%') + ' · CNAME / NODATA', _('Non-failure'), 'badge-warn'),
+		card(_('Outbound-to-CN'), fmt(outbound), _('Abroad IP in geoip:cn, re-queried'), _('Extra observations'), 'badge-neutral'),
+		card(_('Blocked domains'), fmt(blockAds + blockSec), _('Filter ads / security blocks in the domain list'), _('See domains'), 'badge-neutral')
 	]);
 
 	var routingRows = ROUTING.map(function(r) {
 		return { name: r.name, count: statTag(stats.stats, r.tag), color: r.color };
 	}).filter(function(r) { return r.count > 0; });
 	if (blocked.total > blocked.recorded)
-		routingRows.push({ name: '拦截', count: blocked.total - blocked.recorded, color: 9 });
+		routingRows.push({ name: _('Block'), count: blocked.total - blocked.recorded, color: 9 });
 	routingRows.sort(function(a, b) { return b.count - a.count; });
 	var bar = E('div', { 'class': 'stack-bar' });
 	var legend = E('div', { 'class': 'stack-legend' });
@@ -774,11 +862,11 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 		{ value: region.abroad.total, color: 3 },
 		{ value: region.cn.total, color: 2 },
 		{ value: region.other.total, color: 9 }
-	], fmt(total), '总量');
+	], fmt(total), _('Total'));
 	var totalLegend = E('div', { 'class': 'stack-legend' }, [
-		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-3' }), document.createTextNode('国外 ' + pct(region.abroad.share))]),
-		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-2' }), document.createTextNode('国内 ' + pct(region.cn.share))]),
-		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-9' }), document.createTextNode('其他 ' + pct(region.other.share))])
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-3' }), document.createTextNode(_('Abroad ') + pct(region.abroad.share))]),
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-2' }), document.createTextNode(_('CN ') + pct(region.cn.share))]),
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-9' }), document.createTextNode(_('Other ') + pct(region.other.share))])
 	]);
 	function splitBlock(title, sup, r, cacheColor, reqColor) {
 		return E('div', { 'class': 'region-split' }, [
@@ -794,32 +882,32 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 				E('div', { 'class': 'region-split-legend' }, [
 					E('div', {}, [
 						E('i', { 'class': 'series-' + cacheColor }),
-						document.createTextNode('缓存 ' + pct(r.cachePct) + ' (' + fmt(r.cache) + ')')
+						document.createTextNode(_('Cache  ') + pct(r.cachePct) + ' (' + fmt(r.cache) + ')')
 					]),
 					E('div', {}, [
 						E('i', { 'class': 'series-' + reqColor }),
-						document.createTextNode('请求 ' + pct(r.reqPct) + ' (' + fmt(r.req) + ')')
+						document.createTextNode(_('Request  ') + pct(r.reqPct) + ' (' + fmt(r.req) + ')')
 					]),
 					E('div', { 'class': 'region-share-of-total' },
-						'占总量 ' + pct(r.share))
+						_('of total ') + pct(r.share))
 				])
 			])
 		]);
 	}
 	var splits = E('div', { 'class': 'region-splits' }, [
-		splitBlock('国外 total', '1', region.abroad, 3, 4),
-		splitBlock('国内 total', '2', region.cn, 2, 1)
+		splitBlock(_('Abroad total'), '1', region.abroad, 3, 4),
+		splitBlock(_('CN total'), '2', region.cn, 2, 1)
 	]);
 	var footnotes = E('div', { 'class': 'region-footnotes' }, [
-		E('div', {}, [E('sup', { 'class': 'region-sup' }, '1'), document.createTextNode(' 国外 total = 国外缓存 + 国外请求')]),
-		E('div', {}, [E('sup', { 'class': 'region-sup' }, '2'), document.createTextNode(' 国内 total = 国内缓存 + 国内请求（geosite 命中 + 动态学习）')]),
-		E('div', {}, [E('sup', { 'class': 'region-sup' }, '3'), document.createTextNode(' 其他 total = 拦截 + 安全拦截 + 本地应答 + 内网组 + 内网缓存（总量 − 国外 − 国内）')])
+		E('div', {}, [E('sup', { 'class': 'region-sup' }, '1'), document.createTextNode(_(' Abroad total = abroad cache + abroad request'))]),
+		E('div', {}, [E('sup', { 'class': 'region-sup' }, '2'), document.createTextNode(_(' CN total = CN cache + CN request (geosite hit + learned)'))]),
+		E('div', {}, [E('sup', { 'class': 'region-sup' }, '3'), document.createTextNode(_(' Other total = block + security block + local answer + internal group + internal cache (total - abroad - CN)'))])
 	]);
 	var regionBox = E('div', { 'class': 'region-box' }, [
-		E('div', { 'class': 'metric-panel-title' }, '总量构成（互斥明细聚合）'),
+		E('div', { 'class': 'metric-panel-title' }, _('Total composition (exclusive detail aggregation)')),
 		E('div', { 'class': 'region-total' }, [totalDonut, totalLegend]),
 		E('div', { 'class': 'region-other-line' },
-			'其他 total ' + fmt(region.other.total) + ' · 占总量 ' + pct(region.other.share) + ' '),
+			_('Other total ') + fmt(region.other.total) + _(' · of total ') + pct(region.other.share) + ' '),
 		splits, footnotes
 	]);
 
@@ -828,13 +916,13 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 			E('svg', { 'class': 'ox-chev', 'width': '13', 'height': '13', 'viewBox': '0 0 24 24',
 				'fill': 'none', 'stroke': 'currentColor', 'stroke-width': '2' },
 				E('path', { 'd': 'm9 18 6-6-6-6' })),
-			document.createTextNode('深入观测'),
-			E('span', { 'class': 'metric-note' }, '分流构成 · 上游 · 缓存 · 健康 · 特殊观测')
+			document.createTextNode(_('Deep observations')),
+			E('span', { 'class': 'metric-note' }, _('Routing composition - upstream - cache - health - special observations'))
 		]),
 		E('div', { 'class': 'ox-details-body' }, [
 			observation,
-			chartPanel('分流占比（互斥）', E('div', {}, [bar, legend, regionBox]),
-				'附加观测不进占比：应答缺目标记录 ' + fmt(noWanted) + ' / 出口转内销 ' + fmt(outbound)),
+			chartPanel(_('Routing share (exclusive)'), E('div', {}, [bar, legend, regionBox]),
+				_('Extra observations excluded from share: missing wanted answer ') + fmt(noWanted) + _(' / outbound-to-CN ') + fmt(outbound)),
 			E('div', { 'class': 'metric-panels' }, [
 				buildUpstream(metrics),
 				E('div', { 'class': 'metric-stack' }, [ buildCache(metrics), buildHealth(metrics) ])
@@ -845,9 +933,9 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 	return E('div', {}, [
 		extra && extra.rangeBar ? extra.rangeBar : null,
 		buildStatusStrip(system),
-		E('h3', { 'class': 'metric-section' }, '核心指标'), heroes,
+		E('h3', { 'class': 'metric-section' }, _('Core metrics')), heroes,
 		E('div', { 'class': 'metric-panels' }, [
-			chartPanel('查询量趋势', svgLine(pts), '按所选范围聚合，末桶可能未完成'),
+			chartPanel(_('Query volume trend'), svgLine(pts), _('Aggregated over the selected range; the last bucket may be incomplete')),
 			buildTrafficPanel(region, total)
 		]),
 		extra && extra.insights ? extra.insights : null,
@@ -868,7 +956,7 @@ function buildUpstream(metrics) {
 
 	var table = E('table', { 'class': 'table metric-table' });
 	table.appendChild(E('tr', {}, [
-		E('th', {}, '上游'), E('th', {}, '请求数'), E('th', {}, '成功率'), E('th', {}, '平均延迟'), E('th', {}, '出错')
+		E('th', {}, _('Upstream')), E('th', {}, _('Requests')), E('th', {}, _('Success rate')), E('th', {}, _('Avg latency')), E('th', {}, _('Errors'))
 	]));
 	rows.forEach(function(r) {
 		var bar = E('div', { 'class': 'rate-bar' }, E('div', {
@@ -885,12 +973,12 @@ function buildUpstream(metrics) {
 	var incomplete = metricSum(metrics, 'forward_incomplete_alias_selected_total');
 	return E('div', {}, [
 		cardGrid([
-			card('转发请求', fmt(totalQ), '四实例合计', 'consensus', 'badge-info'),
-			card('CNAME 不完整选中', fmt(incomplete), 'consensus 裁决后仍不完整', '观测', 'badge-warn')
+			card(_('Forwarded requests'), fmt(totalQ), _('Four instances combined'), 'consensus', 'badge-info'),
+			card(_('Incomplete CNAME selected'), fmt(incomplete), _('Still incomplete after consensus decision'), _('Observation'), 'badge-warn')
 		]),
 		E('div', { 'class': 'metric-panels' }, [
-			chartPanel('上游统计（Prometheus 驱动）', table,
-				'采纳率无严格对应：consensus 不记录"谁被选中"')
+			chartPanel(_('Upstream stats (Prometheus-driven)'), table,
+				_('Acceptance rate has no strict counterpart: consensus does not record which one was selected'))
 		])
 	]);
 }
@@ -900,40 +988,40 @@ function buildCache(metrics) {
 	var fresh = metricSum(metrics, 'cache_hit_total', 'kind', 'fresh');
 	var stale = metricSum(metrics, 'cache_hit_total', 'kind', 'stale');
 	var rows = [
-		['查找 / 命中 fresh / stale', fmt(lookup) + ' / ' + fmt(fresh) + ' / ' + fmt(stale)],
-		['过期 / 插入 / 条目数', fmt(metricSum(metrics, 'cache_expired_total')) + ' / ' +
+		[_('Lookup / fresh / stale hits'), fmt(lookup) + ' / ' + fmt(fresh) + ' / ' + fmt(stale)],
+		[_('Expiry / insert / entry count'), fmt(metricSum(metrics, 'cache_expired_total')) + ' / ' +
 			fmt(metricSum(metrics, 'cache_insert_total')) + ' / ' + fmt(metricSum(metrics, 'cache_entry_count'))],
-		['懒刷新 started / success', fmt(metricSum(metrics, 'cache_lazy_refresh_total', 'result', 'started')) +
+		[_('Lazy refresh started / success'), fmt(metricSum(metrics, 'cache_lazy_refresh_total', 'result', 'started')) +
 			' / ' + fmt(metricSum(metrics, 'cache_lazy_refresh_total', 'result', 'success'))],
-		['hosts 命中 / 未命中', fmt(metricSum(metrics, 'hosts_hit_total')) + ' / ' + fmt(metricSum(metrics, 'hosts_miss_total'))],
-		['反向查找 cache_entries', fmt(metricSum(metrics, 'reverse_lookup_cache_entries'))]
+		[_('hosts hit / miss'), fmt(metricSum(metrics, 'hosts_hit_total')) + ' / ' + fmt(metricSum(metrics, 'hosts_miss_total'))],
+		[_('Reverse lookup cache_entries'), fmt(metricSum(metrics, 'reverse_lookup_cache_entries'))]
 	];
 	var table = E('table', { 'class': 'table metric-table' });
 	rows.forEach(function(r) {
 		table.appendChild(E('tr', {}, [E('td', { 'class': 'metric-k' }, r[0]), E('td', {}, r[1])]));
 	});
 	/* 返回单个面板，供概览里“查询量趋势”下方的半宽堆叠列复用。 */
-	return chartPanel('缓存与本地解析', table, 'skip=1（incomplete_answer）：不完整应答不写入缓存');
+	return chartPanel(_('Cache and local resolution'), table, _('skip=1 (incomplete_answer): incomplete answers are not cached'));
 }
 
 function buildHealth(metrics) {
 	function cell(label, value, neutral) {
-		return card(label, value, '', neutral ? '正常业务' : (parseFloat(value) === 0 ? '正常' : '非零'),
+		return card(label, value, '', neutral ? _('Normal traffic') : (parseFloat(value) === 0 ? _('Normal') : _('Non-zero')),
 			neutral ? 'badge-neutral' : (parseFloat(value) === 0 ? 'badge-good' : 'badge-warn'));
 	}
 	return E('div', {}, [
 		cardGrid([
-			cell('查询错误 / 无响应', fmt(metricSum(metrics, 'query_error_total')) + ' / ' +
+			cell(_('Query error / no response'), fmt(metricSum(metrics, 'query_error_total')) + ' / ' +
 				fmt(metricSum(metrics, 'server_failed_total'))),
-			cell('上游 error / timeout', fmt(metricSum(metrics, 'forward_error_total')) + ' / ' +
+			cell(_('Upstream error / timeout'), fmt(metricSum(metrics, 'forward_error_total')) + ' / ' +
 				fmt(metricSum(metrics, 'forward_timeout_total'))),
-			cell('拦截（正常业务）', fmt(metricSum(metrics, 'blackhole_block_total')), true),
-			cell('reload / cron 错误', fmt(metricSum(metrics, 'reload_provider_reload_error_total')) + ' / ' +
+			cell(_('Block (normal traffic)'), fmt(metricSum(metrics, 'blackhole_block_total')), true),
+			cell(_('reload / cron errors'), fmt(metricSum(metrics, 'reload_provider_reload_error_total')) + ' / ' +
 				fmt(metricSum(metrics, 'cron_executor_error_total'))),
-			cell('在途请求', fmt(metricSum(metrics, 'query_inflight')))
+			cell(_('In-flight requests'), fmt(metricSum(metrics, 'query_inflight')))
 		]),
 		E('div', { 'class': 'metric-note' },
-			'拦截属于正常业务，不高亮；此区仅上游 error/timeout 与查询错误非零时提示。')
+			_('Blocks are normal traffic and are not highlighted; this area only alerts on non-zero upstream error/timeout and query errors.'))
 	]);
 }
 
@@ -970,50 +1058,50 @@ var SHOWN_METRICS = {
 
 /* label, metric family, optional secondary metric for a "a / b" card. */
 var METRIC_CATALOGUE = [
-	{ title: '核心 KPI', metrics: [
-		[ '查询总量', 'query_total' ],
-		[ '查询延迟累计 / 计数', 'query_latency_sum_ms', 'query_latency_count' ],
-		[ '服务请求总数', 'server_request_total' ],
-		[ '受控响应总数', 'server_controlled_total' ],
-		[ '完成响应总数', 'server_completed_total' ],
-		[ '服务延迟累计 / 计数', 'server_latency_sum_ms', 'server_latency_count' ],
-		[ '在途请求', 'query_inflight' ],
-		[ '服务在途', 'server_inflight' ]
+	{ title: _('Core KPIs'), metrics: [
+		[ _('Query total'), 'query_total' ],
+		[ _('Query latency total / count'), 'query_latency_sum_ms', 'query_latency_count' ],
+		[ _('Total service requests'), 'server_request_total' ],
+		[ _('Total controlled responses'), 'server_controlled_total' ],
+		[ _('Total completed responses'), 'server_completed_total' ],
+		[ _('Service latency total / count'), 'server_latency_sum_ms', 'server_latency_count' ],
+		[ _('In-flight requests'), 'query_inflight' ],
+		[ _('Service in-flight'), 'server_inflight' ]
 	] },
-	{ title: '转发与上游', metrics: [
-		[ '转发请求 / 成功', 'forward_query_total', 'forward_success_total' ],
-		[ '转发延迟累计 / 计数', 'forward_latency_sum_ms', 'forward_latency_count' ],
-		[ '上游请求 / 成功', 'forward_upstream_query_total', 'forward_upstream_success_total' ],
-		[ '上游延迟累计 / 计数', 'forward_upstream_latency_sum_ms', 'forward_upstream_latency_count' ],
-		[ '上游错误 / 超时', 'forward_upstream_error_total', 'forward_upstream_timeout_total' ]
+	{ title: _('Forwarding and upstream'), metrics: [
+		[ _('Forwarded requests / success'), 'forward_query_total', 'forward_success_total' ],
+		[ _('Forward latency total / count'), 'forward_latency_sum_ms', 'forward_latency_count' ],
+		[ _('Upstream requests / success'), 'forward_upstream_query_total', 'forward_upstream_success_total' ],
+		[ _('Upstream latency total / count'), 'forward_upstream_latency_sum_ms', 'forward_upstream_latency_count' ],
+		[ _('Upstream errors / timeouts'), 'forward_upstream_error_total', 'forward_upstream_timeout_total' ]
 	] },
-	{ title: '缓存与本地应答', metrics: [
-		[ '缓存查找 / 命中 / 未命中', 'cache_lookup_total', 'cache_miss_total' ],
-		[ '缓存命中明细', 'cache_hit_total' ],
-		[ '缓存过期 / 插入 / 条目', 'cache_expired_total', 'cache_insert_total' ],
-		[ '缓存条目数', 'cache_entry_count' ],
-		[ '缓存跳过（reason）', 'cache_skip_total' ],
-		[ '缓存懒刷新', 'cache_lazy_refresh_total' ],
-		[ 'hosts 未命中 / 命中', 'hosts_miss_total', 'hosts_hit_total' ],
-		[ '反向查找插入 / 条目', 'reverse_lookup_cache_insert_total', 'reverse_lookup_cache_entries' ],
-		[ '反向查找 PTR 命中 / 未命中', 'reverse_lookup_ptr_hit_total', 'reverse_lookup_ptr_miss_total' ]
+	{ title: _('Cache and local answers'), metrics: [
+		[ _('Cache find / hit / miss'), 'cache_lookup_total', 'cache_miss_total' ],
+		[ _('Cache hit details'), 'cache_hit_total' ],
+		[ _('Cache expiry / insert / entries'), 'cache_expired_total', 'cache_insert_total' ],
+		[ _('Cache entry count'), 'cache_entry_count' ],
+		[ _('Cache skips (reason)'), 'cache_skip_total' ],
+		[ _('Cache lazy refresh'), 'cache_lazy_refresh_total' ],
+		[ _('hosts miss / hit'), 'hosts_miss_total', 'hosts_hit_total' ],
+		[ _('Reverse lookup insert / entries'), 'reverse_lookup_cache_insert_total', 'reverse_lookup_cache_entries' ],
+		[ _('Reverse lookup PTR hit / miss'), 'reverse_lookup_ptr_hit_total', 'reverse_lookup_ptr_miss_total' ]
 	] },
-	{ title: '健康哨兵 · 非零即提示', metrics: [
-		[ '查询错误', 'query_error_total' ],
-		[ '服务失败', 'server_failed_total' ],
-		[ '上游 error / timeout', 'forward_error_total', 'forward_timeout_total' ],
-		[ 'CNAME 不完整选中', 'forward_incomplete_alias_selected_total' ],
-		[ '拦截（正常业务）', 'blackhole_block_total' ],
-		[ 'provider reload 错误', 'reload_provider_reload_error_total' ],
-		[ 'cron 执行错误', 'cron_executor_error_total' ]
+	{ title: _('Health sentinel - non-zero means alert'), metrics: [
+		[ _('Query error'), 'query_error_total' ],
+		[ _('Service failures'), 'server_failed_total' ],
+		[ _('Upstream error / timeout'), 'forward_error_total', 'forward_timeout_total' ],
+		[ _('Incomplete CNAME selected'), 'forward_incomplete_alias_selected_total' ],
+		[ _('Block (normal traffic)'), 'blackhole_block_total' ],
+		[ _('provider reload errors'), 'reload_provider_reload_error_total' ],
+		[ _('cron execution errors'), 'cron_executor_error_total' ]
 	] },
-	{ title: '系统基础（恒 0 / 基础设施层）', collapsed: true, metrics: [
-		[ 'provider reload 次数', 'reload_provider_reload_total' ],
-		[ 'cron 任务运行 / 跳过', 'cron_job_run_total', 'cron_job_skipped_total' ],
-		[ 'DNS 解析器缓存命中 / 未命中', 'network_resolver_cache_hit_total', 'network_resolver_cache_miss_total' ],
-		[ 'DNS 解析器错误 / 刷新', 'network_resolver_error_total', 'network_resolver_refresh_total' ],
-		[ 'DNS 解析器刷新延迟', 'network_resolver_refresh_latency_ms_total' ],
-		[ '上游池刷新 / 刷新延迟', 'network_upstream_pool_refresh_total', 'network_upstream_pool_refresh_latency_ms_total' ]
+	{ title: _('System basics (always 0 / infrastructure)'), collapsed: true, metrics: [
+		[ _('provider reload count'), 'reload_provider_reload_total' ],
+		[ _('cron jobs run / skipped'), 'cron_job_run_total', 'cron_job_skipped_total' ],
+		[ _('DNS resolver cache hit / miss'), 'network_resolver_cache_hit_total', 'network_resolver_cache_miss_total' ],
+		[ _('DNS resolver errors / refresh'), 'network_resolver_error_total', 'network_resolver_refresh_total' ],
+		[ _('DNS resolver refresh latency'), 'network_resolver_refresh_latency_ms_total' ],
+		[ _('Upstream pool refresh / latency'), 'network_upstream_pool_refresh_total', 'network_upstream_pool_refresh_latency_ms_total' ]
 	] }
 ];
 
@@ -1039,7 +1127,7 @@ function catalogueCard(metrics, spec) {
 	var shown = SHOWN_METRICS[family] || (second && SHOWN_METRICS[second]);
 	var value = has ? fmt(metricSum(metrics, family)) +
 		(second ? ' / ' + fmt(metricSum(metrics, second)) : '') : '—';
-	var sub = has ? seriesText(metrics, family) + (second ? ' | ' + seriesText(metrics, second) : '') : '指标未导出';
+	var sub = has ? seriesText(metrics, family) + (second ? ' | ' + seriesText(metrics, second) : '') : _('Metric not exported');
 	var node = card(label, value, sub, null, null);
 	if (shown) {
 		/* No louder purple outline. A quiet, tappable hint replaces the
@@ -1062,8 +1150,8 @@ function buildAllMetrics(metrics, sectionState) {
 		'placeholder': _('Search metric name or Chinese label')
 	});
 	var hint = E('div', { 'class': 'all-metrics-hint' },
-		'这里展示核心导出的全部原始计数器（进程启动以来累计），面向排查。' +
-		'带「总览可见」标记的指标可在概览中结合上下文查看。');
+		_('All raw counters exported by the core are shown here (cumulative since process start) for troubleshooting.') +
+		_('Metrics marked "visible on overview" can be viewed with context on the overview page.'));
 	var sections = [];
 	var chips = E('div', { 'class': 'metric-catnav' });
 	METRIC_CATALOGUE.forEach(function(group, gi) {
@@ -1134,14 +1222,19 @@ function buildDomainPanel(rangeState, initialView) {
 	var state = {
 		view: view, q: '', answerIp: '', type: '', status: '', includeExpired: false,
 		entries: [], cursor: undefined, total: 0, cacheBusy: false,
-		rows: [], sampleSize: 0, truncated: false, statsBusy: false
+		rows: [], sampleSize: 0, truncated: false, statsBusy: false,
+		/* Monotonic request tokens guard against a slow older response
+		 * overwriting a newer filter/range. pendingReload carries the latest
+		 * intent so busy never silently drops a user action. */
+		cacheSeq: 0, statsSeq: 0, cachePending: null, statsPending: false,
+		deleting: false, loadedVersion: null
 	};
 	var wrap = E('div', { 'class': 'domain-panel' });
 	var filterBar = E('div', { 'class': 'domain-filters' });
-	var qInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': '按域名搜索' });
-	var ipInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': '应答 IP（精确）', 'style': 'width:140px' });
+	var qInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': _('Search by domain') });
+	var ipInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'placeholder': _('Answer IP (exact)'), 'style': 'width:140px' });
 	var typeSel = E('select', { 'class': 'cbi-input-select' }, [
-		E('option', { 'value': '' }, '全部类型'),
+		E('option', { 'value': '' }, _('All types')),
 		E('option', { 'value': 'A' }, 'A'),
 		E('option', { 'value': 'AAAA' }, 'AAAA'),
 		E('option', { 'value': 'CNAME' }, 'CNAME'),
@@ -1149,32 +1242,32 @@ function buildDomainPanel(rangeState, initialView) {
 		E('option', { 'value': 'TXT' }, 'TXT')
 	]);
 	var statusSel = E('select', { 'class': 'cbi-input-select' }, [
-		E('option', { 'value': '' }, '全部状态'),
-		E('option', { 'value': 'positive' }, '正缓存'),
-		E('option', { 'value': 'negative' }, '负缓存')
+		E('option', { 'value': '' }, _('All statuses')),
+		E('option', { 'value': 'positive' }, _('Positive cache')),
+		E('option', { 'value': 'negative' }, _('Negative cache'))
 	]);
 	var expiredCb = E('input', { 'type': 'checkbox' });
-	var refreshBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral' }, '刷新');
-	var deleteFilterBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, '按筛选删除');
-	var flushBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, '清空缓存');
+	var refreshBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral' }, _('Refresh'));
+	var deleteFilterBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, _('Delete by filter'));
+	var flushBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, _('Flush cache'));
 
 	/* Primary row: the two controls used most often. Everything else folds
 	 * away behind "更多筛选" so the common path stays uncluttered. */
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '域名 '), qInput]));
+	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, _('Domain ')), qInput]));
 	filterBar.appendChild(refreshBtn);
 	var more = E('details', { 'class': 'ox-adv' });
-	more.appendChild(E('summary', {}, '更多筛选与缓存管理'));
+	more.appendChild(E('summary', {}, _('More filters and cache management')));
 	var moreRow = E('div', { 'class': 'domain-filters' }, [
-		E('label', { 'class': 'domain-filter' }, [E('span', {}, '应答 IP '), ipInput]),
-		E('label', { 'class': 'domain-filter' }, [E('span', {}, '类型 '), typeSel]),
-		E('label', { 'class': 'domain-filter' }, [E('span', {}, '状态 '), statusSel]),
-		E('label', { 'class': 'domain-filter' }, [ expiredCb, E('span', {}, ' 显示已到期') ]),
+		E('label', { 'class': 'domain-filter' }, [E('span', {}, _('Answer IP ')), ipInput]),
+		E('label', { 'class': 'domain-filter' }, [E('span', {}, _('Type ')), typeSel]),
+		E('label', { 'class': 'domain-filter' }, [E('span', {}, _('Status ')), statusSel]),
+		E('label', { 'class': 'domain-filter' }, [ expiredCb, E('span', {}, _('  show expired')) ]),
 		deleteFilterBtn, flushBtn
 	]);
 	more.appendChild(moreRow);
 	filterBar.appendChild(more);
 
-	var summary = E('div', { 'class': 'metric-note' }, '加载中…');
+	var summary = E('div', { 'class': 'metric-note' }, _('Loading...'));
 	var tableWrap = E('div', { 'class': 'domain-table-wrap' });
 	var foot = E('div', { 'class': 'domain-foot' });
 
@@ -1183,8 +1276,18 @@ function buildDomainPanel(rangeState, initialView) {
 		return /nxdomain|nodata|negative/i.test(String(e.rcode || '')) ? 'negative' : 'positive';
 	}
 
+	/* The server applies qname/answer_ip before pagination; loading a fresh
+	 * filter therefore already narrows state.entries. Apply the qname fragment
+	 * locally too, so the rows shown between a keystroke and its debounced
+	 * reload never include stale domains. answer_ip has no reliable local
+	 * field on a cache row, so correctness there comes from the filterVersion
+	 * guard in deleteByFilter: deletion is refused until the newest filter has
+	 * actually been loaded. This is the single source of truth for both the
+	 * table and the delete-by-filter id list. */
 	function visibleEntries() {
+		var q = state.q.trim().toLowerCase();
 		return state.entries.filter(function(e) {
+			if (q && trimDot(e.domain || '').toLowerCase().indexOf(q) < 0) return false;
 			if (state.type && e.record_type !== state.type) return false;
 			if (state.status && entryStatus(e) !== state.status) return false;
 			if (!state.includeExpired && e.stale) return false;
@@ -1195,25 +1298,25 @@ function buildDomainPanel(rangeState, initialView) {
 	function renderCache() {
 		var table = E('table', { 'class': 'table domain-table' });
 		table.appendChild(E('tr', {}, [
-			E('th', {}, '域名'), E('th', {}, '类型'), E('th', {}, '状态'), E('th', {}, 'RCODE'),
-			E('th', {}, '应答'), E('th', {}, '剩余 TTL'), E('th', {}, '最近访问'), E('th', {}, '')
+			E('th', {}, _('Domain')), E('th', {}, _('Type')), E('th', {}, _('Status')), E('th', {}, 'RCODE'),
+			E('th', {}, _('Answer')), E('th', {}, _('Remaining TTL')), E('th', {}, _('Last access')), E('th', {}, '')
 		]));
 		visibleEntries().forEach(function(e) {
 			var ratio = e.ttl ? Math.min(1, (e.remaining_ttl || 0) / e.ttl) : 0;
 			var ttlCell = E('div', { 'class': 'oxidns-ttl' }, [
 				E('div', { 'class': 'oxidns-ttl-meter' + (e.stale ? ' stale' : '') },
 					E('i', { 'style': 'width:' + (ratio * 100).toFixed(0) + '%' })),
-				E('span', { 'class': 'oxidns-ttl-val' }, e.stale ? '已过期' : ((e.remaining_ttl || 0) + 's'))
+				E('span', { 'class': 'oxidns-ttl-val' }, e.stale ? _('Expired') : ((e.remaining_ttl || 0) + 's'))
 			]);
 			table.appendChild(E('tr', {
 				'class': 'oxidns-clickable',
-				'click': function() { showRecordDetail({ 'qname': trimDot(e.domain) }); }
+				'click': function() { showRecordDetail({ 'qname': trimDot(e.domain), 'exact': true }); }
 			}, [
 				E('td', { 'class': 'domain-name' }, trimDot(e.domain)),
 				E('td', {}, e.record_type || '-'),
 				E('td', {}, E('span', { 'class': entryStatus(e) === 'positive' ? 'badge-good' : 'badge-warn' },
-					entryStatus(e) === 'positive' ? '正缓存' : '负缓存')),
-				E('td', {}, E('span', { 'class': e.rcode === 'NOERROR' ? 'badge-good' : 'badge-warn' }, e.rcode || '-')),
+					entryStatus(e) === 'positive' ? _('Positive cache') : _('Negative cache'))),
+				E('td', {}, E('span', { 'class': rcodeOK(e.rcode) ? 'badge-good' : 'badge-warn' }, e.rcode || '-')),
 				E('td', {}, String(e.answer_count != null ? e.answer_count : '-')),
 				E('td', {}, ttlCell),
 				E('td', {}, fmtTime(e.last_access_unix_ms)),
@@ -1224,7 +1327,7 @@ function buildDomainPanel(rangeState, initialView) {
 							ev.stopPropagation();
 							if (pluginsPanel.addRuleDialog) pluginsPanel.addRuleDialog(trimDot(e.domain));
 						}
-					}, '加规则'),
+					}, _('Add rule')),
 					E('button', {
 					'type': 'button', 'class': 'btn cbi-button cbi-button-neutral oxidns-xs',
 					'click': function(ev) {
@@ -1238,22 +1341,27 @@ function buildDomainPanel(rangeState, initialView) {
 							state.total = Math.max(0, state.total - 1);
 							renderCache();
 						}).catch(function(err) {
-							summary.textContent = '删除失败：' + (err && err.message ? err.message : '未知错误');
+							summary.textContent = _('Delete failed: ') + (err && err.message ? err.message : _('unknown error'));
 						});
 					}
-				}, '删除')
+				}, _('Delete'))
 				]))
 			]));
 		});
 		DOM.content(tableWrap, table);
 		var shown = visibleEntries().length;
+		var loaded = state.entries.length;
+		var hasLocalFilter = !!(state.type || state.status || state.includeExpired);
+		var scopeNote = hasLocalFilter
+			? _(' (Type/status/expired only filter the loaded ') + fmt(loaded) + _(' entries; total ') + fmt(state.total) + _('  entries; use "Load more" then re-filter)')
+			: '';
 		summary.textContent = shown
-			? '显示 ' + fmt(shown) + ' / 共 ' + fmt(state.total) + ' 条缓存条目（点击任意行查看执行路径）'
-			: (state.q || state.type || state.status || state.answerIp ? '没有匹配的缓存条目' : '缓存为空');
+			? _('Showing ') + fmt(shown) + _(' / loaded ') + fmt(loaded) + _(' / total ') + fmt(state.total) + _(' cache entries') + scopeNote + _(' (click any row to view its execution path)')
+			: (state.q || state.type || state.status || state.answerIp ? _('No matching cache entries') : _('Cache empty'));
 		var more = [];
 		if (state.cursor)
 			more.push(E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral',
-				'click': function() { loadCache(true, state.cursor); } }, '加载更多'));
+				'click': function() { loadCache(true, state.cursor); } }, _('Load more')));
 		DOM.content(foot, more);
 	}
 
@@ -1264,7 +1372,7 @@ function buildDomainPanel(rangeState, initialView) {
 		});
 		var table = E('table', { 'class': 'table domain-table ox-split-table' });
 		table.appendChild(E('tr', {}, [
-			E('th', {}, '域名'), E('th', {}, '次数'), E('th', {}, '占比'), E('th', {}, '分流标记')
+			E('th', {}, _('Domain')), E('th', {}, _('Count')), E('th', {}, _('Share')), E('th', {}, _('Routing marker'))
 		]));
 		rows.forEach(function(r) {
 			var detailTr = E('tr', { 'class': 'ox-split-detail-row' });
@@ -1284,7 +1392,7 @@ function buildDomainPanel(rangeState, initialView) {
 					/* 按需加载：只有被点开的域名才请求它的一条样例记录，
 					 * 绝不为整张表批量刷新分流类别。 */
 					DOM.content(detailTr, E('td', { 'colspan': '4', 'class': 'ox-split-detail' },
-						E('div', { 'class': 'metric-note' }, '加载分流标记…')));
+						E('div', { 'class': 'metric-note' }, _('Loading routing marker...'))));
 					if (loaded) {
 						paintDetail(r.cachedRecord);
 						return;
@@ -1297,62 +1405,112 @@ function buildDomainPanel(rangeState, initialView) {
 						if (open)
 							DOM.content(detailTr, E('td', { 'colspan': '4', 'class': 'ox-split-detail' },
 								E('div', { 'class': 'alert-message error' },
-									'分流标记加载失败：' + (err && err.message ? err.message : '未知错误'))));
+									_('Routing marker load failed: ') + (err && err.message ? err.message : _('unknown error')))));
 					});
 				}
 			}, [
 				E('td', { 'class': 'domain-name' }, [ chev, ' ', trimDot(r.key) ]),
 				E('td', {}, fmt(r.count)),
 				E('td', {}, pct((r.share || 0) * 100)),
-				E('td', { 'class': 'oxidns-hint' }, '点击展开')
+				E('td', { 'class': 'oxidns-hint' }, _('Click to expand'))
 			]);
 			function paintDetail(rec) {
 				var path = routingSteps(rec);
 				var head = E('div', { 'class': 'metric-panel-title ox-split-title' },
-					E('span', {}, '分流标记 · ' + trimDot(r.key)));
+					E('span', {}, _('Routing marker - ') + trimDot(r.key)));
 				routeBadges(rec).forEach(function(b) { head.appendChild(b); });
 				var kids = [ head ];
 				if (path)
 					kids.push(path);
 				else
-					kids.push(E('div', { 'class': 'metric-note' }, '该域名最近的查询未附带分流路径'));
+					kids.push(E('div', { 'class': 'metric-note' }, _('No routing path attached to the latest query for this domain')));
 				DOM.content(detailTr, E('td', { 'colspan': '4', 'class': 'ox-split-detail' }, kids));
 			}
 			table.appendChild(row);
 			table.appendChild(detailTr);
 		});
 		DOM.content(tableWrap, table);
-		summary.textContent = '共 ' + fmt(rows.length) + ' 个域名 · 采样 ' + fmt(state.sampleSize) + ' 条查询' +
-			(state.truncated ? '（已截断）' : '') + '（点击域名按需展开分流标记）';
+		summary.textContent = _('Total ') + fmt(rows.length) + _('  domains - sampled  ') + fmt(state.sampleSize) + _(' queries') +
+			(state.truncated ? _(' (truncated)') : '') + _(' (click a domain to expand its routing marker on demand)');
 		DOM.content(foot, []);
 	}
 
+	/* The refresh button follows the real in-flight state of BOTH views, so it
+	 * can never stay disabled after a request finishes (success or failure). */
+	function setBusy() {
+		if (refreshBtn) refreshBtn.disabled = !!(state.cacheBusy || state.statsBusy || state.deleting);
+	}
+	function filterVersion() {
+		return [ state.q, state.answerIp, state.type, state.status,
+			state.includeExpired ? '1' : '0' ].join('\u0001');
+	}
+
 	function loadCache(append, cursor) {
-		if (state.cacheBusy) return;
+		/* Capture the exact intent of this call. A newer call supersedes it via
+		 * the token, and is replayed from cachePending when this one settles. */
+		var token = ++state.cacheSeq;
+		var intent = {
+			append: !!append, cursor: cursor,
+			q: state.q.trim(), answerIp: state.answerIp.trim(),
+			type: state.type || undefined, status: state.status || undefined,
+			expired: state.includeExpired ? 'true' : undefined,
+			version: filterVersion()
+		};
+		if (state.cacheBusy) {
+			state.cachePending = intent;
+			summary.textContent = _('Loading, please wait...');
+			return;
+		}
+		runCache(intent, token);
+	}
+
+	function runCache(intent, token) {
 		state.cacheBusy = true;
-		if (!append) summary.textContent = '加载中…';
-		callPluginGet('cache_entries', cacheTag, '', cursor, 100, state.q.trim(),
-			state.answerIp.trim()).then(function(res) {
+		setBusy();
+		if (!intent.append) summary.textContent = _('Loading...');
+		callPluginGet('cache_entries', cacheTag, '', intent.cursor, 100, intent.q,
+			intent.answerIp, intent.type, intent.status, intent.expired).then(function(res) {
+			if (token !== state.cacheSeq) return; /* stale response */
 			if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
 			var d = parseBody(res);
 			if (!d || d.ok === false || !d.entries) throw new Error((d && (d.code || d.message)) || 'no cache entries');
-			state.entries = append ? state.entries.concat(d.entries) : d.entries;
+			state.entries = intent.append ? state.entries.concat(d.entries) : d.entries;
 			state.cursor = d.next_cursor;
 			state.total = d.total_entries != null ? d.total_entries : state.entries.length;
-			state.cacheBusy = false;
-			renderCache();
+			state.loadedVersion = intent.version;
 		}).catch(function(err) {
+			if (token !== state.cacheSeq) return;
+			summary.textContent = _('Cache entries load failed: ') + (err && err.message ? err.message : _('unknown error'));
+		}).then(function() {
+			/* Always release the in-flight slot and replay the newest intent,
+			 * even when this response was superseded (token mismatch). Only the
+			 * visual render is gated on still being the current request. */
+			var current = token === state.cacheSeq;
 			state.cacheBusy = false;
-			summary.textContent = '缓存条目加载失败：' + (err && err.message ? err.message : '未知错误');
+			setBusy();
+			if (current) renderCache();
+			var pending = state.cachePending;
+			state.cachePending = null;
+			if (pending) runCache(pending, ++state.cacheSeq);
 		});
 	}
 
 	function loadStats() {
-		if (state.statsBusy) return;
+		var token = ++state.statsSeq;
+		if (state.statsBusy) {
+			state.statsPending = true;
+			return;
+		}
+		runStats(token);
+	}
+
+	function runStats(token) {
 		state.statsBusy = true;
-		summary.textContent = '加载中…';
+		setBusy();
+		summary.textContent = _('Loading...');
 		var range = rangeState ? rangeState.get() : { since: Date.now() - DAY_MS, until: Date.now() };
 		callStats('top_qnames', range.since, range.until, undefined, undefined, 100).then(function(res) {
+			if (token !== state.statsSeq) return;
 			if (res && res.ok === false) throw new Error(res.code || res.message || 'request failed');
 			var d = parseBody(res);
 			if (!d) throw new Error('no top_qnames response');
@@ -1360,11 +1518,18 @@ function buildDomainPanel(rangeState, initialView) {
 			state.rows = d.rows || [];
 			state.sampleSize = d.sample_size || 0;
 			state.truncated = !!d.sample_truncated;
-			state.statsBusy = false;
-			renderStats();
 		}).catch(function(err) {
+			if (token !== state.statsSeq) return;
+			summary.textContent = _('Query stats load failed: ') + (err && err.message ? err.message : _('unknown error'));
+		}).then(function() {
+			var current = token === state.statsSeq;
 			state.statsBusy = false;
-			summary.textContent = '查询统计加载失败：' + (err && err.message ? err.message : '未知错误');
+			setBusy();
+			if (current) renderStats();
+			if (state.statsPending) {
+				state.statsPending = false;
+				runStats(++state.statsSeq);
+			}
 		});
 	}
 
@@ -1394,28 +1559,76 @@ function buildDomainPanel(rangeState, initialView) {
 	}
 
 	function deleteByFilter() {
-		var q = state.q.trim(), ip = state.answerIp.trim();
-		if (!q && !ip) {
-			summary.textContent = '请先填写域名或应答 IP，再按筛选删除';
+		if (state.deleting) {
+			summary.textContent = _('A delete is already in progress; please wait');
 			return;
 		}
-		var scope = '将删除缓存插件 ' + cacheTag + ' 中所有匹配';
-		if (q) scope += '域名包含「' + q + '」';
-		if (q && ip) scope += ' 且 ';
-		if (ip) scope += '应答 IP 为「' + ip + '」';
-		scope += ' 的条目（含尚未加载的条目），无法撤销。';
-		modal.confirm('按筛选删除缓存？', scope, { destructive: true }).then(function(ok) {
+		var q = state.q.trim(), ip = state.answerIp.trim();
+		if (!q && !ip && !state.type && !state.status && !state.includeExpired) {
+			summary.textContent = _('Enter a domain, answer IP or select a type/status filter before deleting');
+			return;
+		}
+		/* Never delete against stale rows. A filter change may still be inside
+		 * its debounce window, or a reload in flight; visibleEntries() would
+		 * then describe the PREVIOUS filter while the confirmation text claims
+		 * the new one. Refuse, and kick off the reload that makes it safe. */
+		if (state.cacheBusy || state.loadedVersion !== filterVersion()) {
+			summary.textContent = _('Filter changes are still loading; please wait before deleting');
+			loadCache(false, undefined);
+			return;
+		}
+		/* Type/status/expired are client-only filters (the core entries API
+		 * has no server-side equivalent). When any is active, delete exactly
+		 * the rows currently visible via their ids — what you see is what is
+		 * deleted. Otherwise use the server-side qname/answer_ip filter, which
+		 * also covers un-loaded rows. Both modes derive from this one filter. */
+		var clientFiltered = !!(state.type || state.status || state.includeExpired);
+		var visible = visibleEntries();
+		var ids = visible.map(function(e) { return e.id; })
+			.filter(function(id) { return id != null; }).join(',');
+		if (clientFiltered && !ids) {
+			summary.textContent = _('The current filter matches nothing; no entries to delete');
+			return;
+		}
+		if (clientFiltered && visible.length > 500) {
+			/* rpcd rejects >500 ids; say so up front instead of letting the
+			 * request fail after the user confirmed a larger promise. */
+			summary.textContent = _('Too many entries selected (%s); narrow the filter to at most 500').format(visible.length);
+			return;
+		}
+		var scope = _('Delete filtered cache from plugin "%s"?').format(cacheTag) + '\n';
+		if (clientFiltered) {
+			scope += _('Mode: delete only the %s currently visible, loaded entries.').format(visible.length) + '\n' +
+				_('Applied filters: domain "%s", answer IP "%s", type "%s", status "%s", expired "%s".')
+					.format(q || _('Any'), ip || _('Any'), state.type || _('All'),
+						state.status || _('All'), state.includeExpired ? _('Include expired') : _('Exclude expired')) + '\n';
+		} else {
+			scope += _('Mode: delete all server-side matching entries, including not-yet-loaded ones.') + '\n' +
+				_('Applied filters: domain contains "%s", answer IP "%s".').format(q || _('Any'), ip || _('Any')) + '\n';
+		}
+		scope += _('This cannot be undone.');
+		modal.confirm(_('Delete filtered cache?'), scope, { destructive: true }).then(function(ok) {
 			if (!ok) return;
-			summary.textContent = '删除中…';
+			state.deleting = true;
+			setBusy();
+			summary.textContent = _('Deleting...');
 			callPluginMutate('cache_delete_filter', cacheTag, undefined, undefined, undefined,
-				undefined, q, ip).then(function(res) {
-				if (res && res.ok === false) throw new Error(res.code || res.message);
+				undefined, clientFiltered ? undefined : q, clientFiltered ? undefined : ip,
+				clientFiltered ? ids : undefined).then(function(res) {
+				if (res && res.ok === false) {
+					if (res.code === 'too_many_ids')
+						throw new Error(_('Too many entries; narrow the filter to at most 500'));
+					throw new Error(res.code || res.message);
+				}
 				var d = parseBody(res);
 				if (!d || d.ok === false) throw new Error((d && (d.code || d.message)) || 'request failed');
-				summary.textContent = '已删除 ' + (d.deleted_entries || 0) + ' 条缓存条目';
-				loadCache(false, undefined);
+				summary.textContent = _('Deleted  ') + (d.deleted_entries || 0) + _(' cache entries');
 			}).catch(function(err) {
-				summary.textContent = '按筛选删除失败：' + (err && err.message ? err.message : '未知错误');
+				summary.textContent = _('Delete by filter failed: ') + (err && err.message ? err.message : _('unknown error'));
+			}).then(function() {
+				state.deleting = false;
+				setBusy();
+				loadCache(false, undefined);
 			});
 		});
 	}
@@ -1441,7 +1654,8 @@ function buildDomainPanel(rangeState, initialView) {
 	deleteFilterBtn.addEventListener('click', deleteByFilter);
 	refreshBtn.addEventListener('click', load);
 	flushBtn.addEventListener('click', function() {
-		modal.confirm('清空全部缓存？', '将清空 <code>' + cacheTag + '</code> 的所有缓存条目，后续查询会重新访问上游。',
+		modal.confirm(_('Flush all cache entries?'),
+			_('This clears every cached entry in “%s”; later queries will reach the upstream again.').format(cacheTag),
 			{ destructive: true }).then(function(ok) {
 			if (!ok) return;
 			callPluginMutate('cache_flush', cacheTag, undefined, undefined, undefined,
@@ -1451,13 +1665,13 @@ function buildDomainPanel(rangeState, initialView) {
 				if (!d || d.ok === false) throw new Error((d && (d.code || d.message)) || 'request failed');
 				loadCache(false, undefined);
 			}).catch(function(err) {
-				summary.textContent = '清空失败：' + (err && err.message ? err.message : '未知错误');
+				summary.textContent = _('Flush failed: ') + (err && err.message ? err.message : _('unknown error'));
 			});
 		});
 	});
-	window.addEventListener('oxidns-range-change', function() {
+	EVENTS.range = function() {
 		if (state.view === 'stats') loadStats();
-	});
+	};
 
 	wrap.appendChild(filterBar);
 	wrap.appendChild(summary);
@@ -1480,35 +1694,50 @@ function buildAnalysis(opts) {
 	var host = E('div', { 'class': 'ox-analysis' });
 	var seg = E('div', { 'class': 'ox-seg' });
 	var segments = [
-		{ id: 'stats', label: '查询统计' },
-		{ id: 'cache', label: '缓存条目' },
+		{ id: 'stats', label: _('Query stats') },
+		{ id: 'cache', label: _('Cache entries') },
 		{ id: 'records', label: _('Records') }
 	];
 	var current = (opts.filter && opts.filter.view) || 'stats';
-	var domain = buildDomainPanel(opts.rangeState, current === 'records' ? 'stats' : current);
+	/* Lazily build the domain panel. When the Records view is the entry point,
+	 * constructing it would fire a top_qnames request for a hidden panel. */
+	var domainHost = E('div', { 'class': 'domain-panel-host' });
+	var domain = null;
 	var recordsHost = E('div', { 'class': 'ox-analysis-records' });
-	var body = E('div', { 'class': 'ox-analysis-body' }, [ domain, recordsHost ]);
+	var recordsView = null;
+	var body = E('div', { 'class': 'ox-analysis-body' }, [ domainHost, recordsHost ]);
 	var buttons = [];
+
+	function ensureDomain(id) {
+		if (!domain) {
+			domain = buildDomainPanel(opts.rangeState, id);
+			DOM.content(domainHost, domain);
+			return;
+		}
+		if (domain.setView)
+			domain.setView(id);
+	}
 
 	function show(id) {
 		current = id;
 		buttons.forEach(function(b) { b.classList.toggle('on', b.getAttribute('data-seg') === id); });
 		if (id === 'records') {
-			domain.style.display = 'none';
+			domainHost.style.display = 'none';
 			/* CSS hides .ox-analysis-records by default; an empty inline
 			 * value falls back to that rule, so set an explicit value. */
 			recordsHost.style.display = 'block';
-			if (!recordsHost.firstChild)
-				DOM.content(recordsHost, recordsPanel.render({
+			if (!recordsHost.firstChild) {
+				recordsView = recordsPanel.render({
 					'filter': opts.filter,
 					'openDetail': opts.openDetail,
 					'addRule': opts.addRule
-				}));
+				});
+				DOM.content(recordsHost, recordsView);
+			}
 		} else {
 			recordsHost.style.display = 'none';
-			domain.style.display = '';
-			if (domain.setView)
-				domain.setView(id);
+			domainHost.style.display = '';
+			ensureDomain(id);
 		}
 	}
 	segments.forEach(function(s) {
@@ -1518,7 +1747,25 @@ function buildAnalysis(opts) {
 		buttons.push(b);
 		seg.appendChild(b);
 	});
-	window.addEventListener('oxidns-record-filter', function() { show('records'); });
+	/* Chain onto the view-level state handler: it updates the shared filter
+	 * object, this one opens Records. Installing a second analysis panel
+	 * displaces the first, so a stale panel can never re-open itself. */
+	var previousFilterHandler = EVENTS.recordFilter;
+	var onRecordFilter = function(ev) {
+		/* Forward only to a panel that is still mounted in the document. */
+		if (previousFilterHandler &&
+			(!previousFilterHandler._host || previousFilterHandler._host.isConnected !== false))
+			previousFilterHandler(ev);
+		show('records');
+	};
+	onRecordFilter._host = host;
+	EVENTS.recordFilter = onRecordFilter;
+	host.cleanup = function() {
+		if (EVENTS.recordFilter === onRecordFilter)
+			EVENTS.recordFilter = previousFilterHandler;
+		if (recordsView && recordsView.dispose)
+			recordsView.dispose();
+	};
 	host.appendChild(seg);
 	host.appendChild(body);
 	show(current);
@@ -1538,21 +1785,36 @@ function buildPlugins() {
 }
 
 function parseCacheTag(content) {
-	var cur = '', inPlugins = false;
+	/* Collect each plugins[] item as a block so tag/type key order, quoting
+	 * and trailing comments do not matter. A cache item's tag is returned. */
+	var inPlugins = false, itemTag = '', itemType = '';
 	var lines = String(content || '').split('\n');
+	function finishItem() {
+		if (itemTag && /^cache$/i.test(itemType)) return itemTag;
+		return null;
+	}
 	for (var i = 0; i < lines.length; i++) {
-		var line = lines[i];
-		if (/^[A-Za-z_][A-Za-z0-9_]*:/.test(line)) {
-			inPlugins = /^plugins:/.test(line);
-			cur = '';
+		var line = lines[i].replace(/(^|\s)#.*$/, '$1');
+		var top = line.match(/^([A-Za-z_][A-Za-z0-9_]*):/);
+		if (top) {
+			if (inPlugins) { var hit = finishItem(); if (hit) return hit; }
+			inPlugins = top[1] === 'plugins';
+			itemTag = ''; itemType = '';
 			continue;
 		}
 		if (!inPlugins) continue;
-		var m = line.match(/^\s*-\s+tag:\s*"?([A-Za-z0-9_-]+)"?/);
-		if (m) { cur = m[1]; continue; }
-		if (cur && /^\s{2,}type:\s*"?cache"?/i.test(line)) return cur;
+		if (/^\s*-\s/.test(line)) {
+			var found = finishItem();
+			if (found) return found;
+			itemTag = ''; itemType = '';
+		}
+		var t = line.match(/^\s*-?\s*tag:\s*(?:"([A-Za-z0-9_-]+)"|'([A-Za-z0-9_-]+)'|([A-Za-z0-9_-]+))/);
+		if (t && !itemTag) itemTag = t[1] || t[2] || t[3] || '';
+		var y = line.match(/^\s*-?\s*type:\s*(?:"([A-Za-z0-9_]+)"|'([A-Za-z0-9_]+)'|([A-Za-z0-9_]+))/i);
+		if (y && !itemType) itemType = y[1] || y[2] || y[3] || '';
 	}
-	return 'cache_main';
+	var last = finishItem();
+	return last || 'cache_main';
 }
 
 function fetchRange(data, range, errors) {
@@ -1609,10 +1871,13 @@ return view.extend({
 				}));
 		}
 		var bannerHost = E('div', {});
+		var rangeSeq = 0;
 		function onRange(key) {
 			data.rangeState.key = key;
+			var token = ++rangeSeq;
 			var errors = [];
 			fetchRange(data, data.rangeState.get(), errors).then(function() {
+				if (token !== rangeSeq) return; /* a newer range superseded this one */
 				data.errors = errors;
 				DOM.content(bannerHost, errorBanner(data.errors || []) || '');
 				renderOverview();
@@ -1623,19 +1888,23 @@ return view.extend({
 		DOM.content(bannerHost, errorBanner(data.errors || []) || '');
 
 		/* A filter may be requested before the lazily rendered Records tab
-		 * exists. Keep it in shared state, then let the panel apply it on
-		 * first render (and again for later clicks via the window event). */
+		 * exists. Keep it in shared state. The analysis panel installs the
+		 * active "open Records" handler via EVENTS.recordFilter; this handler
+		 * only records the filter values, so repeated renders cannot stack up
+		 * competing listeners or reopen detached panels. */
 		var recordFilter = { qname: '', client: '', view: null };
-		window.addEventListener('oxidns-record-filter', function(ev) {
+		var onRecordFilterState = function(ev) {
 			var f = (ev && ev.detail) || {};
 			if (f.qname != null) recordFilter.qname = f.qname;
 			if (f.client != null) recordFilter.client = f.client;
 			recordFilter.view = 'records';
-		});
+		};
+		EVENTS.recordFilter = onRecordFilterState;
 
 		var analysisOpts = {
 			'rangeState': data.rangeState,
 			'filter': recordFilter,
+			'onFilterState': onRecordFilterState,
 			'openDetail': function(id) { showRecordDetail({ 'id': id }); },
 			'addRule': function(name) { pluginsPanel.addRuleDialog(name); }
 		};
