@@ -1403,3 +1403,48 @@ msgstr ""
 
 msgid "One or more checks failed; two consecutive full rounds are required for healthy"
 msgstr ""
+
+msgid "Last cycle"
+msgstr ""
+
+msgid "Never ran"
+msgstr ""
+
+msgid "Completed normally"
+msgstr ""
+
+msgid "Stopped at %s: %s"
+msgstr ""
+
+msgid "Health check"
+msgstr ""
+
+msgid "Discovery"
+msgstr ""
+
+msgid "Pool build"
+msgstr ""
+
+msgid "Warming"
+msgstr ""
+
+msgid "Health gate not ready"
+msgstr ""
+
+msgid "API authentication failed"
+msgstr ""
+
+msgid "Query recorder incomplete (API unreachable)"
+msgstr ""
+
+msgid "Discovery failed"
+msgstr ""
+
+msgid "Pool build failed"
+msgstr ""
+
+msgid "Warming failed"
+msgstr ""
+
+msgid "Unknown error"
+msgstr ""

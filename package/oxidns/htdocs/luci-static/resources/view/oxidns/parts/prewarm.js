@@ -326,6 +326,42 @@ function lastRunText(ts) {
 	return isNaN(date.getTime()) ? _('Never') : date.toLocaleString();
 }
 
+/* The keeper now writes a heartbeat on every cycle outcome. Show whether the
+ * last cycle completed or which stage it stopped at, so a stuck keeper reads
+ * "stopped at discovery" instead of the misleading "Never". */
+function warmStageLabel(stage) {
+	switch (stage) {
+		case 'health': return _('Health check');
+		case 'discover': return _('Discovery');
+		case 'build': return _('Pool build');
+		case 'warm': return _('Warming');
+		default: return _('Unknown');
+	}
+}
+
+function warmReasonLabel(reason) {
+	switch (reason) {
+		case 'gate_down': return _('Health gate not ready');
+		case 'api_auth': return _('API authentication failed');
+		case 'recorder_partial': return _('Query recorder incomplete (API unreachable)');
+		case 'discover_failed': return _('Discovery failed');
+		case 'build_failed': return _('Pool build failed');
+		case 'warm_failed': return _('Warming failed');
+		default: return _('Unknown error');
+	}
+}
+
+function warmCycleText(status) {
+	var ts = parseInt(status && status.last_run, 10);
+	if (!ts || isNaN(ts) || ts <= 0)
+		return _('Never ran');
+	var stage = (status && status.last_stage) || 'warm';
+	var reason = (status && status.last_reason) || '';
+	if (stage === 'warm' && !reason)
+		return _('Completed normally');
+	return _('Stopped at %s: %s').format(warmStageLabel(stage), warmReasonLabel(reason));
+}
+
 function warmKeeperStatusPanel(status) {
 	var health = (status && status.health) || 'DOWN';
 	var healthLabel = WARM_HEALTH_LABELS[health] || health;
@@ -385,6 +421,8 @@ function warmKeeperStatusPanel(status) {
 			row(_('Last warm pass'),
 				E('span', {}, _('%s of %s queries, %s refreshed before expiry, at %s').format(
 					lastOk, lastTotal, '%s/%s'.format(lastPreflush, plannedPreflush), lastRun))),
+			row(_('Last cycle'),
+				E('span', { 'class': 'health-reason' }, warmCycleText(status))),
 			row(_('Promoted domains'), E('span', { 'class': 'oxidns-mono-input' }, promotedText)),
 			row(_('Hottest candidates'), E('span', { 'class': 'oxidns-mono-input' }, heatText))
 		]),
