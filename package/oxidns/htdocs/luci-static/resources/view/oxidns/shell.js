@@ -23,10 +23,10 @@ var callStatus = rpc.declare({
 /* Stable workspace catalogue. href targets the real LuCI routes so browser
  * history, bookmarks and ACLs keep working. activeKey selects the highlight. */
 var WORKSPACES = [
-	{ key: 'overview', title: _('Dashboard'), desc: _('Health & control'), href: 'admin/services/oxidns/overview', glyph: '\25C8' },
-	{ key: 'metrics',  title: _('Insights'),  desc: _('Traffic & domains'), href: 'admin/services/oxidns/metrics',  glyph: '\25CE' },
-	{ key: 'logs',     title: _('Diagnostics'), desc: _('Probes & logs'), href: 'admin/services/oxidns/logs', glyph: '\25C7' },
-	{ key: 'config',   title: _('Setup'),     desc: _('Rules & core'), href: 'admin/services/oxidns/config',   glyph: '\25A6' }
+	{ key: 'overview', title: _('Dashboard'), desc: _('Health & control'), href: 'admin/services/oxidns/overview', glyph: '\u25C8' },
+	{ key: 'metrics',  title: _('Insights'),  desc: _('Traffic & domains'), href: 'admin/services/oxidns/metrics',  glyph: '\u25CE' },
+	{ key: 'logs',     title: _('Diagnostics'), desc: _('Probes & logs'), href: 'admin/services/oxidns/logs', glyph: '\u25C7' },
+	{ key: 'config',   title: _('Setup'),     desc: _('Rules & core'), href: 'admin/services/oxidns/config',   glyph: '\u25A6' }
 ];
 
 function workspaceByKey(key) {
@@ -38,7 +38,7 @@ function workspaceByKey(key) {
 }
 
 function dash(value) {
-	return (value === 0 || value) ? String(value) : '\2014';
+	return (value === 0 || value) ? String(value) : '\u2014';
 }
 
 function serviceRunning(status) {
@@ -131,7 +131,7 @@ function buildStatusStrip() {
 	function cell(id, label) {
 		return E('div', { 'class': 'ox-shell-metric' }, [
 			E('span', { 'class': 'ox-shell-metric-label' }, label),
-			E('span', { 'id': id, 'class': 'ox-shell-metric-value' }, '\2014')
+			E('span', { 'id': id, 'class': 'ox-shell-metric-value' }, '\u2014')
 		]);
 	}
 
@@ -188,7 +188,7 @@ function refreshStatus() {
 function buildFooter() {
 	return E('div', { 'class': 'ox-shell-footer' }, [
 		E('span', {}, _('Local-first DNS control for OpenWrt')),
-		E('span', { 'class': 'ox-shell-footer-sep' }, '\00B7'),
+		E('span', { 'class': 'ox-shell-footer-sep' }, '\u00B7'),
 		E('span', {}, _('Status updates automatically'))
 	]);
 }
