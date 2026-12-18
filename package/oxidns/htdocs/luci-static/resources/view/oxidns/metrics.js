@@ -1,6 +1,7 @@
 'require view';
 'require rpc';
 'require ui';
+'require view.oxidns.shell as shell';
 'require view.oxidns.tabs as tabs';
 'require view.oxidns.styles as styles';
 'require view.oxidns.modal as modal';
@@ -533,8 +534,35 @@ function makeRangeState() {
 	};
 }
 
-function buildRangePanel(rangeState, extra, onRange) {
-	var bar = E('div', { 'class': 'oxidns-range-bar' }, [ E('span', {}, '统计范围 ') ]);
+/* ── Overview v2: task-oriented dashboard ───────────────────────────────────
+ * The first screen answers "is DNS healthy?" in one glance: a status line,
+ * six curated KPIs, a trend next to the traffic split, and shortcut boards.
+ * Low-frequency internals (region aggregation, upstream, cache, health,
+ * special observations) stay one click away inside a folded section instead
+ * of competing for attention. The rendering still reuses the exact same
+ * exclusive routing buckets so every derived number stays consistent. */
+function buildStatusStrip(system) {
+	var proc = system.process || null;
+	var meta = [
+		E('span', {}, 'v' + ((system.core && system.core.version) || '-')),
+		proc ? E('span', {}, '运行 ' + dur(proc.uptime_ms)) : null,
+		proc ? E('span', {}, 'PID ' + proc.pid) : null,
+		proc ? E('span', {}, 'CPU ' + (proc.cpu_percent || 0).toFixed(1) + '%') : null,
+		proc ? E('span', {}, 'RSS ' + fmt(proc.memory_mb) + ' MB') : null
+	].filter(Boolean);
+	return E('div', { 'class': 'ox-statusbar' }, [
+		E('div', { 'class': 'ox-status' }, [
+			E('span', { 'class': 'ox-status-dot' + (proc ? '' : ' off') }),
+			E('b', {}, proc ? '运行中' : '未运行')
+		]),
+		E('div', { 'class': 'ox-status-meta' }, meta)
+	]);
+}
+
+/* Standalone range selector so it can sit directly under the page heading;
+ * The shortcut boards live in buildInsightPanel() below. */
+function buildRangeBar(rangeState, onRange) {
+	var bar = E('div', { 'class': 'oxidns-range-bar ox-rangebar' }, [ E('span', {}, '统计范围 ') ]);
 	Object.keys(RANGES).forEach(function(k) {
 		bar.appendChild(E('button', {
 			'type': 'button',
@@ -542,12 +570,15 @@ function buildRangePanel(rangeState, extra, onRange) {
 			'click': function() { onRange(k); }
 		}, RANGES[k].label));
 	});
+	return bar;
+}
 
+/* Shortcut boards split out of the old combined range panel. */
+function buildInsightPanel(extra) {
 	function linkTable(title, rows, labelFn, valFn, onClick, emptyText) {
 		var table = E('table', { 'class': 'table oxidns-link-table' });
-		if (!rows.length) {
+		if (!rows.length)
 			table.appendChild(E('tr', {}, [ E('td', { 'class': 'metric-note' }, emptyText || '暂无数据') ]));
-		}
 		rows.forEach(function(r) {
 			table.appendChild(E('tr', { 'class': 'oxidns-clickable', 'click': function() { onClick(r); } }, [
 				E('td', { 'class': 'domain-name' }, labelFn(r)),
@@ -559,7 +590,6 @@ function buildRangePanel(rangeState, extra, onRange) {
 			E('div', { 'class': 'metric-panel-title' }, title), table
 		]);
 	}
-
 	var qRows = ((extra && extra.top_qnames && extra.top_qnames.rows) || []).slice(0, 8);
 	var cRows = ((extra && extra.top_clients && extra.top_clients.rows) || []).slice(0, 8);
 	var distRows = [];
@@ -569,9 +599,7 @@ function buildRangePanel(rangeState, extra, onRange) {
 			distRows.push(kind.toUpperCase() + ' · ' + r.key + ' ' + fmt(r.count) + ' (' + pct((r.share || 0) * 100) + ')');
 		});
 	});
-
-	return E('div', { 'class': 'oxidns-range-wrap' }, [
-		bar,
+	return E('div', { 'class': 'ox-insights' }, [
 		E('div', { 'class': 'oxidns-link-grid' }, [
 			linkTable('热门域名', qRows,
 				function(r) { return trimDot(r.key); },
@@ -589,20 +617,32 @@ function buildRangePanel(rangeState, extra, onRange) {
 	]);
 }
 
+/* One glanceable donut for the traffic split, derived from the same exclusive
+ * buckets as the detailed region box below (kept in the folded section). */
+function buildTrafficPanel(region, total) {
+	var donut = svgDonut([
+		{ value: region.abroad.total, color: 3 },
+		{ value: region.cn.total, color: 2 },
+		{ value: region.other.total, color: 9 }
+	], fmt(total), '总量');
+	var legend = E('div', { 'class': 'stack-legend' }, [
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-3' }), document.createTextNode('国外 ' + pct(region.abroad.share))]),
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-2' }), document.createTextNode('国内 ' + pct(region.cn.share))]),
+		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-9' }), document.createTextNode('其他 ' + pct(region.other.share))])
+	]);
+	return chartPanel('流量去向', E('div', { 'class': 'ox-traffic' }, [ donut, legend ]),
+		'互斥分流 · 每个查询只落入一类；其他 = 拦截 / 本地 / 内网');
+}
+
 function buildOverview(stats, metrics, system, latency, timeseries, extra) {
-	// Uptime / CPU / RSS are not in /api/metrics; rpcd's status reports them
-	// from /proc of the running core. Absent when the core is not running.
 	var proc = system.process || null;
 	var total = stats.query_total || 0;
-	/* recorder 的 query_total 受采样上限约束（PLUGIN_STATS_SAMPLE_LIMIT=10000，
-	 * 24h 窗口到顶后数字卡死），不能代表真实累计量。核心 Prometheus 的
-	 * query_total{name=main} 才是进程启动以来的真实累计；旧核心没有该指标时
-	 * 退回 server_request_total，再退回采样值。采样 total 仍只用于占比计算。 */
+	/* recorder query_total is sample-capped; the core Prometheus counter is the
+	 * real cumulative total. Keep the sample only for share computations. */
 	var serverRequests = metricSum(metrics, 'server_request_total');
 	var promQueryTotal = metricSum(metrics, 'query_total');
 	var queryTotal = promQueryTotal || serverRequests || total;
-	var querySource = promQueryTotal ? '累计计数' :
-		(serverRequests ? '服务请求累计' : '近24h采样');
+	var querySource = promQueryTotal ? '累计口径' : (serverRequests ? '服务累计' : '近24h采样');
 	var noWanted = statTag(stats.stats, 'log_no_wanted');
 	var blocked = blockedCounts(metrics, stats.stats);
 	var blockAds = blocked.ads;
@@ -613,8 +653,6 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 	var hitStale = metricSum(metrics, 'cache_hit_total', 'kind', 'stale');
 	var hitRate = lookup ? (hitFresh + hitStale) / lookup * 100 : 0;
 	var avg = latency.avg_ms || 0;
-	/* timeseries points carry mutually exclusive failure counters. Use them
-	 * instead of guessing from rcode labels, which vary across core builds. */
 	var tsPoints = timeseries && timeseries.points || [];
 	var tsTotal = 0, tsFailed = 0;
 	tsPoints.forEach(function(p) {
@@ -623,33 +661,32 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 	});
 	var failureRate = tsTotal ? tsFailed / tsTotal * 100 : 0;
 
-	var cards = [
-		card('查询数量', fmt(queryTotal), querySource + ' · 采样 ' + fmt(total), '累计口径', 'badge-info'),
-		card('平均响应', avg.toFixed(1) + ' ms', 'P95 ' + fmt(latency.p95_ms || 0) + ' · max ' + fmt(latency.max_ms || 0), '实时', 'badge-info'),
+	/* Six curated KPIs — the questions users actually ask first. */
+	var heroes = cardGrid([
+		card('查询总量', fmt(queryTotal), querySource + ' · 采样 ' + fmt(total), '累计', 'badge-info'),
 		card('缓存命中', pct(hitRate), fmt(hitFresh + hitStale) + ' / ' + fmt(lookup), 'fresh ' + fmt(hitFresh), 'badge-good'),
-		card('失败率', pct(failureRate), fmt(tsFailed) + ' / ' + fmt(tsTotal) + ' 条时间桶样本', tsFailed ? '有失败' : '正常', tsFailed ? 'badge-warn' : 'badge-good'),
+		card('平均响应', avg.toFixed(1) + ' ms', 'P95 ' + fmt(latency.p95_ms || 0) + ' · max ' + fmt(latency.max_ms || 0), '实时', 'badge-info'),
 		card('拦截总计', fmt(blockAds + blockSec), '广告 ' + fmt(blockAds) + ' · 安全 ' + fmt(blockSec), '正常业务', 'badge-neutral'),
-		card('客户端数', fmt((stats.top_clients || []).length), '近 24h 去重', '观察', 'badge-info'),
-		card('运行时间', proc ? dur(proc.uptime_ms) : '-', 'v' + ((system.core && system.core.version) || '-') + (proc ? ' · PID ' + proc.pid : ''), proc ? '在线' : '未运行', proc ? 'badge-good' : 'badge-warn'),
-		card('CPU 占用', proc ? (proc.cpu_percent || 0).toFixed(2) + '%' : '-', '进程启动以来平均', '进程', proc ? 'badge-good' : 'badge-warn'),
-		card('内存占用', proc ? fmt(proc.memory_mb) + ' MB' : '-', 'RSS', '进程', proc ? 'badge-good' : 'badge-warn')
-	];
-	var observation = [
-		card('应答缺目标记录', fmt(noWanted), (total ? pct(noWanted / total * 100) : '0%') + ' · CNAME-only / NODATA', '非故障', 'badge-warn'),
-		card('出口转内销', fmt(outbound), '国外响应 IP 落 geoip:cn 后重查', '附加观测', 'badge-neutral'),
-		card('查询量趋势', fmt(timeseries.points.length), '30 分钟桶 · 最近 6 桶', '趋势图见下', 'badge-info'),
-		card('拦截域名', fmt(blockAds + blockSec), '在域名列表中筛选「广告拦截 / 安全拦截」', '详见域名列表', 'badge-neutral')
-	];
+		card('失败率', pct(failureRate), fmt(tsFailed) + ' / ' + fmt(tsTotal) + ' 时间桶样本', tsFailed ? '有失败' : '正常', tsFailed ? 'badge-warn' : 'badge-good'),
+		card('客户端数', fmt((stats.top_clients || []).length), '近 24h 去重', '观察', 'badge-info')
+	]);
 
 	var pts = (timeseries.points || []).map(function(p) {
 		var d = new Date(p.bucket_ms);
 		return { v: p.total || 0, label: ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) };
 	});
+	var region = regionShares(stats.stats, total);
+
+	/* ── folded deep-dive: everything that used to crowd the first screen ── */
+	var observation = E('div', { 'class': 'ox-observed' }, [
+		card('应答缺目标记录', fmt(noWanted), (total ? pct(noWanted / total * 100) : '0%') + ' · CNAME / NODATA', '非故障', 'badge-warn'),
+		card('出口转内销', fmt(outbound), '国外 IP 落 geoip:cn 后重查', '附加观测', 'badge-neutral'),
+		card('拦截域名', fmt(blockAds + blockSec), '在域名列表筛选广告 / 安全拦截', '详见域名', 'badge-neutral')
+	]);
+
 	var routingRows = ROUTING.map(function(r) {
 		return { name: r.name, count: statTag(stats.stats, r.tag), color: r.color };
 	}).filter(function(r) { return r.count > 0; });
-	/* The counter may still see blocks the recorder sample missed. Show only
-	 * the difference so the bar never double counts the same query. */
 	if (blocked.total > blocked.recorded)
 		routingRows.push({ name: '拦截', count: blocked.total - blocked.recorded, color: 9 });
 	routingRows.sort(function(a, b) { return b.count - a.count; });
@@ -668,11 +705,6 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 		]));
 	});
 
-	/* Same exclusive buckets, regrouped into three totals. Donut charts make
-	 * the shares glanceable: the first shows abroad / domestic / other against
-	 * the overall total; the next two split abroad and domestic totals into
-	 * cache vs. request. Everything is derived from the same stats.stats. */
-	var region = regionShares(stats.stats, total);
 	var totalDonut = svgDonut([
 		{ value: region.abroad.total, color: 3 },
 		{ value: region.cn.total, color: 2 },
@@ -683,8 +715,6 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-2' }), document.createTextNode('国内 ' + pct(region.cn.share))]),
 		E('span', { 'class': 'legend-item' }, [E('i', { 'class': 'series-9' }), document.createTextNode('其他 ' + pct(region.other.share))])
 	]);
-
-	/* One split block per region: donut (cache vs. request) + label lines. */
 	function splitBlock(title, sup, r, cacheColor, reqColor) {
 		return E('div', { 'class': 'region-split' }, [
 			E('div', { 'class': 'region-split-title' }, [
@@ -728,25 +758,35 @@ function buildOverview(stats, metrics, system, latency, timeseries, extra) {
 		splits, footnotes
 	]);
 
-	/* 查询量趋势与缓存合并为右半列：缓存面板紧跟趋势图下方，宽度与其一致。
-	 * 上游与健康不再是独立标签，整合成概览页里的两个区块。 */
-	var trendColumn = E('div', { 'class': 'metric-stack' }, [
-		chartPanel('查询量趋势', svgLine(pts), '按所选范围聚合，末桶可能未完成'),
-		buildCache(metrics)
-	]);
-	return E('div', {}, [
-		extra && extra.rangePanel ? extra.rangePanel : null,
-		E('h3', { 'class': 'metric-section' }, '核心指标'), cardGrid(cards),
-		E('h3', { 'class': 'metric-section' }, '观测卡'), cardGrid(observation),
-		E('div', { 'class': 'metric-panels' }, [
+	var deep = E('details', { 'class': 'ox-details' }, [
+		E('summary', {}, [
+			E('svg', { 'class': 'ox-chev', 'width': '13', 'height': '13', 'viewBox': '0 0 24 24',
+				'fill': 'none', 'stroke': 'currentColor', 'stroke-width': '2' },
+				E('path', { 'd': 'm9 18 6-6-6-6' })),
+			document.createTextNode('深入观测'),
+			E('span', { 'class': 'metric-note' }, '分流构成 · 上游 · 缓存 · 健康 · 特殊观测')
+		]),
+		E('div', { 'class': 'ox-details-body' }, [
+			observation,
 			chartPanel('分流占比（互斥）', E('div', {}, [bar, legend, regionBox]),
 				'附加观测不进占比：应答缺目标记录 ' + fmt(noWanted) + ' / 出口转内销 ' + fmt(outbound)),
-			trendColumn
+			E('div', { 'class': 'metric-panels' }, [
+				buildUpstream(metrics),
+				E('div', { 'class': 'metric-stack' }, [ buildCache(metrics), buildHealth(metrics) ])
+			])
+		])
+	]);
+
+	return E('div', {}, [
+		extra && extra.rangeBar ? extra.rangeBar : null,
+		buildStatusStrip(system),
+		E('h3', { 'class': 'metric-section' }, '核心指标'), heroes,
+		E('div', { 'class': 'metric-panels' }, [
+			chartPanel('查询量趋势', svgLine(pts), '按所选范围聚合，末桶可能未完成'),
+			buildTrafficPanel(region, total)
 		]),
-		E('h3', { 'class': 'metric-section' }, _('Upstream') + ' · 转发'),
-		buildUpstream(metrics),
-		E('h3', { 'class': 'metric-section' }, _('Health')),
-		buildHealth(metrics)
+		extra && extra.insights ? extra.insights : null,
+		deep
 	]);
 }
 
@@ -935,12 +975,18 @@ function catalogueCard(metrics, spec) {
 	var value = has ? fmt(metricSum(metrics, family)) +
 		(second ? ' / ' + fmt(metricSum(metrics, second)) : '') : '—';
 	var sub = has ? seriesText(metrics, family) + (second ? ' | ' + seriesText(metrics, second) : '') : '指标未导出';
-	var node = card(label, value, sub,
-		shown ? _('Also on another tab') : null, 'badge-repeat');
-	if (shown) node.classList.add('metric-card-repeat');
-	if (!shown) {
-		var badge = node.querySelector('.metric-badge');
-		if (badge) badge.parentNode.removeChild(badge);
+	var node = card(label, value, sub, null, null);
+	if (shown) {
+		/* No louder purple outline. A quiet, tappable hint replaces the
+		 * old "also on another tab" patch: it navigates to the curated
+		 * overview where this counter is presented with context. */
+		node.classList.add('metric-card-repeat');
+		var hint = E('span', { 'class': 'metric-origin' }, _('Also on another tab'));
+		hint.addEventListener('click', function(ev) {
+			ev.stopPropagation();
+			window.location.hash = '#overview';
+		});
+		node.appendChild(hint);
 	}
 	return node;
 }
@@ -951,8 +997,20 @@ function buildAllMetrics(metrics, sectionState) {
 		'placeholder': _('Search metric name or Chinese label')
 	});
 	var hint = E('div', { 'class': 'all-metrics-hint' },
-		_('Violet outline = already shown on another tab. Values are process counters since core start.'));
+		'这里展示核心导出的全部原始计数器（进程启动以来累计），面向排查。' +
+		'带「总览可见」标记的指标可在概览中结合上下文查看。');
 	var sections = [];
+	var chips = E('div', { 'class': 'metric-catnav' });
+	METRIC_CATALOGUE.forEach(function(group, gi) {
+		chips.appendChild(E('button', {
+			'type': 'button', 'class': 'btn cbi-button cbi-button-neutral',
+			'click': function() {
+				var target = document.getElementById('metric-cat-' + gi);
+				if (target && typeof target.scrollIntoView === 'function')
+					target.scrollIntoView({ 'block': 'start', 'behavior': 'smooth' });
+			}
+		}, group.title));
+	});
 
 	METRIC_CATALOGUE.forEach(function(group, gi) {
 		var grid = E('div', { 'class': 'metric-grid' });
@@ -976,6 +1034,7 @@ function buildAllMetrics(metrics, sectionState) {
 				grid
 			]);
 		}
+		box.id = 'metric-cat-' + gi;
 		if (gi === 0) box.classList.add('all-metrics-first');
 		sections.push(box);
 	});
@@ -995,7 +1054,7 @@ function buildAllMetrics(metrics, sectionState) {
 		});
 	});
 
-	return E('div', { 'class': 'all-metrics' }, [ search, hint ].concat(sections));
+	return E('div', { 'class': 'all-metrics' }, [ search, chips, hint ].concat(sections));
 }
 
 /* ── Domains tab: two server-driven views ───────────────────────────────────
@@ -1013,7 +1072,7 @@ function buildDomainPanel(rangeState) {
 	};
 	var wrap = E('div', { 'class': 'domain-panel' });
 	var filterBar = E('div', { 'class': 'domain-filters' });
-	var viewSel = E('select', { 'class': 'cbi-input-select' }, [
+	var viewSel = E('select', { 'class': 'cbi-input-select ox-viewsel' }, [
 		E('option', { 'value': 'cache' }, '缓存条目'),
 		E('option', { 'value': 'stats' }, '查询统计')
 	]);
@@ -1037,15 +1096,22 @@ function buildDomainPanel(rangeState) {
 	var deleteFilterBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, '按筛选删除');
 	var flushBtn = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-negative' }, '清空缓存');
 
+	/* Primary row: the two controls used most often. Everything else folds
+	 * away behind "更多筛选" so the common path stays uncluttered. */
 	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '视图 '), viewSel]));
 	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '域名 '), qInput]));
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '应答 IP '), ipInput]));
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '类型 '), typeSel]));
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [E('span', {}, '状态 '), statusSel]));
-	filterBar.appendChild(E('label', { 'class': 'domain-filter' }, [ expiredCb, E('span', {}, ' 显示已到期') ]));
 	filterBar.appendChild(refreshBtn);
-	filterBar.appendChild(deleteFilterBtn);
-	filterBar.appendChild(flushBtn);
+	var more = E('details', { 'class': 'ox-adv' });
+	more.appendChild(E('summary', {}, '更多筛选与缓存管理'));
+	var moreRow = E('div', { 'class': 'domain-filters' }, [
+		E('label', { 'class': 'domain-filter' }, [E('span', {}, '应答 IP '), ipInput]),
+		E('label', { 'class': 'domain-filter' }, [E('span', {}, '类型 '), typeSel]),
+		E('label', { 'class': 'domain-filter' }, [E('span', {}, '状态 '), statusSel]),
+		E('label', { 'class': 'domain-filter' }, [ expiredCb, E('span', {}, ' 显示已到期') ]),
+		deleteFilterBtn, flushBtn
+	]);
+	more.appendChild(moreRow);
+	filterBar.appendChild(more);
 
 	var summary = E('div', { 'class': 'metric-note' }, '加载中…');
 	var tableWrap = E('div', { 'class': 'domain-table-wrap' });
@@ -1284,6 +1350,76 @@ function buildDomainPanel(rangeState) {
 	return wrap;
 }
 
+/* ── Unified analysis + diagnostics panels ──────────────────────────────────
+ * "域名分析" folds the former Domains and Records tabs into one place: a
+ * single segmented control moves between aggregated stats, cache entries and
+ * the per-query record log. "诊断" folds active probing and plugin runtime
+ * control together. Both reuse the existing server-driven panels so no data
+ * contract or detail-drawer wiring changes. */
+function buildAnalysis(opts) {
+	opts = opts || {};
+	var host = E('div', { 'class': 'ox-analysis' });
+	var seg = E('div', { 'class': 'ox-seg' });
+	var segments = [
+		{ id: 'stats', label: '查询统计' },
+		{ id: 'cache', label: '缓存条目' },
+		{ id: 'records', label: _('Records') }
+	];
+	var domain = buildDomainPanel(opts.rangeState);
+	var recordsHost = E('div', { 'class': 'ox-analysis-records' });
+	var body = E('div', { 'class': 'ox-analysis-body' }, [ domain, recordsHost ]);
+	var buttons = [];
+	var current = (opts.filter && opts.filter.view) || 'stats';
+
+	function show(id) {
+		current = id;
+		buttons.forEach(function(b) { b.classList.toggle('on', b.getAttribute('data-seg') === id); });
+		if (id === 'records') {
+			domain.style.display = 'none';
+			recordsHost.style.display = '';
+			if (!recordsHost.firstChild)
+				DOM.content(recordsHost, recordsPanel.render({
+					'filter': opts.filter,
+					'openDetail': opts.openDetail,
+					'addRule': opts.addRule
+				}));
+		} else {
+			recordsHost.style.display = 'none';
+			domain.style.display = '';
+			var sel = domain.querySelector('.ox-viewsel');
+			if (sel && sel.value !== id) {
+				sel.value = id;
+				sel.dispatchEvent(new Event('change'));
+			}
+		}
+	}
+	segments.forEach(function(s) {
+		var b = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral',
+			'data-seg': s.id }, s.label);
+		b.addEventListener('click', function() { show(s.id); });
+		buttons.push(b);
+		seg.appendChild(b);
+	});
+	window.addEventListener('oxidns-record-filter', function() { show('records'); });
+	host.appendChild(seg);
+	host.appendChild(body);
+	show(current);
+	return host;
+}
+
+function buildDiagnostics() {
+	return E('div', { 'class': 'ox-diagnostics' }, [
+		E('div', { 'class': 'metric-panel' }, [
+			E('div', { 'class': 'metric-panel-title' }, _('Query')),
+			queryPanel.render()
+		]),
+		E('div', { 'class': 'metric-panel' }, [
+			E('div', { 'class': 'metric-panel-title' }, _('Plugins')),
+			pluginsPanel.render()
+		])
+	]);
+}
+
 function parseCacheTag(content) {
 	var cur = '', inPlugins = false;
 	var lines = String(content || '').split('\n');
@@ -1351,7 +1487,8 @@ return view.extend({
 		function renderOverview() {
 			DOM.content(overviewHost, buildOverview(data.stats, data.metrics, data.system,
 				data.latency, data.timeseries, {
-					rangePanel: buildRangePanel(data.rangeState, data, onRange)
+					rangeBar: buildRangeBar(data.rangeState, onRange),
+					insights: buildInsightPanel(data)
 				}));
 		}
 		var bannerHost = E('div', {});
@@ -1371,30 +1508,33 @@ return view.extend({
 		/* A filter may be requested before the lazily rendered Records tab
 		 * exists. Keep it in shared state, then let the panel apply it on
 		 * first render (and again for later clicks via the window event). */
-		var recordFilter = { qname: '', client: '' };
+		var recordFilter = { qname: '', client: '', view: null };
 		window.addEventListener('oxidns-record-filter', function(ev) {
 			var f = (ev && ev.detail) || {};
 			if (f.qname != null) recordFilter.qname = f.qname;
 			if (f.client != null) recordFilter.client = f.client;
+			recordFilter.view = 'records';
 		});
 
+		var analysisOpts = {
+			'rangeState': data.rangeState,
+			'filter': recordFilter,
+			'openDetail': function(id) { showRecordDetail({ 'id': id }); },
+			'addRule': function(name) { pluginsPanel.addRuleDialog(name); }
+		};
 		var content = tabs.build([
 			{ id: 'overview', title: _('Overview'), render: function() { return overviewHost; } },
-			{ id: 'records', title: _('Records'), render: function() {
-				return recordsPanel.render({
-					'filter': recordFilter,
-					'openDetail': function(id) { showRecordDetail({ 'id': id }); },
-					'addRule': function(name) { pluginsPanel.addRuleDialog(name); }
-				});
+			{ id: 'domains', title: _('Domains'), hashes: [ 'records' ], render: function() {
+				return buildAnalysis(analysisOpts);
 			} },
-			{ id: 'domains', title: _('Domains'), render: function() { return buildDomainPanel(data.rangeState); } },
-			{ id: 'query', title: _('Query'), render: function() { return queryPanel.render(); } },
-			{ id: 'plugins', title: _('Plugins'), render: function() { return pluginsPanel.render(); } },
+			{ id: 'query', title: _('Query'), hashes: [ 'plugins' ], render: function() {
+				return buildDiagnostics();
+			} },
 			{ id: 'all-metrics', title: _('All Metrics'), render: function() {
 				return buildAllMetrics(data.metrics, catalogueState);
 			} }
 		]);
-		return E('div', {}, [ bannerHost, content ]);
+		return shell.wrap('metrics', [ bannerHost, content ]);
 	},
 	handleSaveApply: null,
 	handleSave: null,
