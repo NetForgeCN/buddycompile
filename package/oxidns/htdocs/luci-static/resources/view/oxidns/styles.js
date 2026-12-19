@@ -42,46 +42,13 @@ var STYLES_CSS = [
 	/* ===== page canvas: fully inherited from LuCI ===== */
 	'.oxidns-ui .cbi-map,.oxidns-ui .oxidns-tab-group,.oxidns-ui>[data-tab]{margin:0;padding:0}',
 
-	/* ===== app shell: native status card (no floating banner) =====
-	 * The status strip is an in-flow panel. There is no negative margin and no
-	 * opaque full-width banner that could climb over the sticky navbar menu. */
-	'.oxidns-ui .ox-shell{margin:0}',
-	/* Explicitly opt out of any theme-wide <header> sticky/z-index rule: this
-	 * strip must stay a plain in-flow panel, never a second navbar layer. */
-	'.oxidns-ui .ox-shell-top{position:static !important;z-index:auto !important;' +
-		'display:flex;align-items:center;justify-content:space-between;gap:16px;' +
-		'flex-wrap:wrap;padding:10px 14px;margin:0 0 16px;border:1px solid var(--ox-line);border-radius:4px;' +
-		'background:var(--ox-surface)}',
-	'.oxidns-ui .ox-shell-brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}',
-	'.oxidns-ui .ox-shell-logo{display:inline-flex;align-items:center;gap:9px;text-decoration:none}',
-	'.oxidns-ui .ox-shell-logo-mark{display:inline-flex;align-items:center;justify-content:center;' +
-		'width:28px;height:28px;border-radius:6px;font-size:15px;font-weight:700;' +
-		'color:var(--ox-oxy);background:var(--ox-surface-2)}',
-	'.oxidns-ui .ox-shell-logo-text{font-size:16px;font-weight:700;letter-spacing:.02em;color:var(--ox-ink)}',
-	'.oxidns-ui .ox-shell-brand-sep{width:1px;height:22px;background:var(--ox-line)}',
-	'.oxidns-ui .ox-shell-brand-title{display:flex;flex-direction:column;line-height:1.25}',
-	'.oxidns-ui .ox-shell-brand-eyebrow{font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--ox-faint)}',
-	'.oxidns-ui .ox-shell-brand-current{font-size:13.5px;font-weight:600;color:var(--ox-ink)}',
-	'.oxidns-ui .ox-shell-status{display:flex;align-items:center;gap:9px;margin-left:6px}',
-	'.oxidns-ui .ox-shell-status-label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ox-faint)}',
-	'.oxidns-ui .ox-shell-status-pill{font-family:var(--ox-mono);font-size:11px;padding:3px 9px;border-radius:999px;' +
-		'border:1px solid var(--ox-line);color:var(--ox-mute);background:var(--ox-surface-2);white-space:nowrap}',
-	'.oxidns-ui .ox-shell-status-pill.tone-good{color:var(--ox-oxy);border-color:var(--ox-oxy);background:transparent}',
-	'.oxidns-ui .ox-shell-status-pill.tone-warn{color:var(--ox-warm);border-color:var(--ox-warm);background:transparent}',
-	'.oxidns-ui .ox-shell-status-pill.tone-bad{color:var(--ox-alert);border-color:var(--ox-alert);background:transparent}',
-	'.oxidns-ui .ox-shell-strip{display:flex;gap:10px;flex-wrap:wrap}',
-	'.oxidns-ui .ox-shell-metric{display:flex;flex-direction:column;gap:2px;min-width:80px;' +
-		'padding:5px 10px;border:1px solid var(--ox-line);border-radius:4px;background:var(--ox-surface-2)}',
-	'.oxidns-ui .ox-shell-metric-label{font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ox-faint)}',
-	'.oxidns-ui .ox-shell-metric-value{font-family:var(--ox-mono);font-size:12px;color:var(--ox-ink);white-space:nowrap}',
-	'.oxidns-ui .ox-shell-metric-action{justify-content:center;min-width:0;align-self:stretch}',
-	'.oxidns-ui .ox-shell-refresh{align-self:center;height:28px;padding:4px 12px;white-space:nowrap;' +
-		'font-size:11px;line-height:1.2}',
+	/* ===== app shell: plain in-flow container, no brand bar / status strip =====
+	 * The former brand bar and global status strip were removed. Views render
+	 * their own native LuCI headings and (on Runtime) their own status panel.
+	 * wrap() only scopes content, so there is no floating/sticky layer that
+	 * could ever paint over the sticky navbar dropdown. */
+	'.oxidns-ui .ox-shell{margin:0;position:static !important;z-index:auto !important}',
 	'.oxidns-ui .ox-shell-main{min-width:0}',
-	'.oxidns-ui .ox-shell-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;' +
-		'margin-top:22px;padding-top:12px;border-top:1px solid var(--ox-line);' +
-		'font-size:10.5px;color:var(--ox-faint)}',
-	'.oxidns-ui .ox-shell-footer-sep{opacity:.6}',
 
 	/* ===== tab bar, headings and cbi-section are LuCI-native =====
 	 * No overrides here: tabs, titles and section panels render exactly as the
@@ -352,12 +319,7 @@ var STYLES_CSS = [
 	'.oxidns-ui .oxidns-link-table td{padding:6px 8px;font-size:11.5px}',
 	'.oxidns-ui .oxidns-clickable{cursor:pointer}',
 	'.oxidns-ui .oxidns-clickable:hover td{background:rgba(61,217,196,.06)}',
-	'.oxidns-ui .ox-split-row.open td{background:rgba(61,217,196,.07)}',
-	'.oxidns-ui .ox-split-chev{display:inline-block;color:var(--ox-oxy);font-size:10px;width:10px}',
-	'.oxidns-ui .ox-split-detail-row td,.oxidns-ui .ox-split-detail{padding:0}',
-	'.oxidns-ui .ox-split-detail{padding:10px 14px;background:var(--ox-surface-2);' +
-		'border-left:2px solid var(--ox-oxy)}',
-	'.oxidns-ui .ox-split-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}',
+	'.oxidns-ui .ox-analysis-range{margin:0 0 12px}',
 	'.oxidns-ui .oxidns-hint{color:var(--ox-faint);font-size:11px;white-space:nowrap}',
 	'.oxidns-ui .oxidns-xs{padding:3px 8px;font-size:11px}',
 	'.oxidns-ui .oxidns-cluster{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}',
@@ -401,7 +363,6 @@ var STYLES_CSS = [
 	'.oxidns-ui .oxidns-cp-rule{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--ox-line);font-size:11.5px}',
 	/* ===== responsive ===== */
 	'@media (max-width:900px){' +
-		'.oxidns-ui .ox-shell-top{align-items:flex-start}' +
 		'.oxidns-ui .metric-panels,.oxidns-ui .oxidns-cp__grid,.oxidns-ui .oxidns-link-grid{grid-template-columns:1fr}' +
 		'.oxidns-ui .region-splits{grid-template-columns:1fr}' +
 		'.oxidns-ui .oxidns-cp__fields{grid-template-columns:1fr}}',

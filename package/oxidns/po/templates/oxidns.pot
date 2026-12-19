@@ -26,8 +26,6 @@ msgstr ""
 msgid " (Type/status/expired only filter the loaded "
 msgstr ""
 
-msgid " (click a domain to expand its routing marker on demand)"
-msgstr ""
 
 msgid " (click any row to view its execution path)"
 msgstr ""
@@ -348,8 +346,6 @@ msgstr ""
 msgid "Avg response"
 msgstr ""
 
-msgid "Backend unavailable"
-msgstr ""
 
 msgid "Basic Auth credentials are kept in a root-only file and injected into OxiDNS at runtime. They are never written to UCI."
 msgstr ""
@@ -453,8 +449,6 @@ msgstr ""
 msgid "Check Update"
 msgstr ""
 
-msgid "Checking..."
-msgstr ""
 
 msgid "Clear"
 msgstr ""
@@ -474,8 +468,6 @@ msgstr ""
 msgid "Clear rules"
 msgstr ""
 
-msgid "Click to expand"
-msgstr ""
 
 msgid "Client"
 msgstr ""
@@ -549,8 +541,6 @@ msgstr ""
 msgid "Connection"
 msgstr ""
 
-msgid "Console"
-msgstr ""
 
 msgid "Control the OpenWrt init service for OxiDNS."
 msgstr ""
@@ -573,8 +563,6 @@ msgstr ""
 msgid "Core metrics"
 msgstr ""
 
-msgid "Core not installed"
-msgstr ""
 
 msgid "Core operation completed."
 msgstr ""
@@ -975,8 +963,6 @@ msgstr ""
 msgid "First round fully passed (%s of 2); waiting for the second round"
 msgstr ""
 
-msgid "Fleet health"
-msgstr ""
 
 msgid "Flush all cache entries?"
 msgstr ""
@@ -1161,8 +1147,6 @@ msgstr ""
 msgid "Loading query details..."
 msgstr ""
 
-msgid "Loading routing marker..."
-msgstr ""
 
 msgid "Loading rules..."
 msgstr ""
@@ -1179,8 +1163,6 @@ msgstr ""
 msgid "Local resolver probe failed; warming is paused"
 msgstr ""
 
-msgid "Local-first DNS control for OpenWrt"
-msgstr ""
 
 msgid "Lookup / fresh / stale hits"
 msgstr ""
@@ -1284,8 +1266,6 @@ msgstr ""
 msgid "No response"
 msgstr ""
 
-msgid "No routing path attached to the latest query for this domain"
-msgstr ""
 
 msgid "No rules"
 msgstr ""
@@ -1389,8 +1369,6 @@ msgstr ""
 msgid "OxiDNS Configuration"
 msgstr ""
 
-msgid "OxiDNS Console"
-msgstr ""
 
 msgid "OxiDNS Core"
 msgstr ""
@@ -1626,14 +1604,8 @@ msgstr ""
 msgid "Refresh"
 msgstr ""
 
-msgid "Refresh status"
-msgstr ""
 
-msgid "Refreshing..."
-msgstr ""
 
-msgid "Refreshing status..."
-msgstr ""
 
 msgid "Reload"
 msgstr ""
@@ -1743,11 +1715,7 @@ msgstr ""
 msgid "Routing marker"
 msgstr ""
 
-msgid "Routing marker - "
-msgstr ""
 
-msgid "Routing marker load failed: "
-msgstr ""
 
 msgid "Routing share (exclusive)"
 msgstr ""
@@ -1890,8 +1858,6 @@ msgstr ""
 msgid "Service status"
 msgstr ""
 
-msgid "Service stopped"
-msgstr ""
 
 msgid "Settings"
 msgstr ""
@@ -2307,8 +2273,6 @@ msgstr ""
 msgid "Upstream stats (Prometheus-driven)"
 msgstr ""
 
-msgid "Use Refresh to update the status above"
-msgstr ""
 
 msgid "Use a manual port"
 msgstr ""
@@ -2458,4 +2422,22 @@ msgid "unknown error"
 msgstr ""
 
 msgid "unsupported"
+msgstr ""
+
+msgid " (click a domain to view its recorded execution path)"
+msgstr ""
+
+msgid "Click to view details"
+msgstr ""
+
+msgid "Fresh"
+msgstr ""
+
+msgid "Freshness"
+msgstr ""
+
+msgid "Stale"
+msgstr ""
+
+msgid "View query details"
 msgstr ""

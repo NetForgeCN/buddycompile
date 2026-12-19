@@ -28,8 +28,6 @@ msgstr " 时间桶样本"
 msgid " (Type/status/expired only filter the loaded "
 msgstr "（类型/状态/过期仅筛选已加载的 "
 
-msgid " (click a domain to expand its routing marker on demand)"
-msgstr "（点击域名按需展开分流标记）"
 
 msgid " (click any row to view its execution path)"
 msgstr "（点击任意行查看执行路径）"
@@ -350,8 +348,6 @@ msgstr "平均延迟"
 msgid "Avg response"
 msgstr "平均响应"
 
-msgid "Backend unavailable"
-msgstr "后端不可用"
 
 msgid "Basic Auth credentials are kept in a root-only file and injected into OxiDNS at runtime. They are never written to UCI."
 msgstr "Basic Auth 凭据保存在仅 root 可读的文件中，并在运行时注入 OxiDNS，不会写入 UCI。"
@@ -455,8 +451,6 @@ msgstr "无法解析 plugins 配置中的插件 tag"
 msgid "Check Update"
 msgstr "检查更新"
 
-msgid "Checking..."
-msgstr "检查中…"
 
 msgid "Clear"
 msgstr "清空"
@@ -476,8 +470,6 @@ msgstr "清除已配置的下载代理"
 msgid "Clear rules"
 msgstr "清空规则"
 
-msgid "Click to expand"
-msgstr "点击展开"
 
 msgid "Client"
 msgstr "客户端"
@@ -551,8 +543,6 @@ msgstr "确认"
 msgid "Connection"
 msgstr "连接参数"
 
-msgid "Console"
-msgstr "控制台"
 
 msgid "Control the OpenWrt init service for OxiDNS."
 msgstr "控制 OxiDNS 的 OpenWrt init 服务。"
@@ -575,8 +565,6 @@ msgstr "内核 bundle"
 msgid "Core metrics"
 msgstr "核心指标"
 
-msgid "Core not installed"
-msgstr "内核未安装"
 
 msgid "Core operation completed."
 msgstr "内核操作已完成。"
@@ -977,8 +965,6 @@ msgstr "固件固定版本"
 msgid "First round fully passed (%s of 2); waiting for the second round"
 msgstr "第一轮已全部通过（%s / 2），等待第二轮确认"
 
-msgid "Fleet health"
-msgstr "整体状态"
 
 msgid "Flush all cache entries?"
 msgstr "清空全部缓存？"
@@ -1163,8 +1149,6 @@ msgstr "加载插件清单…"
 msgid "Loading query details..."
 msgstr "加载查询详情…"
 
-msgid "Loading routing marker..."
-msgstr "加载分流标记…"
 
 msgid "Loading rules..."
 msgstr "读取规则…"
@@ -1181,8 +1165,6 @@ msgstr "本地应答"
 msgid "Local resolver probe failed; warming is paused"
 msgstr "本地解析探测失败，预热已暂停"
 
-msgid "Local-first DNS control for OpenWrt"
-msgstr "为 OpenWrt 打造的本地优先 DNS 控制台"
 
 msgid "Lookup / fresh / stale hits"
 msgstr "查找 / 命中 fresh / stale"
@@ -1286,8 +1268,6 @@ msgstr "未找到该域名的查询记录"
 msgid "No response"
 msgstr "无应答"
 
-msgid "No routing path attached to the latest query for this domain"
-msgstr "该域名最近的查询未附带分流路径"
 
 msgid "No rules"
 msgstr "暂无规则"
@@ -1391,8 +1371,6 @@ msgstr "OxiDNS"
 msgid "OxiDNS Configuration"
 msgstr "OxiDNS 配置"
 
-msgid "OxiDNS Console"
-msgstr "OxiDNS 控制台"
 
 msgid "OxiDNS Core"
 msgstr "OxiDNS 内核"
@@ -1628,14 +1606,8 @@ msgstr "将局域网 53 端口的 DNS 请求（TCP 和 UDP、IPv4 和 IPv6）重
 msgid "Refresh"
 msgstr "刷新"
 
-msgid "Refresh status"
-msgstr "刷新状态"
 
-msgid "Refreshing..."
-msgstr "刷新中..."
 
-msgid "Refreshing status..."
-msgstr "正在刷新状态..."
 
 msgid "Reload"
 msgstr "重载"
@@ -1745,11 +1717,7 @@ msgstr "分流构成 · 上游 · 缓存 · 健康 · 特殊观测"
 msgid "Routing marker"
 msgstr "分流标记"
 
-msgid "Routing marker - "
-msgstr "分流标记 · "
 
-msgid "Routing marker load failed: "
-msgstr "分流标记加载失败："
 
 msgid "Routing share (exclusive)"
 msgstr "分流占比（互斥）"
@@ -1892,8 +1860,6 @@ msgstr "服务延迟累计 / 计数"
 msgid "Service status"
 msgstr "服务状态"
 
-msgid "Service stopped"
-msgstr "服务已停止"
 
 msgid "Settings"
 msgstr "设置"
@@ -2309,8 +2275,6 @@ msgstr "上游请求 / 成功"
 msgid "Upstream stats (Prometheus-driven)"
 msgstr "上游统计（Prometheus 驱动）"
 
-msgid "Use Refresh to update the status above"
-msgstr "点击“刷新”更新上方状态"
 
 msgid "Use a manual port"
 msgstr "手动指定端口"
@@ -2461,3 +2425,21 @@ msgstr "未知错误"
 
 msgid "unsupported"
 msgstr "不支持"
+
+msgid " (click a domain to view its recorded execution path)"
+msgstr "（点击域名查看其记录的执行路径）"
+
+msgid "Click to view details"
+msgstr "点击查看详细信息"
+
+msgid "Fresh"
+msgstr "新鲜"
+
+msgid "Freshness"
+msgstr "新鲜度"
+
+msgid "Stale"
+msgstr "陈旧"
+
+msgid "View query details"
+msgstr "查看查询详情"
