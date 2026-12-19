@@ -177,10 +177,28 @@ function ubusReply(obj, method, params) {
 			] }) };
 		if (action === 'top_qnames')
 			return { ok: true, body: JSON.stringify(RECORDER.top_qnames) };
+		if (action === 'cron_status')
+			return { ok: true, body: JSON.stringify({ ok: true, jobs: {
+				geo_data_update: { last_status: 'ok', last_run_ms: 1760000000000 }
+			} }) };
+		if (action === 'downloads')
+			return { ok: true, body: JSON.stringify({ ok: true, running: false, downloads: [
+				{ index: 0, url: 'https://example/geoip.dat', path: '/usr/share/v2ray/geoip.dat' }
+			] }) };
+		if (action === 'status')
+			return { ok: true, body: JSON.stringify({ ok: true, mode: 'normal' }) };
+		if (action === 'rules_get')
+			return { ok: true, body: JSON.stringify({ ok: true, rules: ['example.com'], next_cursor: '' }) };
 		return { ok: true, body: JSON.stringify({ ok: true }) };
 	}
 	case 'luci.oxidns.config_read':
-		return { ok: true, content: 'plugins:\n  - tag: cache_main\n    type: cache\n  - tag: dynamic_domains\n    type: dynamic_domain_set\n' };
+		return { ok: true, content: 'plugins:\n'
+			+ '  - tag: maintenance_cron\n    type: cron\n'
+			+ '  - tag: geo_download\n    type: download\n'
+			+ '  - tag: cache_main\n    type: cache\n'
+			+ '  - tag: has_wanted_answer\n    type: has_wanted_ans\n'
+			+ '  - tag: geosite_cn\n    type: geosite\n'
+			+ '  - tag: dynamic_domains\n    type: dynamic_domain_set\n' };
 	case 'luci.oxidns.recorder_record_detail': {
 		// One query can visit several log stages. The most specific routing
 		// tag wins, so the outbound2cn domain must not show up as "abroad".
@@ -880,6 +898,29 @@ const loadMoreBtns = Array.from(document.querySelectorAll('#view .oxidns-plugins
 	.filter(b => b.textContent.trim() === 'Load more');
 check('plugins: no Load more after empty cursor', loadMoreBtns.length === 0,
 	String(loadMoreBtns.length));
+
+// Plugins page must read in Chinese: action names match what the button does,
+// and the matcher explains itself. No stale "Run now / 立即预热" wording.
+const pluginText = document.querySelector('#view .oxidns-plugins').textContent;
+const pluginBtns = Array.from(document.querySelectorAll('#view .oxidns-plugins button'))
+	.map(b => b.textContent.trim());
+check('plugins: cron button says Run once, not Run now',
+	pluginBtns.includes('Run once') && !pluginBtns.includes('Run now'),
+	JSON.stringify(pluginBtns));
+check('plugins: download button names replace, not bare Download',
+	pluginBtns.includes('Download and replace')
+	&& !pluginBtns.some(t => t === 'Download'), JSON.stringify(pluginBtns));
+check('plugins: matcher explains what it does',
+	pluginText.includes('What this matcher does')
+	&& pluginText.includes('no wanted answer'),
+	String(pluginText.includes('What this matcher does')));
+check('plugins: matcher explains always-true / always-false',
+	pluginText.includes('Always true: every reference is forced to true')
+	&& pluginText.includes('Always false: every reference is forced to false'),
+	String(pluginText.includes('Always true: every reference is forced to true')));
+check('plugins: panel titles are Chinese (scheduled jobs / matcher)',
+	pluginText.includes('Scheduled jobs') && pluginText.includes('Answer completeness matcher'),
+	String(pluginText.includes('Answer completeness matcher')));
 
 // Cache/domain row click must put the FQDN in qname_exact (the core treats it
 // as the exact name, SQL `name_lc = ?`), NOT qname=<fqdn>&qname_exact=true.
