@@ -148,6 +148,19 @@ function ubusReply(obj, method, params) {
 			return { ok: true, body: JSON.stringify({ ok: false, code: 'invalid_query', message: 'kind must be one of plugins, timeseries, latency, qtype, rcode, top_clients, top_qnames' }) };
 		return { ok: true, body: JSON.stringify(RECORDER[params && params.kind] || { ok: false }) };
 	case 'luci.oxidns.recorder_records': {
+		// Mirror the core's real contract: qname_exact is the exact FQDN to
+		// match (SQL `name_lc = ?`), NOT a boolean. The old buggy caller sent
+		// qname=<fqdn>&qname_exact=true, which the core reads as name_lc='true'
+		// and returns zero rows. Model that so a regression is caught here.
+		const exact = params && params.qname_exact;
+		if (exact) {
+			const q = String(exact).toLowerCase();
+			if (q === 'true')  // boolean flag was never a valid exact value
+				return { ok: true, body: JSON.stringify({ ok: true, records: [], next_cursor: '' }) };
+			const match = RECORDER.records.records.filter(r =>
+				(r.questions_json || []).some(qr => String(qr.name || '').toLowerCase() === q));
+			return { ok: true, body: JSON.stringify({ ok: true, records: match, next_cursor: '' }) };
+		}
 		// Page 1 carries a cursor, page 2 ends the walk.
 		const first = !params.cursor;
 		const records = first ? RECORDER.records.records : RECORDER.records.records.concat([
@@ -848,7 +861,9 @@ const loadMoreBtns = Array.from(document.querySelectorAll('#view .oxidns-plugins
 check('plugins: no Load more after empty cursor', loadMoreBtns.length === 0,
 	String(loadMoreBtns.length));
 
-// Cache row click must request an exact FQDN with qname_exact=true.
+// Cache/domain row click must put the FQDN in qname_exact (the core treats it
+// as the exact name, SQL `name_lc = ?`), NOT qname=<fqdn>&qname_exact=true.
+// The latter made every exact lookup return zero records.
 const cacheCallsBefore = calls.filter(c => c[1] === 'recorder_records').length;
 await openTab('Domains');
 const cacheRowReady = await waitFor(() => {
@@ -861,7 +876,9 @@ if (cacheRow) cacheRow.click();
 await sleep(200);
 const exactCalls = calls.filter(c => c[1] === 'recorder_records').slice(cacheCallsBefore);
 const exactWire = JSON.stringify(exactCalls.map(c => c[2]));
-check('metrics: cache row detail uses exact FQDN', /qname_exact/.test(exactWire) && /baidu\.com\./.test(exactWire),
+const exactArg = exactCalls.length ? exactCalls[exactCalls.length - 1][2] : null;
+check('metrics: exact detail uses qname_exact=<FQDN>, not qname+flag',
+	!!exactArg && exactArg.qname_exact === 'baidu.com.' && !exactArg.qname && exactArg.qname_exact !== 'true',
 	exactWire.slice(0, 300));
 
 const failed = results.filter(r => !r.ok);

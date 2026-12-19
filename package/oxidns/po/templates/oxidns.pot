@@ -191,8 +191,6 @@ msgstr ""
 msgid "A new OxiDNS core release is available."
 msgstr ""
 
-msgid "A plaintext password is still stored in UCI. Migrate it to the credential file."
-msgstr ""
 
 msgid "A proxy is currently configured. Enter a new value to replace it."
 msgstr ""
@@ -656,8 +654,6 @@ msgstr ""
 msgid "Credentials saved."
 msgstr ""
 
-msgid "Credentials were written but the old UCI password remains."
-msgstr ""
 
 msgid "Cumulative"
 msgstr ""
@@ -923,8 +919,6 @@ msgstr ""
 msgid "Failed to install the uploaded core file."
 msgstr ""
 
-msgid "Failed to migrate credentials"
-msgstr ""
 
 msgid "Failed to read credentials"
 msgstr ""
@@ -1227,11 +1221,7 @@ msgstr ""
 msgid "Metrics marked \"visible on overview\" can be viewed with context on the overview page."
 msgstr ""
 
-msgid "Migrate UCI password"
-msgstr ""
 
-msgid "Migrated to the credential file."
-msgstr ""
 
 msgid "Missing wanted answer"
 msgstr ""
@@ -1281,8 +1271,6 @@ msgstr ""
 msgid "No dynamic_domain_set plugin in the current config; cannot add a domain rule here."
 msgstr ""
 
-msgid "No legacy UCI password was found."
-msgstr ""
 
 msgid "No matching cache entries"
 msgstr ""
@@ -1639,6 +1627,12 @@ msgid "Refresh"
 msgstr ""
 
 msgid "Refresh status"
+msgstr ""
+
+msgid "Refreshing..."
+msgstr ""
+
+msgid "Refreshing status..."
 msgstr ""
 
 msgid "Reload"

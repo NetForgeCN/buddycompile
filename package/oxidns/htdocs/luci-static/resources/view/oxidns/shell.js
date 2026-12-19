@@ -77,9 +77,23 @@ function statusText(status) {
 
 /* ---- brand bar -------------------------------------------------------- */
 
+/* The current shell instance owns the status nodes. paintStatus() must update
+ * the strip the user is actually looking at, not whichever element a global
+ * document.getElementById('ox-shell-metric-*') happens to find first. LuCI can
+ * keep a previous view's DOM around while a new one mounts, and both strips
+ * carry the same ids; repainting the stale one makes the Refresh button look
+ * dead. Keep per-instance node references instead. */
+var activeShell = null;
+
 function buildBrand(active) {
 	var current = workspaceByKey(active);
 	var title = current ? current.title : _('Console');
+	var pill = E('span', {
+		'id': 'ox-shell-status-pill',
+		'class': 'ox-shell-status-pill tone-bad',
+		'data-tone': 'bad'
+	}, _('Checking...'));
+	activeShell.pill = pill;
 
 	return E('div', { 'class': 'ox-shell-brand' }, [
 		E('a', {
@@ -97,11 +111,7 @@ function buildBrand(active) {
 		]),
 		E('div', { 'class': 'ox-shell-status' }, [
 			E('span', { 'class': 'ox-shell-status-label' }, _('Fleet health')),
-			E('span', {
-				'id': 'ox-shell-status-pill',
-				'class': 'ox-shell-status-pill tone-bad',
-				'data-tone': 'bad'
-			}, _('Checking...'))
+			pill
 		])
 	]);
 }
@@ -109,10 +119,13 @@ function buildBrand(active) {
 /* ---- global status strip --------------------------------------------- */
 
 function buildStatusStrip() {
-	function cell(id, label) {
+	var nodes = activeShell;
+	function cell(key, label) {
+		var value = E('span', { 'id': 'ox-shell-metric-' + key, 'class': 'ox-shell-metric-value' }, '\u2014');
+		nodes.cells[key] = value;
 		return E('div', { 'class': 'ox-shell-metric' }, [
 			E('span', { 'class': 'ox-shell-metric-label' }, label),
-			E('span', { 'id': id, 'class': 'ox-shell-metric-value' }, '\u2014')
+			value
 		]);
 	}
 
@@ -121,21 +134,26 @@ function buildStatusStrip() {
 		'type': 'button',
 		'class': 'btn cbi-button cbi-button-neutral ox-shell-refresh',
 		'title': _('Refresh status'),
-		'click': function() { refreshStatus(); }
+		'click': function() { return refreshStatus(); }
 	}, _('Refresh'));
+	nodes.refresh = refreshBtn;
 
 	return E('div', { 'class': 'ox-shell-strip' }, [
-		cell('ox-shell-metric-service', _('Service')),
-		cell('ox-shell-metric-core', _('Core')),
-		cell('ox-shell-metric-boot', _('Start on boot')),
-		cell('ox-shell-metric-webui', _('WebUI')),
+		cell('service', _('Service')),
+		cell('core', _('Core')),
+		cell('boot', _('Start on boot')),
+		cell('webui', _('WebUI')),
 		E('div', { 'class': 'ox-shell-metric ox-shell-metric-action' }, refreshBtn)
 	]);
 }
 
-function paintStatus(status) {
+function paintStatus(status, nodes) {
+	nodes = nodes || activeShell;
+	if (!nodes)
+		return;
+
 	var tone = statusTone(status);
-	var pill = document.getElementById('ox-shell-status-pill');
+	var pill = nodes.pill;
 	if (pill) {
 		pill.className = 'ox-shell-status-pill tone-' + tone;
 		pill.setAttribute('data-tone', tone);
@@ -145,39 +163,57 @@ function paintStatus(status) {
 	var boot = status && status.service_status && status.service_status.enabled;
 	var webui = status && status.webui && status.webui.installed;
 	var fields = {
-		'ox-shell-metric-service': serviceRunning(status) ? _('Running') : _('Stopped'),
-		'ox-shell-metric-core': coreInstalled(status) ? (coreVersion(status) || _('Installed')) : _('Not installed'),
-		'ox-shell-metric-boot': boot ? _('Yes') : _('No'),
-		'ox-shell-metric-webui': webui ? _('Installed') : _('Not installed')
+		'service': serviceRunning(status) ? _('Running') : _('Stopped'),
+		'core': coreInstalled(status) ? (coreVersion(status) || _('Installed')) : _('Not installed'),
+		'boot': boot ? _('Yes') : _('No'),
+		'webui': webui ? _('Installed') : _('Not installed')
 	};
 
-	Object.keys(fields).forEach(function(id) {
-		var node = document.getElementById(id);
+	Object.keys(fields).forEach(function(key) {
+		var node = nodes.cells && nodes.cells[key];
 		if (node)
-			node.textContent = fields[id];
+			node.textContent = fields[key];
 	});
 }
 
-var statusInFlight = null;
+function setRefreshBusy(busy, nodes) {
+	nodes = nodes || activeShell;
+	if (!nodes || !nodes.refresh)
+		return;
+	var btn = nodes.refresh;
+	btn.disabled = !!busy;
+	btn.classList.toggle('is-busy', !!busy);
+	btn.textContent = busy ? _('Refreshing...') : _('Refresh');
+	btn.title = busy ? _('Refreshing status...') : _('Refresh status');
+}
+
+function paintFailure(nodes) {
+	nodes = nodes || activeShell;
+	if (!nodes)
+		return;
+	paintStatus(null, nodes);
+}
 
 function refreshStatus() {
-	if (statusInFlight)
-		return statusInFlight;
-	statusInFlight = Promise.resolve(callStatus()).then(function(status) {
+	var nodes = activeShell;
+	if (!nodes)
+		return Promise.resolve();
+	/* One in-flight request per shell instance, so a stale view never blocks
+	 * the freshly mounted one (and vice versa). */
+	if (nodes.inFlight)
+		return nodes.inFlight;
+	setRefreshBusy(true, nodes);
+	nodes.inFlight = Promise.resolve(callStatus()).then(function(status) {
 		if (!status || status.ok === false)
 			throw status || {};
-		paintStatus(status);
+		paintStatus(status, nodes);
 	}).catch(function() {
-		var pill = document.getElementById('ox-shell-status-pill');
-		if (pill) {
-			pill.className = 'ox-shell-status-pill tone-bad';
-			pill.setAttribute('data-tone', 'bad');
-			pill.textContent = statusText(null);
-		}
+		paintFailure(nodes);
 	}).then(function() {
-		statusInFlight = null;
+		setRefreshBusy(false, nodes);
+		nodes.inFlight = null;
 	});
-	return statusInFlight;
+	return nodes.inFlight;
 }
 
 /* ---- footer ----------------------------------------------------------- */
@@ -196,11 +232,25 @@ function wrap(active, content) {
 	styles.inject();
 
 	var nodes = Array.isArray(content) ? content : [ content ];
+	/* Per-instance references to the status strip. paintStatus()/refreshStatus()
+	 * must update exactly the DOM this shell owns; a global getElementById()
+	 * can hit a previous view's stale strip when LuCI keeps both in the DOM. */
+	var statusNodes = { refresh: null, pill: null, cells: {}, inFlight: null };
+	/* Point the module-level fallback at this instance before building, so
+	 * buildBrand()/buildStatusStrip() register their nodes on this shell and
+	 * the public refreshStatus() API acts on the visible strip. */
+	activeShell = statusNodes;
 	/* Navigation lives in one place only: the LuCI side menu. The shell used
 	 * to render a second four-item workspace bar that duplicated those exact
 	 * routes; it is gone so there is a single, unambiguous navigation. */
 	var shell = E('div', { 'class': 'ox-shell' }, [
-		E('header', { 'class': 'ox-shell-top' }, [ buildBrand(active), buildStatusStrip() ]),
+		/* Use a div, not <header>: the LuCI theme styles every <header> as a
+		 * sticky, z-indexed navbar. A <header> here becomes a second sticky
+		 * bar that paints over the top navigation dropdown. */
+		E('div', { 'class': 'ox-shell-top' }, [
+			buildBrand(active),
+			buildStatusStrip()
+		]),
 		E('main', { 'class': 'ox-shell-main' }, nodes),
 		buildFooter()
 	]);

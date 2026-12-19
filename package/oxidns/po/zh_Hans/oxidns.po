@@ -193,8 +193,6 @@ msgstr "已有删除操作正在进行，请稍候"
 msgid "A new OxiDNS core release is available."
 msgstr "有新的 OxiDNS 内核版本可用。"
 
-msgid "A plaintext password is still stored in UCI. Migrate it to the credential file."
-msgstr "UCI 中仍存有明文密码。请迁移到凭据文件。"
 
 msgid "A proxy is currently configured. Enter a new value to replace it."
 msgstr "当前已配置代理。输入新值可替换现有代理。"
@@ -658,8 +656,6 @@ msgstr "凭据已配置"
 msgid "Credentials saved."
 msgstr "凭据已保存。"
 
-msgid "Credentials were written but the old UCI password remains."
-msgstr "凭据已写入，但 UCI 中仍保留旧密码。"
 
 msgid "Cumulative"
 msgstr "累计"
@@ -925,8 +921,6 @@ msgstr "安装 OxiDNS 内核失败。"
 msgid "Failed to install the uploaded core file."
 msgstr "安装上传的内核文件失败。"
 
-msgid "Failed to migrate credentials"
-msgstr "迁移凭据失败"
 
 msgid "Failed to read credentials"
 msgstr "读取凭据失败"
@@ -1229,11 +1223,7 @@ msgstr "指标数据加载失败"
 msgid "Metrics marked \"visible on overview\" can be viewed with context on the overview page."
 msgstr "带「总览可见」标记的指标可在概览中结合上下文查看。"
 
-msgid "Migrate UCI password"
-msgstr "迁移 UCI 密码"
 
-msgid "Migrated to the credential file."
-msgstr "已迁移到凭据文件。"
 
 msgid "Missing wanted answer"
 msgstr "应答缺目标记录"
@@ -1283,8 +1273,6 @@ msgstr "暂无数据"
 msgid "No dynamic_domain_set plugin in the current config; cannot add a domain rule here."
 msgstr "当前配置中没有 dynamic_domain_set 插件，无法一键添加域名规则。"
 
-msgid "No legacy UCI password was found."
-msgstr "未找到旧版 UCI 密码。"
 
 msgid "No matching cache entries"
 msgstr "没有匹配的缓存条目"
@@ -1642,6 +1630,12 @@ msgstr "刷新"
 
 msgid "Refresh status"
 msgstr "刷新状态"
+
+msgid "Refreshing..."
+msgstr "刷新中..."
+
+msgid "Refreshing status..."
+msgstr "正在刷新状态..."
 
 msgid "Reload"
 msgstr "重载"
