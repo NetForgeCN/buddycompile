@@ -352,18 +352,25 @@ var STYLES_CSS = [
 	'.oxidns-ui .oxidns-step-tag{color:var(--ox-oxy)}',
 	'.oxidns-ui .oxidns-step-outcome{margin-left:auto;color:var(--ox-mute)}',
 	/* ===== plugin runtime control ===== */
-	'.oxidns-ui .oxidns-plugins>.metric-panel{margin-bottom:12px}',
-	'.oxidns-ui .oxidns-cp-status{margin-bottom:12px}',
-	'.oxidns-ui .oxidns-cp-body{display:flex;flex-direction:column;gap:6px}',
-	'.oxidns-ui .oxidns-cp-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--ox-line)}',
+	'.oxidns-ui .oxidns-plugins{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;align-items:start}',
+	'.oxidns-ui .oxidns-cp-status{grid-column:1/-1;margin-bottom:0}',
+	'.oxidns-ui .oxidns-cp-panel{margin:0;display:flex;flex-direction:column}',
+	'.oxidns-ui .oxidns-cp-panel .metric-panel-title{padding-bottom:8px;border-bottom:1px solid var(--ox-line)}',
+	'.oxidns-ui .oxidns-cp-body{display:flex;flex-direction:column;gap:6px;flex:1}',
+	'.oxidns-ui .oxidns-cp-block{display:flex;flex-direction:column;gap:2px}',
+	'.oxidns-ui .oxidns-cp-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--ox-line)}',
 	'.oxidns-ui .oxidns-cp-row:last-child{border-bottom:0}',
-	'.oxidns-ui .oxidns-cp-name{font-family:var(--ox-mono);font-size:12px;flex:1 1 240px;word-break:break-all}',
-	'.oxidns-ui .oxidns-cp-meta{font-size:11px;color:var(--ox-faint);font-family:var(--ox-mono)}',
+	'.oxidns-ui .oxidns-cp-name{font-family:var(--ox-mono);font-size:12px;flex:1 1 200px;word-break:break-all;color:var(--ox-ink)}',
+	'.oxidns-ui .oxidns-cp-meta{font-size:11px;color:var(--ox-faint);font-family:var(--ox-mono);margin-left:auto}',
+	'.oxidns-ui .oxidns-cp-row .btn{flex:0 0 auto}',
 	'.oxidns-ui .oxidns-cp-actions{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}',
 	'.oxidns-ui .oxidns-cp-rule{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--ox-line);font-size:11.5px}',
+	'.oxidns-ui .oxidns-cp-explain{background:var(--ox-surface-2);border:1px solid var(--ox-line);border-radius:7px;padding:10px 12px;margin-bottom:8px;font-size:11.5px;line-height:1.7;color:var(--ox-mute);display:flex;flex-direction:column;gap:5px}',
+	'.oxidns-ui .oxidns-cp-explain-title{font-size:11px;font-weight:600;color:var(--ox-oxy);margin-top:2px}',
 	/* ===== responsive ===== */
 	'@media (max-width:900px){' +
 		'.oxidns-ui .metric-panels,.oxidns-ui .oxidns-cp__grid,.oxidns-ui .oxidns-link-grid{grid-template-columns:1fr}' +
+		'.oxidns-ui .oxidns-plugins{grid-template-columns:1fr}' +
 		'.oxidns-ui .region-splits{grid-template-columns:1fr}' +
 		'.oxidns-ui .oxidns-cp__fields{grid-template-columns:1fr}}',
 	'@media (max-width:600px){' +
