@@ -627,6 +627,16 @@ check('shell: no duplicate workspace navigation bar',
 check('metrics: overview lists the configured upstream', mNode.textContent.includes('223.5.5.5'));
 check('metrics: overview shows the cache hit rate table', mNode.textContent.includes('1,000 / 600 / 300'));
 check('metrics: cache sub-badge points to the domain list', mNode.textContent.includes('See domains'));
+// The Active clients table reads the recorder top_clients channel. It used to
+// read a non-existent data.top_clients key and render "No data" even though
+// the recorder returned client rows (the KPI card used the right key, masking
+// the mismatch). Assert the rendered table shows the recorded client.
+const activeClientsBox = Array.from(mNode.querySelectorAll('.oxidns-link-box'))
+	.find(b => /Active clients/.test(b.querySelector('.metric-panel-title')?.textContent || ''));
+check('metrics: Active clients table lists recorder clients, not "No data"',
+	!!activeClientsBox && /192\.168\.1\.20/.test(activeClientsBox.textContent) &&
+	!/No data/.test(activeClientsBox.textContent),
+	activeClientsBox && activeClientsBox.textContent);
 
 // Domains tab ("域名分析"): one analysis page with a segmented control —
 // stats / cache / records. The former standalone Records tab is now the
@@ -659,37 +669,43 @@ const statsAdv = analysisPanel() && analysisPanel().querySelector('details.ox-ad
 check('metrics: cache-only filters hidden in statistics view',
 	!!statsAdv && statsAdv.style.display === 'none', statsAdv && statsAdv.style.display);
 
-// Domain split markers: rows carry a "分流标记" column and expand on demand.
+// Query stats now opens the same detail drawer as cache entries. Rows are
+// not inline expanders; clicking one fetches a single representative record
+// on demand and shows its recorded execution path.
 check('metrics: stats column is labelled 分流标记',
 	/Routing marker/.test((analysisPanel() || document).textContent));
-const splitRow = analysisPanel() && Array.from(analysisPanel().querySelectorAll('tr.ox-split-row'))
+check('metrics: no inline split-expander rows remain',
+	!analysisPanel() || !analysisPanel().querySelector('tr.ox-split-row'));
+check('metrics: query-stats view has a range selector',
+	!!domainsPane()?.querySelector('.ox-analysis-range .ox-rangebar'));
+const statsRow = analysisPanel() && Array.from(analysisPanel().querySelectorAll('tr.oxidns-clickable'))
 	.find(tr => /baidu\.com/.test(tr.textContent));
-check('metrics: domain rows are expandable for split markers', !!splitRow);
-// Expanding one domain must load exactly one sample record detail, lazily.
+check('metrics: stats domain rows are clickable', !!statsRow);
 calls.length = 0;
-if (splitRow) splitRow.click();
-await sleep(150);
-const splitDetailCalls = calls.filter(c => c[0] === 'luci.oxidns' &&
-	(c[1] === 'recorder_record_detail' || c[1] === 'recorder_records'));
-check('metrics: expanding one domain fetches a single on-demand sample',
-	splitDetailCalls.length >= 1 && splitDetailCalls.length <= 2,
-	JSON.stringify(splitDetailCalls.map(c => c[1])));
-const splitReady = await waitFor(() => {
-	const cell = document.querySelector('#view tr.ox-split-detail-row .ox-split-detail');
-	return !!cell && /log_abroad_req|分流标记加载失败/.test(cell.textContent);
+if (statsRow) statsRow.click();
+const statsDetailReady = await waitFor(() => {
+	const m = modal();
+	return !!m && /Query details|查询详情/.test(m.textContent) &&
+		/log_abroad_req|load failed|加载失败/.test(m.textContent);
 }, 10000);
-check('metrics: split markers render inline after expanding a domain', splitReady === true);
-const splitCell = document.querySelector('#view tr.ox-split-detail-row .ox-split-detail');
-check('metrics: inline split path keeps the ordered routing stages',
-	!!splitCell && splitCell.textContent.indexOf('log_abroad_req') >= 0 &&
-	splitCell.textContent.indexOf('log_outbound2cn') > splitCell.textContent.indexOf('log_abroad_req'),
-	splitCell && splitCell.textContent.slice(0, 200));
-const splitBadge = splitCell && splitCell.querySelector('.route-badge');
-check('metrics: inline split title shows a category badge',
-	!!splitBadge && /Outbound-to-CN|Abroad request|CN request|Abroad cache|CN cache|Block|Security block|Local answer|Internal group|Unclassified/.test(splitBadge.textContent),
-	splitBadge && splitBadge.textContent);
-check('metrics: outbound-to-cn is the winning category badge',
-	!!splitBadge && splitBadge.textContent.includes('Outbound-to-CN'), splitBadge && splitBadge.textContent);
+check('metrics: clicking a stats domain opens the detail drawer', statsDetailReady === true);
+const statsDetailCalls = calls.filter(c => c[0] === 'luci.oxidns' &&
+	(c[1] === 'recorder_record_detail' || c[1] === 'recorder_records'));
+check('metrics: stats detail fetches one historical record on demand',
+	statsDetailCalls.length >= 1 && statsDetailCalls.length <= 2,
+	JSON.stringify(statsDetailCalls.map(c => c[1])));
+const statsDetail = statsDetailReady ? modal() : null;
+const statsDetailText = statsDetail ? statsDetail.textContent : '';
+const sAbroad = statsDetailText.indexOf('log_abroad_req');
+const sOutbound = statsDetailText.indexOf('log_outbound2cn');
+check('metrics: stats detail shows the recorded ordered routing path',
+	sAbroad >= 0 && sOutbound > sAbroad, statsDetailText.slice(0, 300));
+const statsBadge = statsDetail && statsDetail.querySelector('.route-badge');
+check('metrics: stats detail shows the winning category badge',
+	!!statsBadge && statsBadge.textContent.includes('Outbound-to-CN'),
+	statsBadge && statsBadge.textContent);
+ui.hideModal();
+await sleep(100);
 
 // Cache segment: a single cache_entries request, never a detail fan-out.
 calls.length = 0;
@@ -707,6 +723,10 @@ check('metrics: cache view is a single cache_entries request',
 	cacheCalls.length === 1 && cacheCalls[0][2].tag === 'cache_main' && cacheCalls[0][2].limit === 100,
 	JSON.stringify(cacheCalls.map(c => c[2])));
 check('metrics: cache view lists a cached name', (analysisPanel() || document).textContent.includes('baidu.com'));
+check('metrics: cache table has a freshness column',
+	/Freshness|新鲜度/.test((analysisPanel() || document).textContent));
+check('metrics: cache rows show a fresh/stale badge',
+	!!analysisPanel() && /Fresh|Stale|新鲜|陈旧/.test(analysisPanel().textContent));
 check('metrics: cache view never fans out record details',
 	!calls.some(c => c[0] === 'luci.oxidns' && c[1] === 'recorder_record_detail'));
 
