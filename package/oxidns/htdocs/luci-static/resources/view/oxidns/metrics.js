@@ -406,14 +406,20 @@ function rcodeOK(rcode) {
 }
 
 /* recorder_records declares a fixed positional parameter list:
- * ['limit','cursor','qname','qtype','rcode','status','qname_exact','client_ip'].
- * Always build it here: the 7th slot is the 'true'/'false' flag, never a
- * domain name, and an exact qname must carry its FQDN trailing dot. */
+ * ['limit','cursor','qname','qtype','rcode','status','qname_exact','client_ip']:
+ *   - qname       = case-insensitive substring match (LIKE %...%);
+ *   - qname_exact = byte-exact FQDN match (WHERE name_lc = ?).
+ * The core treats qname_exact as the NAME to match, NOT as a boolean flag.
+ * Sending qname=<fqdn>&qname_exact=true made the core filter `name_lc = 'true'`
+ * and silently return zero rows for every domain. For an exact lookup put the
+ * FQDN in the qname_exact slot and leave qname empty; use qname only for partial
+ * matches. Both forms carry the trailing dot convention used by the recorder. */
 function recordQueryParams(opts) {
 	opts = opts || {};
-	var q = opts.exact ? fqdn(opts.qname) : (opts.qname || '');
-	return [ opts.limit || 1, undefined, q, undefined, undefined, undefined,
-		opts.exact ? 'true' : undefined, opts.client || undefined ];
+	var partial = opts.exact ? '' : (opts.qname || '');
+	var exact = opts.exact ? fqdn(opts.qname) : '';
+	return [ opts.limit || 1, undefined, partial, undefined, undefined, undefined,
+		exact || undefined, opts.client || undefined ];
 }
 
 /* ── Query detail drawer (execution path) ───────────────────────────────────

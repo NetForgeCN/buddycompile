@@ -266,8 +266,44 @@ if [ -n "${LUCI_RES:-}" ] && command -v node >/dev/null 2>&1; then
 else
 	echo "skip luci-client-check (export LUCI_RES=... to run it against a real LuCI tree)"
 fi
+# Console Refresh regression: two shells are mounted (stale + visible) and the
+# visible strip must re-fetch and repaint. Guarded the same way as above.
+if [ -n "${LUCI_RES:-}" ] && command -v node >/dev/null 2>&1; then
+	rc=0
+	node scripts/shell-refresh-check.mjs || rc=$?
+	case "$rc" in
+		0) echo "ok   node scripts/shell-refresh-check.mjs" ;;
+		2) echo "SKIP shell-refresh-check: jsdom or LUCI_RES missing" >&2 ;;
+		*) echo "FAIL node scripts/shell-refresh-check.mjs" >&2; exit 1 ;;
+	esac
+else
+	echo "skip shell-refresh-check (export LUCI_RES=... to run it against a real LuCI tree)"
+fi
+# Visual regression (real browser): the status strip must not paint over the
+# navbar dropdown. Optional: needs puppeteer + a LuCI tree with a theme CSS.
+if [ -n "${LUCI_TREE:-}" ] && node -e "require('puppeteer')" >/dev/null 2>&1; then
+	rc=0
+	node scripts/visual-render-check.js . || rc=$?
+	case "$rc" in
+		0) echo "ok   node scripts/visual-render-check.js" ;;
+		2) echo "SKIP visual-render-check: browser/prereq missing" >&2 ;;
+		*) echo "FAIL node scripts/visual-render-check.js" >&2; exit 1 ;;
+	esac
+else
+	echo "skip visual-render-check (needs puppeteer + LUCI_TREE)"
+fi
+# Probe-detail dialogs are appended to document.body, outside the view root.
+# The backdrop must carry the .oxidns-ui scope class or every .oxidns-cp-modal__*
+# rule drops out and the two detail pages render as unstyled text.
+grep -q "'class': 'oxidns-ui oxidns-cp-modal-backdrop'" \
+	htdocs/luci-static/resources/view/oxidns/logs.js || \
+	{ echo "probe detail backdrop lost its .oxidns-ui scope" >&2; exit 1; }
 grep -q '"credentials_status"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
 grep -q '"credentials_set"' root/usr/share/rpcd/acl.d/luci-app-oxidns.json
+# The legacy "Migrate UCI password" flow is removed from both sides; keep it gone.
+if grep -rq --exclude='check.sh' 'credentials_migrate' root htdocs scripts po; then
+	echo "credentials_migrate RPC must stay removed (frontend + backend)" >&2; exit 1
+fi
 # [Upstream probe] keep parser, RPC, ACL and both UI entry points wired.
 grep -q 'config_upstreams' root/usr/libexec/rpcd/luci.oxidns
 grep -q ',"ttl":' root/usr/libexec/rpcd/luci.oxidns
@@ -2325,14 +2361,24 @@ for DONUT_CSS in '.oxidns-ui .metric-donut{' '.oxidns-ui .donut-track{' \
 		exit 1
 	}
 done
-# Design tokens and the scope function must be present.
-for TOKEN_CSS in '--ox-canvas:#0b1220' '--ox-oxy:#3dd9c4' '--ox-warm:#f6a45b' \
-	'--ox-mono:' 'function scope(node)' 'var STYLES_CSS = ['; do
+# Design tokens and the scope function must be present. Tokens now bind to
+# the active LuCI theme (var(--background-color-*)/var(--text-color-*)) instead
+# of a fixed dark palette, so OxiDNS pages follow the router theme.
+for TOKEN_CSS in '--ox-canvas:var(--background-color-high' \
+	'--ox-oxy:' '--ox-warm:' '--ox-mono:' \
+	'function scope(node)' 'var STYLES_CSS = ['; do
 	grep -qF -- "$TOKEN_CSS" "$STYLES" || {
 		echo "styles.js lost design-system token: $TOKEN_CSS" >&2
 		exit 1
 	}
 done
+# The opaque dark page canvas and the negative top margin are what used to
+# paint the shell banner over the sticky navbar dropdown. Neither may return.
+if grep -qF 'margin:-6px -8px 0' "$STYLES" || \
+   grep -qF 'background:var(--ox-canvas);border:1px solid var(--ox-line)' "$STYLES"; then
+	echo "styles.js regressed to the dark skin / overlapping shell banner" >&2
+	exit 1
+fi
 
 # Runtime plugin control + server-driven domains views (v1.8.1-perf).
 RPCD='root/usr/libexec/rpcd/luci.oxidns'
@@ -2404,6 +2450,16 @@ for CSS in '.oxidns-ui .ox-shell{' \
 	'.oxidns-ui .ox-shell-status-pill{' '.oxidns-ui .ox-shell-footer{'; do
 	grep -qF "$CSS" "$STYLES" || { echo "styles.js lost shell CSS: $CSS" >&2; exit 1; }
 done
+# [navbar overlap] LuCI themes style every <header> as a sticky, z-indexed
+# bar. The status strip must be a <div> pinned to position:static, otherwise
+# it becomes a second sticky layer that paints over the navbar dropdown menu.
+if grep -qF "E('header', { 'class': 'ox-shell-top' }" "$SHELL"; then
+	echo "shell.js status strip must be a div, not a sticky <header>" >&2
+	exit 1
+fi
+grep -qF '.oxidns-ui .ox-shell-top{position:static !important;z-index:auto !important;' "$STYLES" || {
+	echo "styles.js lost the non-sticky status strip rule" >&2; exit 1
+}
 node --check "$SHELL" || { echo "JS syntax error: $SHELL" >&2; exit 1; }
 
 # [high] metrics_query_build must percent-encode each byte. The previous
