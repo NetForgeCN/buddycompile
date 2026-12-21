@@ -27,7 +27,7 @@
 #   * CONFIG_KERNEL_DEBUG_INFO_BTF=y is deliberate: dae's eBPF programs are
 #     CO-RE and need the kernel's BTF (`/sys/kernel/btf/vmlinux`).
 #
-# Adapted for OpenWrt 25.12.6 / x86/64 generic.
+# Adapted for OpenWrt 25.12.7 / x86/64 generic.
 
 CONFIG_TARGET_x86=y
 CONFIG_TARGET_x86_64=y

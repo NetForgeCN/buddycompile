@@ -21,7 +21,7 @@ package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@e19f137d257b6598be6696d886c96
 # Dir name must stay luci-app-pulse so luci.mk emits the right package.
 package/luci-app-pulse <- self-hosted (w9315273/luci-app-pulse lineage, formerly via NetForgeCN/openwrt-suite)
 
-# daeuniverse is NOT vendored as source. Only its official 25.12.6 x86_64
+# daeuniverse is NOT vendored as source. Only its official 25.12.7 x86_64
 # release packages are repacked, with hashes in pins/daeuniverse.mk (refreshed
 # by pin-daeuniverse.py). The commit below is a historical provenance note,
 # NOT a live pin -- no script reads or updates it; the authoritative pin is
@@ -29,8 +29,9 @@ package/luci-app-pulse <- self-hosted (w9315273/luci-app-pulse lineage, formerly
 package/daeuniverse <- QiuSimons/luci-app-daeuniverse@d42df6ac519078b08901ec15191c27dc406071b6 (master, release assets only; historical)
 
 # airplay2 is NOT vendored as source. Only the prebuilt 25.12.6 x86_64
-# release apks are repacked, with hashes in pins/airplay2.mk (refreshed by
-# pin-airplay2.py from the NetForgeCN/luci-app-airplay2 v* release). The branch
-# below is provenance only -- no script reads it; the authoritative pin is
-# pins/airplay2.mk.
+# release apks are repacked (the upstream declares them valid for 25.12.x and
+# publishes no 25.12.7-specific assets), with hashes in pins/airplay2.mk
+# (refreshed by pin-airplay2.py from the NetForgeCN/luci-app-airplay2 v* release).
+# The branch below is provenance only -- no script reads it; the authoritative
+# pin is pins/airplay2.mk.
 package/airplay2 <- NetForgeCN/luci-app-airplay2@e1c0aba (openwrt-25.12, release assets only; historical)

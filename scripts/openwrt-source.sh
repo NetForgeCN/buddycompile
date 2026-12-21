@@ -6,7 +6,7 @@
 # The only supported way to obtain sources: build.yml and 02-sources.sh both
 # call it, so CI and the build machine compile the same commit. The tag is
 # cloned (include/version.mk runs `git describe --tags`, and a release tag
-# there is what makes a release image say "v25.12.6" instead of a bare sha),
+# there is what makes a release image say "v25.12.7" instead of a bare sha),
 # then HEAD is compared with pins/openwrt.mk. A re-tagged or force-pushed
 # release fails here instead of quietly building unreviewed sources.
 #

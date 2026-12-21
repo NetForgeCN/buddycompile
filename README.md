@@ -1,13 +1,13 @@
 # buddycompile
 
-OpenWrt **v25.12.6** / x86_64 可复现固件编译库。官方源码树 + 本库的包与固定 pin，不是 OpenWrt fork，也不带内核补丁大礼包。支持本地编译和 GitHub Actions 在线编译。
+OpenWrt **v25.12.7** / x86_64 可复现固件编译库。官方源码树 + 本库的包与固定 pin，不是 OpenWrt fork，也不带内核补丁大礼包。支持本地编译和 GitHub Actions 在线编译。
 
 ## 功能模块
 
 | 模块 | 提供的包 | 来源与构建方式 |
 | --- | --- | --- |
-| daeuniverse | `luci-app-daeuniverse`、`honk`、`dae`、`luci-i18n-daeuniverse-zh-cn` | 官方 25.12.6 x86_64 apk 原样重打包，payload 与上游逐字节一致 |
-| airplay2 | `airplay2`、`nqptp`、`luci-app-airplay2`、`luci-i18n-airplay2-zh-cn` | `NetForgeCN/luci-app-airplay2` release 的 25.12.6 x86_64 apk 原样重打包；自带 nqptp 1.2.9（smi11） |
+| daeuniverse | `luci-app-daeuniverse`、`honk`、`dae`、`luci-i18n-daeuniverse-zh-cn` | 官方 25.12.7 x86_64 apk 原样重打包，payload 与上游逐字节一致 |
+| airplay2 | `airplay2`、`nqptp`、`luci-app-airplay2`、`luci-i18n-airplay2-zh-cn` | `NetForgeCN/luci-app-airplay2` release 的 25.12.6 x86_64 apk 原样重打包（上游声明适用 25.12.x；目前无 25.12.7 专属资产）；自带 nqptp 1.2.9（smi11） |
 | oxidns | `luci-app-oxidns`、`oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | geodata | `v2ray-geoip`、`v2ray-geosite`、`v2ray-geosite-ir` | `NetForgeCN/v2ray-rules-dat` 固定 tag + SHA-256 |
 | lucky | `luci-app-lucky`、`lucky` | 官网静态二进制，hash 固定 |
@@ -37,6 +37,21 @@ sh scripts/build.sh --update ../openwrt 8
 ```
 
 在线编译：把配置放到 `configs/user.config` 并 push，Actions 跑 **Build x86_64 firmware**，产物在 artifact `buddycompile-x86_64-firmware`（保留 30 天）。`configs/user.config.example` 不会被 CI 使用。
+
+### 升级编译设备上的 OpenWrt 版本（如 v25.12.6 → v25.12.7）
+
+**只 `git pull` 不够**：它只更新本库（pin、包、vendor），不会切换已有的 `../openwrt` 源码树。`openwrt-source.sh` 发现旧树 HEAD 不是新 pin 的 commit 会直接报错；`build.sh --update` 也因此不能用来跨版本升级。正确做法（在本库目录执行）：
+
+```sh
+git pull --ff-only
+cp ../openwrt/.config ./openwrt-prev.config            # 1. 备份包选择
+mv ../openwrt ../openwrt-25.12.6                       # 2. 挪走旧树，保留以便回滚
+sh scripts/build.sh --stage sources ../openwrt          # 3. clone v25.12.7 + 校验 pin + 注入包
+sh scripts/build.sh --stage config ../openwrt from ./openwrt-prev.config  # 4. 导入配置
+sh scripts/build.sh --stage build ../openwrt 8          # 5. 编译
+```
+
+新树编译成功后再删 `../openwrt-25.12.6`。第 3 步会重新拉 feeds，旧树里的 vendor apk 已由新 pin 的 `vendor/` 覆盖到 `dl/`；配置导入后 `make defconfig` 会按新包集补齐依赖并逐条打印改动。CI 每次从空 tree 构建，不受旧树问题影响。
 
 产物：`../openwrt/bin/targets/x86/64/`，其中 `openwrt-x86-64-generic-squashfs-combined-efi.img.gz` 是主镜像，另有 `kernel.bin`、`rootfs.tar.gz`、`sha256sums` 等；单个 apk 在 `<openwrt>/bin/packages/x86_64/<feed>/`。
 

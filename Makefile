@@ -15,6 +15,7 @@ test:
 	sh scripts/test-release-assets.sh
 	sh scripts/test-openwrt-pin.sh
 	sh scripts/test-sync-restore.sh
+	sh scripts/test-source-pin-guard.sh
 	sh scripts/test-cp-shim.sh
 	sh scripts/test-defconfig-noise.sh
 	sh scripts/test-config-restore.sh
