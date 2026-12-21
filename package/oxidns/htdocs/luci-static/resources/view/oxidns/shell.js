@@ -7,106 +7,55 @@
  * The old shell carried a brand bar + global status strip (service/core/boot/
  * WebUI) that polled luci.oxidns.status. That row was removed: status belongs
  * to the Runtime/Overview page, where it is rendered by the view itself with
- * richer information. Every view keeps its native LuCI page heading; wrap()
- * only injects the data-visualisation stylesheet, scopes the content under
- * .oxidns-ui so the CSS cannot leak into the surrounding theme, and renders a
- * single top-level navigation strip.
+ * richer information. wrap() injects the data-visualisation stylesheet, scopes
+ * the content under .oxidns-ui so the CSS cannot leak into the surrounding
+ * theme, and renders the mockup-aligned page heading.
  *
- * Navigation model (two distinct layers, do not conflate):
+ * Navigation stays two-layer, matching LuCI's native habit:
  *   1. Framework layer - the LuCI theme's top menu + the side menu built from
- *      menu.d. Owned by the theme; views cannot and must not replace it.
- *   2. Plugin layer - the top horizontal tab strip injected here. It is the
- *      primary in-page entry to the six OxiDNS modules and links to the
- *      existing views (with a #hash to land on the right in-page tab).
+ *      menu.d (Runtime / Metrics / Diagnostics / Configuration). Owned by the
+ *      theme; views cannot and must not replace it.
+ *   2. View layer - the in-page tabs built by tabs.js (Overview / Domains /
+ *      Plugins / All Metrics, etc.).
  *
- * The strip deliberately does NOT add a second left sidebar: that would
- * duplicate the framework's own side menu and eat the narrow content width of
- * router management UIs. It follows the same cbi-tabmenu idiom as tabs.js.
- *
- * Every existing view, tab, RPC, UCI key, ACL and warm-keeper behaviour is
- * left untouched; this module only adds presentation-level navigation.
+ * `active` selects the page heading (title + description) from PAGE_META so
+ * every view presents the same .ox-page-head block defined in the approved
+ * high-fidelity mockups. It is presentation-only: no RPC, UCI, ACL or logic
+ * is touched.
  */
 
-/* Plugin-layer top navigation. Each href targets a real view; the optional
- * #fragment lands on the existing in-page tab that owns that function. Cache
- * entries live in metrics' Domains tab; fixed/dynamic prewarm lives in the
- * config view's Prewarm tab. No new pages or RPCs are introduced. */
-var TOPNAV = [
-	{ key: 'overview',    label: '总览',        href: 'overview' },
-	{ key: 'analytics',   label: '查询与统计',  href: 'metrics' },
-	{ key: 'cache',       label: '缓存管理',    href: 'metrics#domains' },
-	{ key: 'warming',     label: '域名预热',    href: 'config#prewarm' },
-	{ key: 'diagnostics', label: '诊断与日志',  href: 'logs' },
-	{ key: 'system',      label: '系统与配置',  href: 'config' }
-];
+/* Page heading copy, aligned with docs/ui-mockup/ (title + one-line brief).
+ * Text is passed through _() so themes/translations can override it. */
+var PAGE_META = {
+	overview:     [ '总览', '一屏掌握 OxiDNS 的运行健康度：核心与服务状态、关键指标、预热与缓存概况、上游健康与最近异常。' ],
+	metrics:      [ '查询概览', '关键指标、查询趋势与流量构成。数据来自查询记录与内核 Prometheus 指标，口径见各卡片脚注。' ],
+	logs:         [ '诊断与日志', '上游探测、查询执行路径与实时日志，用于定位解析异常。' ],
+	config:       [ '配置管理', 'YAML 配置编辑、DNS 劫持、API 凭据与内核管理。' ],
+	core:         [ '内核管理', '安装、在线更新、修复与卸载 OxiDNS 内核，含 SHA256 校验。' ],
+	data:         [ '数据管理', 'Geo 数据与运行时数据文件的状态管理。' ],
+	settings:     [ '系统设置', '内核仓库、运行路径、代理与 API 凭据等低频系统设置。' ],
+	hijack:       [ 'DNS 劫持', '将指定网络的 DNS 查询劫持到 OxiDNS 处理。' ],
+	prewarm:      [ '域名预热', '固定域名清单与动态热域名发现（Warm Keeper）两套独立机制。' ]
+};
 
-/* Map the current view (+ in-page hash) to one of the six modules so exactly
- * one top tab is highlighted. The active key passed to wrap() is the view id
- * ('overview' | 'metrics' | 'logs' | 'config'); the hash is the tab id that
- * tabs.js maintains. */
-function moduleFor(active) {
-	var hash = (window.location.hash || '').replace(/^#/, '');
-	switch (active) {
-	case 'overview':
-		return 'overview';
-	case 'metrics':
-		return (hash === 'domains' || hash === 'records') ? 'cache' : 'analytics';
-	case 'logs':
-		return 'diagnostics';
-	case 'config':
-		return (hash === 'prewarm') ? 'warming' : 'system';
-	default:
-		return 'overview';
-	}
+function t(s) {
+	return (typeof _ === 'function') ? _(s) : s;
 }
 
-/* In-page tab switches update the hash without reloading the view, so refresh
- * the top-tab highlight on hashchange. Bind once per document. */
-var hashBound = false;
-function bindHashHighlight() {
-	if (hashBound)
-		return;
-	hashBound = true;
-	window.addEventListener('hashchange', function() {
-		var main = document.querySelector('.ox-shell-main[data-active]');
-		var nav = document.querySelector('.ox-topnav');
-		if (!main || !nav)
-			return;
-		var cur = moduleFor(main.getAttribute('data-active'));
-		Array.prototype.forEach.call(nav.querySelectorAll('.ox-topnav-link'), function(a) {
-			a.classList.toggle('active', a.getAttribute('data-key') === cur);
-		});
-	});
-}
-
-function buildTopNav(active) {
-	var cur = moduleFor(active);
-	var links = TOPNAV.map(function(n) {
-		return E('a', {
-			'href': L.url('admin/services/oxidns/' + n.href),
-			'class': 'ox-topnav-link' + (n.key === cur ? ' active' : ''),
-			'data-key': n.key
-		}, n.label);
-	});
-	bindHashHighlight();
-	return E('nav', {
-		'class': 'ox-topnav',
-		'role': 'navigation',
-		'aria-label': 'OxiDNS'
-	}, links);
+function buildPageHead(active) {
+	var meta = PAGE_META[active] || PAGE_META.overview;
+	return E('div', { 'class': 'ox-page-head' }, [
+		E('h1', {}, t(meta[0])),
+		E('p', {}, t(meta[1]))
+	]);
 }
 
 function wrap(active, content) {
 	styles.inject();
 	var nodes = Array.isArray(content) ? content : [ content ];
-	/* LuCI's E()/DOM.create() only consumes arguments[2] as the child node(s):
-	 * any fourth argument is silently dropped. Group nav + main into a single
-	 * array so both survive, otherwise the main content (and every metric
-	 * card) disappears from the rendered view. */
-	var shell = E('div', { 'class': 'ox-shell' }, [
-		buildTopNav(active),
-		E('main', { 'class': 'ox-shell-main', 'data-active': active }, nodes)
-	]);
+	var shell = E('div', { 'class': 'ox-shell' },
+		E('main', { 'class': 'ox-shell-main' },
+			[ buildPageHead(active) ].concat(nodes)));
 	return styles.scope(shell);
 }
 
