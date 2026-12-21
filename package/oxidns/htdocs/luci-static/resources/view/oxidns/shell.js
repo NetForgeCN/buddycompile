@@ -99,9 +99,14 @@ function buildTopNav(active) {
 function wrap(active, content) {
 	styles.inject();
 	var nodes = Array.isArray(content) ? content : [ content ];
-	var shell = E('div', { 'class': 'ox-shell' },
+	/* LuCI's E()/DOM.create() only consumes arguments[2] as the child node(s):
+	 * any fourth argument is silently dropped. Group nav + main into a single
+	 * array so both survive, otherwise the main content (and every metric
+	 * card) disappears from the rendered view. */
+	var shell = E('div', { 'class': 'ox-shell' }, [
 		buildTopNav(active),
-		E('main', { 'class': 'ox-shell-main', 'data-active': active }, nodes));
+		E('main', { 'class': 'ox-shell-main', 'data-active': active }, nodes)
+	]);
 	return styles.scope(shell);
 }
 
