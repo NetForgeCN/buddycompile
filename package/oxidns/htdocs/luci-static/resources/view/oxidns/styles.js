@@ -50,6 +50,24 @@ var STYLES_CSS = [
 	'.oxidns-ui .ox-shell{margin:0;position:static !important;z-index:auto !important}',
 	'.oxidns-ui .ox-shell-main{min-width:0}',
 
+	/* ===== plugin-layer top navigation (horizontal tabs) =====
+	 * In-flow (never sticky/fixed): cannot paint over the theme's sticky
+	 * navbar or its dropdowns. Colours bind to the active LuCI theme tokens.
+	 * Horizontally scrollable on narrow screens so all six modules stay
+	 * reachable without a drawer/second sidebar. */
+	'.oxidns-ui .ox-topnav{display:flex;align-items:stretch;gap:2px;overflow-x:auto;' +
+		'border-bottom:1px solid var(--ox-line);margin:0 0 16px;padding:0;' +
+		'scrollbar-width:none;-ms-overflow-style:none}',
+	'.oxidns-ui .ox-topnav::-webkit-scrollbar{display:none}',
+	'.oxidns-ui .ox-topnav-link{flex:0 0 auto;display:inline-flex;align-items:center;' +
+		'padding:9px 15px;font-size:13px;line-height:1.4;white-space:nowrap;' +
+		'color:var(--ox-mute);text-decoration:none;border-bottom:2px solid transparent;' +
+		'margin-bottom:-1px;cursor:pointer}',
+	'.oxidns-ui .ox-topnav-link:hover{color:var(--ox-ink);background:rgba(61,217,196,.06)}',
+	'.oxidns-ui .ox-topnav-link:focus-visible{outline:2px solid var(--ox-oxy);outline-offset:-2px}',
+	'.oxidns-ui .ox-topnav-link.active{color:var(--ox-oxy);font-weight:600;' +
+		'border-bottom-color:var(--ox-oxy)}',
+
 	/* ===== tab bar, headings and cbi-section are LuCI-native =====
 	 * No overrides here: tabs, titles and section panels render exactly as the
 	 * active router theme defines them (see cascade.css). */
