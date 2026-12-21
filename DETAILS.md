@@ -2,7 +2,7 @@
 
 这是 buddycompile 的**完整技术文档**。只想看「这个库能做什么、怎么快速编出固件」，请读精简入口 [README.md](README.md)。
 
-OpenWrt 25.12.6 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带内核补丁大礼包：官方源码树 + 本库的包与固定 pin，组成一套可复现的固件。支持 GitHub Actions 在线编译和本地编译。
+OpenWrt 25.12.7 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带内核补丁大礼包：官方源码树 + 本库的包与固定 pin，组成一套可复现的固件。支持 GitHub Actions 在线编译和本地编译。
 
 **先看目录**
 
@@ -30,8 +30,8 @@ OpenWrt 25.12.6 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 | 组 | 包 | 构建方式 |
 | --- | --- | --- |
 | nexttrace | `luci-app-open_nexttrace`, `open-nexttrace-core` | 前端原样打包；核心用上游预编译 ELF，hash 固定 |
-| daeuniverse | `luci-app-daeuniverse`, `honk`, `dae`, `luci-i18n-daeuniverse-zh-cn` | 只重打包官方 25.12.6 x86_64 apk；解包后不打本地补丁，payload 与上游逐字节一致 |
-| airplay2 | `airplay2`, `nqptp`, `luci-app-airplay2`, `luci-i18n-airplay2-zh-cn` | 只重打包 `NetForgeCN/luci-app-airplay2` release 的 25.12.6 x86_64 apk；自带 nqptp 1.2.9（smi11），运行依赖（alsa/ffmpeg 等）由官方 feed 解析；payload 与上游逐字节一致 |
+| daeuniverse | `luci-app-daeuniverse`, `honk`, `dae`, `luci-i18n-daeuniverse-zh-cn` | 只重打包官方 25.12.7 x86_64 apk；解包后不打本地补丁，payload 与上游逐字节一致 |
+| airplay2 | `airplay2`, `nqptp`, `luci-app-airplay2`, `luci-i18n-airplay2-zh-cn` | 只重打包 `NetForgeCN/luci-app-airplay2` release 的 25.12.6 x86_64 apk（上游声明适用 25.12.x，目前无 25.12.7 专属资产）；自带 nqptp 1.2.9（smi11），运行依赖（alsa/ffmpeg 等）由官方 feed 解析；payload 与上游逐字节一致 |
 | oxidns | `luci-app-oxidns`, `oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | lucky | `luci-app-lucky`, `lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
@@ -53,6 +53,8 @@ OpenWrt 25.12.6 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 **下载字节一律固定 hash**：`pins/` 给二进制固定 tag + SHA-256，防供应链重传；源码已入库的包靠 `manifest/upstream.lock` 的固定 commit。区分两个阶段：**刷新阶段**（每日 `pin.yml` / 手动 pin 脚本）访问上游 API 查最新；**构建阶段**从 `dl/` 或已入库快照取字节，不查 `latest`。注意部分 vendored 包**运行时**（在路由器上）有自己的更新逻辑，不受本库 pins 约束。
 
 **OpenWrt 源码按 commit 固定**：`pins/openwrt.mk` 记录 `OPENWRT_TAG` 与 `OPENWRT_COMMIT`，CI 和本地（`02-sources.sh`）都只经 `scripts/openwrt-source.sh` 取源码：clone 该 tag，再比对 `HEAD` 与 pin 的 commit，不一致就硬失败。上游“同 tag 重发”时构建会停下，而不是悄悄编译另一份源码。
+
+**升级 OpenWrt 版本时编译设备必须换源码树**：`build.sh --update` / `sync.sh` 只 `git pull` 本库并重新注入包，**不会**切换已经存在的 `../openwrt` 源码树；`openwrt-source.sh` 对 HEAD 不匹配的旧树直接报错（见其「不是 pin 的那个提交」）。因此从 v25.12.6 升到 v25.12.7 时，先备份 `.config`，把旧树移到一旁（例如 `mv ../openwrt ../openwrt-25.12.6`），再跑 `sh scripts/build.sh --stage sources ../openwrt` 让它 clone 新 tag 并校验 commit，最后用 `sh scripts/build.sh --stage config ../openwrt from <备份的.config>` 导入配置并编译。不要只 `git pull` 后直接 `--update`：那会用旧的 25.12.6 源码树编出「自称 v25.12.7」的固件。CI 每次从空 tree 构建，不受此问题影响。
 
 **可复现构建**：`SOURCE_DATE_EPOCH` 取本库当前提交时间、`GZIP=-n` 去掉归档里的时间戳与文件名，所以同一提交重复构建的镜像字节一致。`04-build.sh` 与 CI 共用 `scripts/lib-repro.sh`（CI 经 `scripts/repro-env.sh` 写进 `$GITHUB_ENV`）。复验旧镜像时显式传 `SOURCE_DATE_EPOCH=<当时的提交时间>`。
 

@@ -20,7 +20,8 @@ define Package/airplay2
 endef
 
 define Package/airplay2/description
-  Shairport Sync from the prebuilt 25.12.6 apk. Needs kmod-sound-core (and
+  Shairport Sync from the prebuilt 25.12.6 apk (upstream targets 25.12.x; no
+  25.12.7-specific asset published). Needs kmod-sound-core (and
   kmod-usb-audio for USB sound cards) selected in the kernel config.
 endef
 

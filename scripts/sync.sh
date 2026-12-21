@@ -24,6 +24,26 @@ KIT_DIR=$(cd "$KIT_DIR" && pwd)
 _all_t0=$(now_epoch)
 echo "sync: 同步本库到源码树（本库=$KIT_DIR 源码树=${OWRT_DIR}）"
 
+# 0. Cross-version guard. `git pull` updates THIS kit only; it never moves an
+#    existing OpenWrt tree to a new tag. Without this check a 25.12.6 tree
+#    would be silently rebuilt with 25.12.7 pins/vendor, producing an image
+#    whose version still comes from the old tree. Fail with the upgrade steps
+#    instead. Only applies when both sides exist (unit tests use fake kits).
+if [ -d "$OWRT_DIR/.git" ] && [ -f "$KIT_DIR/pins/openwrt.mk" ]; then
+	_want=$(sed -n 's/^OPENWRT_COMMIT:=//p' "$KIT_DIR/pins/openwrt.mk" | tail -n 1)
+	_have=$(git -C "$OWRT_DIR" rev-parse HEAD 2>/dev/null || echo "")
+	if [ -n "$_want" ] && [ "$_have" != "$_want" ]; then
+		cat >&2 <<EOF
+sync: 源码树 HEAD=${_have:-未知} 与本库 pin=${_want} 不一致
+sync: git pull 只更新本库，不会切换已有 OpenWrt 源码树。跨版本升级请按 README
+      「升级编译设备上的 OpenWrt 版本」：备份 .config → 移走旧树 → --stage sources
+      → --stage config from <备份> → 编译；不要直接 --update。
+EOF
+		exit 1
+	fi
+	echo "sync: 源码树版本与 pin 一致（${_want}）"
+fi
+
 # 1. Pull the latest kit code (skip if not a git checkout or no remote).
 #    Do NOT let a bare `git pull` decide the branch: a fresh checkout on the
 #    build machine often has no upstream tracking configured, and `git pull`

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Vendor the four prebuilt airplay2 25.12.6 x86_64 apk artifacts from the
+"""Vendor the four prebuilt airplay2 apk artifacts from the
 NetForgeCN/luci-app-airplay2 release into this repository and pin them by SHA-256.
+The current upstream release is built with SDK 25.12.6 and declares support for
+OpenWrt 25.12.x; no 25.12.7-specific assets are published (checked 2026-12-21).
 
 Everything here mirrors pin-daeuniverse.py on purpose: GitHub release assets
 are MUTABLE (an upstream can delete and re-upload a file under the same name),
@@ -33,11 +35,13 @@ OUTS = (ROOT / "pins" / "airplay2.mk", ROOT / "package" / "airplay2" / "pins.mk"
 UA = {"User-Agent": "buddycompile-pin/1.0", "Accept": "application/vnd.github+json"}
 MAX = 64 * 1024 * 1024
 
-# Every asset ends in "-openwrt-25.12.6.apk" so a single suffix describes the
+# Every current asset ends in "-openwrt-25.12.6.apk" (built with SDK 25.12.6,
+# declared valid for the 25.12.x branch) so a single suffix describes the
 # target release. Arch-specific cores carry the x86_64 marker (the only arch
 # this kit builds); LuCI frontends are arch-independent. The i18n name is fixed
 # by the upstream CI (no version stamp) so two arch builds cannot produce two
-# different files.
+# different files. When upstream publishes 25.12.7-specific assets, bump both
+# the regexes here and pins/airplay2.mk via `python3 scripts/pin-airplay2.py`.
 PATTERNS = {
     "LUCI": re.compile(r"^luci-app-airplay2-([0-9]+(?:\.[0-9]+)*)-r[0-9]+-openwrt-25\.12\.6\.apk$"),
     "I18N": re.compile(r"^luci-i18n-airplay2-zh-cn-openwrt-25\.12\.6\.apk$"),

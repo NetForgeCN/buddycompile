@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vendor the four official QiuSimons/luci-app-daeuniverse 25.12.6 x86_64
+"""Vendor the four official QiuSimons/luci-app-daeuniverse 25.12.7 x86_64
 apk artifacts into this repository and pin them by SHA-256.
 
 Why vendor instead of pinning the upstream release URL:
@@ -43,10 +43,10 @@ OUTS = (ROOT / "pins" / "daeuniverse.mk", ROOT / "package" / "daeuniverse" / "pi
 UA = {"User-Agent": "buddycompile-pin/1.0", "Accept": "application/vnd.github+json"}
 MAX = 64 * 1024 * 1024
 PATTERNS = {
-    "LUCI": re.compile(r"^luci-app-daeuniverse-(.+)-openwrt-25\.12\.6\.apk$"),
-    "I18N": re.compile(r"^luci-i18n-daeuniverse-zh-cn-(.+)-openwrt-25\.12\.6\.apk$"),
-    "HONK": re.compile(r"^honk-(\d{4}\.\d{2}\.\d{2})\.([0-9a-f]+)-r(\d+)-x86_64-openwrt-25\.12\.6\.apk$"),
-    "DAE": re.compile(r"^dae-(\d{4}\.\d{2}\.\d{2})\.([0-9a-f]+)-r(\d+)-x86_64-openwrt-25\.12\.6\.apk$"),
+    "LUCI": re.compile(r"^luci-app-daeuniverse-(.+)-openwrt-25\.12\.7\.apk$"),
+    "I18N": re.compile(r"^luci-i18n-daeuniverse-zh-cn-(.+)-openwrt-25\.12\.7\.apk$"),
+    "HONK": re.compile(r"^honk-(\d{4}\.\d{2}\.\d{2})\.([0-9a-f]+)-r(\d+)-x86_64-openwrt-25\.12\.7\.apk$"),
+    "DAE": re.compile(r"^dae-(\d{4}\.\d{2}\.\d{2})\.([0-9a-f]+)-r(\d+)-x86_64-openwrt-25\.12\.7\.apk$"),
 }
 
 

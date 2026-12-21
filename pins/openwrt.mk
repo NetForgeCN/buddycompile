@@ -9,5 +9,5 @@
 # To bump: pick the release, then
 #   git ls-remote https://github.com/openwrt/openwrt 'refs/tags/vX.Y.Z^{}'
 # and put the peeled commit (the one ending in ^{}) here.
-OPENWRT_TAG:=v25.12.6
-OPENWRT_COMMIT:=64900e756efa667774214f9c6b17c113222e01f7
+OPENWRT_TAG:=v25.12.7
+OPENWRT_COMMIT:=9b2171e9c4934faed2e074f9075c26686b55b505

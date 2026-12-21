@@ -2,17 +2,17 @@
 # Binaries are vendored in vendor/daeuniverse/ (immutable git objects).
 # prepare.sh copies them into OpenWrt's dl/ so builds never hit the
 # mutable upstream release. DAEU_UPSTREAM_* is provenance only.
-DAEU_TAG:=daeuniverse_2.0.1-r1_honk_2026.12.18_91bf447_dae_2026.12.18_dd083f8
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r1_honk_2026.12.18_91bf447_dae_2026.12.18_dd083f8/
-DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r1-openwrt-25.12.6.apk
+DAEU_TAG:=daeuniverse_2.0.1-r1_honk_2026.12.20_319adcd_dae_2026.12.18_dd083f8
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r1_honk_2026.12.20_319adcd_dae_2026.12.18_dd083f8/
+DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r1-openwrt-25.12.7.apk
 DAEU_VERSION_LUCI:=2.0.1
-DAEU_HASH_LUCI:=d8e02af318b98d7dcdd9d5d4c060e394fe28452174e7b58c32f149d5d00d3974
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.353.19508.13f83dc-openwrt-25.12.6.apk
-DAEU_VERSION_I18N:=26.353.19508
-DAEU_HASH_I18N:=3b1560eacd728b628f413e5ebfca4f20adbbf5e13dd44ed7e7daf042a42b3f7e
-DAEU_ASSET_HONK:=honk-2026.12.18.91bf447-r1-x86_64-openwrt-25.12.6.apk
-DAEU_VERSION_HONK:=2026.12.18
-DAEU_HASH_HONK:=2134dbd98ae230b352d276a677f76c3ca08e7db4863cf4eed606de8349a70d59
-DAEU_ASSET_DAE:=dae-2026.12.18.dd083f8-r1-x86_64-openwrt-25.12.6.apk
+DAEU_HASH_LUCI:=67c53a86eb5daedb24c585cf8ea23667b8bc8c687b9cd396c2ef635ceec221a3
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.354.53567.b7736b0-openwrt-25.12.7.apk
+DAEU_VERSION_I18N:=26.354.53567
+DAEU_HASH_I18N:=4618c2aa3a8d8cb13dfa8f6ced6f07bbe5e8489d854dda3efac1a2b4e5ab9dcb
+DAEU_ASSET_HONK:=honk-2026.12.20.319adcd-r1-x86_64-openwrt-25.12.7.apk
+DAEU_VERSION_HONK:=2026.12.20
+DAEU_HASH_HONK:=4c1e13a8254e478f4208c5d05f45f5f9a2e13131d1038af87006cd149e9d857a
+DAEU_ASSET_DAE:=dae-2026.12.18.dd083f8-r1-x86_64-openwrt-25.12.7.apk
 DAEU_VERSION_DAE:=2026.12.18
-DAEU_HASH_DAE:=fd33a0416d04868fb91eb5bb23db9377aea1f233e186ac4b1aa3775a848df10c
+DAEU_HASH_DAE:=ebc293446dba266058a8442a7ef99f0e9b8efe2cb64e6ef11a74a939041ced3b

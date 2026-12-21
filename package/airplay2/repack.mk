@@ -1,4 +1,6 @@
 # Shared logic for repacking the prebuilt airplay2 25.12.6 x86_64 apk artifacts.
+# Upstream declares these 25.12.6-built apks valid for the whole 25.12.x
+# branch; no 25.12.7-specific asset has been published as of 2026-12-21.
 # No upstream source is compiled: apk-tools (built by OpenWrt for the host)
 # only reads the ADB container and copies its payload into the firmware.
 # The payload is byte-identical to what the upstream SDK produced.

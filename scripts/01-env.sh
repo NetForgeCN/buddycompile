@@ -11,7 +11,7 @@ echo "[1/4] 准备编译环境（安装/校验宿主编译依赖）"
 # Host dependencies -- deliberately short (owner's decision, 2026-12-03).
 #
 # This kit never compiles honk or dae: both are re-packed from the official
-# openwrt-25.12.6 x86_64 apks QiuSimons publishes, so upstream's build-time
+# openwrt-25.12.7 x86_64 apks QiuSimons publishes, so upstream's build-time
 # requirements do not apply to this machine at all:
 #
 #   honk-core : Rust, zig, bpf-linker, cargo-zigbuild, clang, llvm, file

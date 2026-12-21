@@ -329,6 +329,8 @@ check "apk package mtimes are normalised and the patch stays idempotent (test-ap
   "sh scripts/test-apk-mtime.sh"
 check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
   "sh scripts/test-sync-restore.sh"
+check "sync.sh refuses a stale OpenWrt tree across version bumps (test-source-pin-guard.sh)" \
+  "sh scripts/test-source-pin-guard.sh"
 check "03-config.sh restores .config when defconfig dies (test-config-restore.sh)" \
   "sh scripts/test-config-restore.sh"
 # The image installs geoip/geosite from the pinned rule release; OxiDNS's
