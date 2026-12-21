@@ -2609,3 +2609,12 @@ msgstr "记录器采样"
 
 msgid "Lookup count"
 msgstr "查询次数"
+
+msgid "(combined)"
+msgstr "（合计）"
+
+msgid "Abroad caches (combined)"
+msgstr "国外缓存（合计）"
+
+msgid "Prewarm pool: long stale window, rebuilt daily"
+msgstr "预热专区：长陈旧窗口，每日全量重建"

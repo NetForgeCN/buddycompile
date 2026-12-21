@@ -28,11 +28,11 @@
     }
   },
   "geoip": {
-    "tag": "202612192331",
+    "tag": "202612210129",
     "sha256": "ccffaf79d3d76e0474ebdf5c9abc33cd6912f68a22898abddf32c8c063f0eeef"
   },
   "geosite": {
-    "tag": "202612192331",
-    "sha256": "e4f2ac8bb0d86da86ce0b396397cf9ce2a7a179ffcef256bd92facffb57115e7"
+    "tag": "202612210129",
+    "sha256": "378e6284b839e1daf57399642afc42c57ee1a223d21de26a74d9db7a5a3a8f12"
   }
 }
