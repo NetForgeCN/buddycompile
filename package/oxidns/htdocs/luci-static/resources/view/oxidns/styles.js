@@ -155,6 +155,9 @@ var STYLES_CSS = [
 	'.oxidns-ui .ox-ratio-panels{margin-top:12px}',
 	'.oxidns-ui .ox-cache-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap}',
 	'.oxidns-ui .ox-cache-card .metric-table{flex:1 1 190px}',
+	/* Prewarm pool: same card layout, a subtle amber edge marks it as the
+	 * long-stale daily-rebuilt slice rather than a normal cache instance. */
+	'.oxidns-ui .ox-warm-card{border-left:3px solid var(--ox-warm);padding-left:8px}',
 	'.oxidns-ui .ox-trend-pick>select{max-width:220px;margin-bottom:6px}',
 	'.oxidns-ui .oxidns-custom-range{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:10px}',
 	'.oxidns-ui .oxidns-custom-range .metric-note{color:#b94a48}',

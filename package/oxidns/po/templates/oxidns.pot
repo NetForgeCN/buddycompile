@@ -2607,3 +2607,12 @@ msgstr ""
 
 msgid "Lookup count"
 msgstr ""
+
+msgid "(combined)"
+msgstr ""
+
+msgid "Abroad caches (combined)"
+msgstr ""
+
+msgid "Prewarm pool: long stale window, rebuilt daily"
+msgstr ""
