@@ -1,0 +1,20 @@
+/* Container chrome for the vendored Ace editor; Ace themes supply colours. */
+.oxidns-ace-host {
+	border: 1px solid #d8dee4;
+	border-radius: 6px;
+	overflow: hidden;
+	font-family: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo,
+	             "DejaVu Sans Mono", "Liberation Mono",
+	             "Sarasa Mono SC", "Sarasa Term SC", "Noto Sans Mono CJK SC",
+	             "Source Han Mono SC", monospace;
+}
+
+.oxidns-ace-host.oxidns-ace-dark {
+	border-color: #30363d;
+}
+
+/* Match the rest of the LuCI form controls when the textarea fallback is used. */
+.oxidns-ace-fallback {
+	font-family: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+	font-size: 12.5px;
+}

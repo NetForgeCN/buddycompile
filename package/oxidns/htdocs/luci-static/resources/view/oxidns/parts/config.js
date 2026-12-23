@@ -261,7 +261,7 @@ function configTextarea(content) {
 		cmeditor.detach(textarea);
 	});
 
-	/* CodeMirror 挂载失败时保留普通 textarea；卸载视图时由上面的 cleanup 断开观察器 */
+	/* Ace 挂载失败时保留普通 textarea；卸载视图时由上面的 cleanup 断开观察器 */
 	cmeditor.load().then(function(ok) {
 		if (ok && isAttached(textarea))
 			cmeditor.defer(textarea, { mode: 'text/x-yaml' });
