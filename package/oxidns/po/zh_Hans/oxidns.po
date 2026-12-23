@@ -2588,3 +2588,6 @@ msgstr "累计拦截（不计入窗口占比）"
 
 msgid "Press Enter in any field to run."
 msgstr "在任意输入框按回车即可开始探测。"
+
+msgid "Press Ctrl+F in the editor to search the entire YAML file; Ctrl+H for find and replace."
+msgstr "在编辑器内按 Ctrl+F 全文查找 YAML；按 Ctrl+H 查找并替换。"

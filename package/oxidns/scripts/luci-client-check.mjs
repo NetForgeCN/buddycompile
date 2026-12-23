@@ -701,6 +701,33 @@ check('metrics: curated KPI cards keep the task-first order',
 	coreLabels[0] === 'Query total' && coreLabels[1] === 'Cache hit' &&
 	coreLabels[3] === 'Total blocked' && coreLabels[4] === 'Failure rate',
 	JSON.stringify(coreLabels));
+// Overview cards used to mix several skins (9px/8px radii, drop shadows,
+// coloured left edge bars on KPI cards only, a surface-2 background on region
+// splits). All card-like elements must now resolve to one flat LuCI-native
+// surface: theme background, 1px border, 4px radius, no custom shadow.
+const CARD_SELS = [ '.metric-card', '.metric-panel', '.ox-statusbar',
+	'.ox-details', '.region-split', '.oxidns-link-box' ];
+const cardStyles = CARD_SELS.map(s => {
+	const el = mNode.querySelector(s);
+	return el ? window.getComputedStyle(el) : null;
+});
+const surfaceSig = s => [ s.borderTopWidth, s.borderTopStyle, s.borderRadius,
+	s.boxShadow, s.backgroundColor ].join('|');
+const cardSigs = cardStyles.filter(Boolean).map(surfaceSig);
+const detailsHead = mNode.querySelector('.ox-details-head');
+const detailsBody = mNode.querySelector('.ox-details-body');
+check('metrics: overview cards share one LuCI-native card surface',
+	cardStyles.every(Boolean) && cardSigs.every(v => v === cardSigs[0]) &&
+	/^1px\|solid\|4px\|none\|/.test(cardSigs[0]) &&
+	!!detailsHead && !!detailsBody &&
+	detailsHead.style.padding === '' && detailsBody.style.padding === '' &&
+	window.getComputedStyle(detailsHead).paddingTop === '14px' &&
+	window.getComputedStyle(detailsBody).paddingTop === '14px',
+	cardSigs.join(' ; '));
+const oxStyles = document.getElementById('oxidns-view-styles')?.textContent || '';
+check('metrics: card stylesheet drops custom shadows and coloured edge stripes',
+	!!oxStyles && !/\.metric-card:before/.test(oxStyles) &&
+	!/box-shadow:var\(--ox-shadow\)/.test(oxStyles));
 // Upstream and cache were merged into the Overview tab. No separate tabs.
 check('metrics: upstream/cache/health are not standalone tabs',
 	!Array.from(document.querySelectorAll('#view li[data-tab] a'))
@@ -1260,13 +1287,29 @@ check('config: vendored Ace mounts in YAML mode with crossorigin scripts',
 	!!aceHost && aceHost.classList.contains('oxidns-ace-host') &&
 	cfgTa.style.display === 'none' &&
 	aceEd?.session?.getMode()?.$id === 'ace/mode/yaml' &&
-	[ 'ace.js', 'mode-yaml.js', 'theme-clouds.js', 'theme-clouds_midnight.js' ]
+	[ 'ace.js', 'mode-yaml.js', 'theme-clouds.js', 'theme-clouds_midnight.js', 'ext-searchbox.js' ]
 		.every(f => aceScripts.includes(f)),
 	`host=${aceHost?.className} mode=${aceEd?.session?.getMode()?.$id} scripts=${aceScripts.join(',')}`);
 check('config: Ace YAML worker URL is versioned',
 	!!window.ace?.config?.moduleUrl('ace/mode/yaml_worker', 'worker')?.includes('worker-yaml.js?v='),
 	window.ace?.config?.moduleUrl('ace/mode/yaml_worker', 'worker'));
+check('config: Ace full-document search box is mounted for Ctrl+F / Ctrl+H',
+	!!aceEd?._oxidnsSearchBox && typeof window.ace?.require === 'function' &&
+	!!window.ace.require('ace/ext/searchbox'),
+	`searchBox=${!!aceEd?._oxidnsSearchBox} ext=${typeof window.ace?.require === 'function' ? !!window.ace.require('ace/ext/searchbox') : false}`);
 if (aceEd) {
+	const lines = aceEd.getValue().split('\n');
+	const tailNeedle = (lines[lines.length - 3] || '').trim();
+	aceEd.moveCursorTo(0, 0);
+	aceEd.clearSelection();
+	aceEd.renderer.scrollToRow(0);
+	const found = tailNeedle ? aceEd.find(tailNeedle, { wrap: true, skipCurrent: false }) : null;
+	check('config: Ace finds text outside the visible viewport',
+		!!found && found.start.row >= Math.floor(lines.length / 2),
+		`rows=${lines.length} needle=${JSON.stringify(tailNeedle)} found=${JSON.stringify(found)}`);
+	aceEd.clearSelection();
+	aceEd.moveCursorTo(0, 0);
+
 	aceEd.session.insert({ row: 0, column: 0 }, '# edited\n');
 	check('config: Ace edits sync back to textarea', cfgTa.value.startsWith('# edited\n'),
 		JSON.stringify(cfgTa.value.slice(0, 30)));

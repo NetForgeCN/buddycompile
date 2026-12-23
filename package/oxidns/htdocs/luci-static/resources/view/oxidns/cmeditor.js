@@ -2,8 +2,9 @@
 'require baseclass';
 
 /*
- * Ace Editor 包装器：把普通 <textarea> 换成带行号、折叠、查找替换、自动缩进
- * 与 YAML 语法诊断的编辑器。
+ * Ace Editor 包装器：把普通 <textarea> 换成带行号、折叠、全文查找替换、自动缩进
+ * 与 YAML 语法诊断的编辑器。Ctrl+F / Ctrl+H 由 ace/ext/searchbox 接管，检索整份
+ * YAML 文档，而不是浏览器原生查找只能覆盖 Ace 虚拟视口已渲染的行。
  *
  * 使用 ace-builds 1.45.2 的 src-min-noconflict 预构建产物随包分发（零构建链、
  * 无外网/CDN 依赖），YAML worker 基于完整 YAML 解析器给出行列级语法错误标注。
@@ -28,19 +29,20 @@ function assetBase() {
 }
 
 /* 资源版本：改动 oxidns-ace.css 或随包脚本时递增。manifest.json 保存同一版本与 sha384。 */
-var ASSET_VERSION = '20261223a';
+var ASSET_VERSION = '20261223b';
 
 var STYLES = [ 'oxidns-ace.css' ];
-/* 顺序加载：ace.js 定义全局 ace 与模块系统，后续模式/主题模块依赖它 */
-var SCRIPTS = [ 'ace.js', 'mode-yaml.js', 'theme-clouds.js', 'theme-clouds_midnight.js' ];
+/* 顺序加载：ace.js 定义全局 ace 与模块系统，后续模式/主题/搜索扩展依赖它 */
+var SCRIPTS = [ 'ace.js', 'mode-yaml.js', 'theme-clouds.js', 'theme-clouds_midnight.js', 'ext-searchbox.js' ];
 
 /* 本地计算得到的 sha384；SRI 校验失败时 onerror 会短路并退回 textarea */
 var INTEGRITY = {
-	'oxidns-ace.css': 'sha384-X1lDBTIPhsN1Ia96LK73+45OfIa/vTs//HfSVGSPKMhzgutpN/tjaTqakd1ehq/P',
+	'oxidns-ace.css': 'sha384-NcZqVYVtKVKxJC9tZr26rh+zEW45mRXxdUjvzoCu2c7aDz10Xwi1W/fW027dEFjW',
 	'ace.js': 'sha384-yFIVH+Hs0mSBfPOms35Mea9z4rgsTORbiDmp261RcsdCJO5UporcOo/Owq7SqrZ8',
 	'mode-yaml.js': 'sha384-Dr6jnWfrx6qwjpo3tseuLd1WiQwOEa29k2J5swt4sXFlEXJDCLAvC4ilOIdOjI75',
 	'theme-clouds.js': 'sha384-dsiRq/0XczOHvKNVeDLHN/0oe6uorVrTk7a/V1bYhpnBu1oYzreSUaryWtVB8zq/',
-	'theme-clouds_midnight.js': 'sha384-ryb4/vEIyubBx8R3tuigESU4tPB9B8/3RqiVwHDrNywl+p1/deQeRUigi4m9weRs'
+	'theme-clouds_midnight.js': 'sha384-ryb4/vEIyubBx8R3tuigESU4tPB9B8/3RqiVwHDrNywl+p1/deQeRUigi4m9weRs',
+	'ext-searchbox.js': 'sha384-LRJtdX7s/2zXGXuVjTTV2HRBTxhSnH1RSz7octXy7QHaXSlmCvRe2esC66Ox4l8o'
 };
 
 var THEME_LIGHT = 'ace/theme/clouds';
@@ -331,6 +333,16 @@ return baseclass.extend({
 		editor.session.setMode('ace/mode/yaml');
 		editor.setValue(String(textarea.value === null || textarea.value === undefined ? '' : textarea.value), -1);
 
+		/* 挂载 Ace 全文搜索栏并接管 Ctrl+F / Ctrl+H：搜索范围是整份 YAML
+		   文档（editor.getValue()），不受虚拟视口当前可见行限制。 */
+		try {
+			if (typeof ace.require === 'function') {
+				var searchExt = ace.require('ace/ext/searchbox');
+				if (searchExt && typeof searchExt.SearchBox === 'function')
+					editor._oxidnsSearchBox = new searchExt.SearchBox(editor, false);
+			}
+		} catch (e) {}
+
 		editor._oxidnsThemeWatch = watchTheme(editor, textarea.parentElement || document.body);
 
 		/* change -> 回写 textarea + 派发 input，既有逻辑零改动 */
@@ -356,6 +368,8 @@ return baseclass.extend({
 		if (editor) {
 			if (editor._oxidnsThemeWatch)
 				disposeThemeWatch(editor._oxidnsThemeWatch);
+
+			editor._oxidnsSearchBox = null;
 
 			try {
 				if (typeof editor.destroy === 'function')

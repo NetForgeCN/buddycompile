@@ -179,7 +179,7 @@ grep -q 'view.oxidns.cmeditor' htdocs/luci-static/resources/view/oxidns/parts/co
 grep -q 'cmeditor.defer' htdocs/luci-static/resources/view/oxidns/parts/config.js
 test -s htdocs/luci-static/resources/view/oxidns/cmeditor.js
 ACE_DIR=htdocs/luci-static/resources/oxidns-ace
-for _ace_f in ace.js mode-yaml.js worker-yaml.js theme-clouds.js theme-clouds_midnight.js oxidns-ace.css LICENSE manifest.json; do
+for _ace_f in ace.js mode-yaml.js worker-yaml.js theme-clouds.js theme-clouds_midnight.js ext-searchbox.js oxidns-ace.css LICENSE manifest.json; do
 	test -s "$ACE_DIR/$_ace_f" || { echo "missing vendored Ace asset: $_ace_f" >&2; exit 1; }
 done
 unset _ace_f
@@ -201,6 +201,9 @@ for name, value in m['files'].items():
 	actual = base64.b64encode(hashlib.sha384(open(d + '/' + name, 'rb').read()).digest()).decode()
 	assert actual == hash_b64, name
 PY
+grep -q "'ext-searchbox.js'" htdocs/luci-static/resources/view/oxidns/cmeditor.js
+grep -q "'ace/ext/searchbox'" htdocs/luci-static/resources/view/oxidns/cmeditor.js
+grep -q 'new searchExt.SearchBox(editor' htdocs/luci-static/resources/view/oxidns/cmeditor.js
 
 # [WebUI credentials] The root-only file is the ONLY source. UCI holds no
 # password at all. Both callers of `oxidns check/start` must export the
