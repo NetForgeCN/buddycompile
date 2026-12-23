@@ -2,17 +2,17 @@
 # Binaries are vendored in vendor/daeuniverse/ (immutable git objects).
 # prepare.sh copies them into OpenWrt's dl/ so builds never hit the
 # mutable upstream release. DAEU_UPSTREAM_* is provenance only.
-DAEU_TAG:=daeuniverse_2.0.1-r1_honk_2026.12.22_706d4d9_dae_2026.12.18_dd083f8
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r1_honk_2026.12.22_706d4d9_dae_2026.12.18_dd083f8/
+DAEU_TAG:=daeuniverse_2.0.1-r1_honk_2026.12.23_c8fe93f_dae_2026.12.18_dd083f8
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r1_honk_2026.12.23_c8fe93f_dae_2026.12.18_dd083f8/
 DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r1-openwrt-25.12.7.apk
 DAEU_VERSION_LUCI:=2.0.1
-DAEU_HASH_LUCI:=37090e4749b57249e34ea74a2d2172841680054618c8f1ba08132ab331db88f9
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.356.35572.c95f071-openwrt-25.12.7.apk
-DAEU_VERSION_I18N:=26.356.35572
-DAEU_HASH_I18N:=c03a0b72efefa169736fe31a3e3e74ca7c374aaa2ecbe3a9793b355fcdee9be8
-DAEU_ASSET_HONK:=honk-2026.12.22.706d4d9-r1-x86_64-openwrt-25.12.7.apk
-DAEU_VERSION_HONK:=2026.12.22
-DAEU_HASH_HONK:=93fc9bde8ff7a9dd090c8d7f401d80ea86bccee2cfe5572d596046b824ef097d
+DAEU_HASH_LUCI:=ddc235e8809350929f15b5ff8c553db67b7b7d06c780db88e58150136815061f
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.357.22357.e256c58-openwrt-25.12.7.apk
+DAEU_VERSION_I18N:=26.357.22357
+DAEU_HASH_I18N:=2c2e2a76e3ab512aa42438ec4b3af1d712147dd797d922999a8d3ce493cacdf0
+DAEU_ASSET_HONK:=honk-2026.12.23.c8fe93f-r1-x86_64-openwrt-25.12.7.apk
+DAEU_VERSION_HONK:=2026.12.23
+DAEU_HASH_HONK:=bc3878687bc6228b5dcfa42e953a22db2b6a40d45e6f87a446a26d9da6eda3c3
 DAEU_ASSET_DAE:=dae-2026.12.18.dd083f8-r1-x86_64-openwrt-25.12.7.apk
 DAEU_VERSION_DAE:=2026.12.18
-DAEU_HASH_DAE:=293b1614b61e42afee9eff43d9a380652912fa6add4273a7569d4eaba77b13c0
+DAEU_HASH_DAE:=9aa4afdd9b04267d566f5edf59b9355487dd9f9b28239b2cc02863080c7331f9

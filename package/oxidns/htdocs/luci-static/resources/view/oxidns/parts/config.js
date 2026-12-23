@@ -517,7 +517,8 @@ return baseclass.extend({
 				E('li', {}, _('Validate checks the editor content without writing to the device.')),
 				E('li', {}, _('Save writes config.yaml only; the running core keeps its current configuration.')),
 				E('li', {}, _('Save & Restart writes the file and applies it, reloading the core in place when possible.')),
-				E('li', {}, _('Reload from device replaces the editor content with the file on the device.'))
+				E('li', {}, _('Reload from device replaces the editor content with the file on the device.')),
+				E('li', {}, _('Press Ctrl+F in the editor to search the entire YAML file; Ctrl+H for find and replace.'))
 			]),
 			E('div', {
 				'class': 'cbi-button-row',

@@ -2586,3 +2586,6 @@ msgstr ""
 
 msgid "Press Enter in any field to run."
 msgstr ""
+
+msgid "Press Ctrl+F in the editor to search the entire YAML file; Ctrl+H for find and replace."
+msgstr ""

@@ -30,6 +30,25 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.3.9] - 2026-12-23
+
+### Changed
+
+- UI: unified every card-like surface in the Metrics overview (KPI cards,
+  observation cards, status strip, chart panels, region splits, link boxes,
+  details box and form sections) onto a single LuCI-native flat surface —
+  theme background, 1px theme border, 4px radius, 14px/16px padding, no custom
+  drop shadows or coloured edge stripes. Badges and segmented controls follow
+  the same theme-bound tokens, including LuCI dark mode.
+
+### Fixed
+
+- YAML editor: vendored `ace/ext/searchbox.js` so `Ctrl+F` / `Ctrl+H` search
+  and replace the entire YAML document instead of falling back to the browser's
+  native find, which could only match Ace's currently rendered viewport lines.
+  Added dark-theme search bar styling, an editor hint, SRI/manifest hashes and
+  regression assertions.
+
 ## [0.3.8] - 2026-12-23
 
 ### Changed
