@@ -55,7 +55,6 @@ var retryCount = 0;
 var progressState = { generation: 0, timer: null, failures: 0 };
 var progressSession = null;
 var progressPaused = false;
-var activeOperation = null;
 
 function isAttached(node) {
 	return !!(node && document.body && typeof document.body.contains === 'function' && document.body.contains(node));
@@ -571,7 +570,6 @@ function runCoreAction(label, desc, args, timeout) {
 			cancelReject({ code: 'operation_cancelled' });
 	});
 	var progress = startCoreProgressPolling(nodes.log);
-	activeOperation = progress.token;
 
 	var cancelPromise = new Promise(function(resolve, reject) {
 		cancelReject = reject;
@@ -614,10 +612,6 @@ function runCoreAction(label, desc, args, timeout) {
 			setCoreProgressFinished(nodes, _('Core operation failed'), renderCoreError(errorResult));
 			return false;
 		});
-	}).then(function(ok) {
-		if (activeOperation === progress.token)
-			activeOperation = null;
-		return ok;
 	});
 }
 
@@ -826,7 +820,7 @@ return baseclass.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Actions')),
 				E('div', { 'class': 'cbi-section-descr' },
-					_('LuCI can download the official OxiDNS release archive, install an uploaded .tar.gz archive or single oxidns binary, check for new releases and update the core in place.')),
+					_('LuCI can download the official OxiDNS release archive, install an uploaded .tar.gz archive or single oxidns binary matching the firmware pin, check for new releases and update the core in place.')),
 				E('div', {
 					'id': 'oxidns-core-actions',
 					'class': 'cbi-button-row oxidns-button-row'
