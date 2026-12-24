@@ -30,6 +30,12 @@ var callSettingsSave = rpc.declare({
 	expect: {}
 });
 
+var callServiceRestart = rpc.declare({
+	object: 'luci.oxidns',
+	method: 'service_restart',
+	expect: {}
+});
+
 var callCredentialsStatus = rpc.declare({
 	object: 'luci.oxidns',
 	method: 'credentials_status',
@@ -39,13 +45,7 @@ var callCredentialsStatus = rpc.declare({
 var callCredentialsGenerate = rpc.declare({
 	object: 'luci.oxidns',
 	method: 'credentials_generate',
-	expect: {}
-});
-
-var callCredentialsSet = rpc.declare({
-	object: 'luci.oxidns',
-	method: 'credentials_set',
-	params: ['username', 'password'],
+	params: ['apply'],
 	expect: {}
 });
 
@@ -70,6 +70,9 @@ var BACKEND_ERRORS = {
 	invalid_persist_core: _('The persistent storage setting is invalid.'),
 	invalid_allow_core_upload: _('The core upload setting is invalid.'),
 	settings_save_failed: _('Failed to save settings.'),
+	core_not_installed: _('Install the OxiDNS core before restarting the service.'),
+	service_unavailable: _('The OxiDNS init script is not available.'),
+	service_failed: _('Failed to restart the OxiDNS service.'),
 	invalid_credentials: _('The username or password does not meet the requirements.'),
 	credentials_write_failed: _('Failed to write the credential file.'),
 	credentials_rotate_failed: _('Failed to rotate the WebUI credentials.'),
@@ -97,26 +100,47 @@ function readOnlyValue(value) {
 	}, value || '');
 }
 
+/* Single copy path for every credential dialog. Router admin pages are usually
+ * plain HTTP, where navigator.clipboard is unavailable or rejects; fall back to
+ * execCommand('copy') and report the REAL outcome so the UI never claims
+ * success (or failure) without trying both paths. */
 function copyText(value) {
-	if (navigator.clipboard && navigator.clipboard.writeText)
-		return navigator.clipboard.writeText(value || '');
+	var text = value || '';
+	function legacyCopy() {
+		var input = document.createElement('textarea');
+		input.value = text;
+		input.setAttribute('readonly', 'readonly');
+		input.style.position = 'fixed';
+		input.style.top = '0';
+		input.style.left = '-9999px';
+		input.style.opacity = '0';
+		document.body.appendChild(input);
+		var ok = false;
+		try {
+			input.focus();
+			input.select();
+			if (typeof input.setSelectionRange === 'function')
+				input.setSelectionRange(0, text.length);
+			ok = !!(document.execCommand && document.execCommand('copy'));
+		}
+		catch (e) {
+			ok = false;
+		}
+		document.body.removeChild(input);
+		return ok;
+	}
+	if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function')
+		return Promise.resolve(navigator.clipboard.writeText(text)).then(
+			function() { return true; },
+			function() { return legacyCopy(); }
+		);
+	return Promise.resolve(legacyCopy());
+}
 
-	/* 路由器管理页通常是 HTTP，Clipboard API 不可用，退回 execCommand。 */
-	var input = document.createElement('textarea');
-	input.value = value || '';
-	input.setAttribute('readonly', 'readonly');
-	input.style.position = 'fixed';
-	input.style.opacity = '0';
-	document.body.appendChild(input);
-	input.select();
-	try {
-		document.execCommand('copy');
-	}
-	catch (e) {
-		/* 浏览器禁用复制时静默失败：值本身仍可选中手抄。 */
-	}
-	document.body.removeChild(input);
-	return Promise.resolve();
+function reportCopyResult(ok) {
+	var status = document.getElementById('oxidns-credentials-copy-status');
+	if (status)
+		status.textContent = ok ? _('Copied to clipboard.') : _('Copy failed; select the values manually.');
 }
 
 function copyValueButton(value) {
@@ -127,7 +151,7 @@ function copyValueButton(value) {
 		'aria-label': _('Copy'),
 		'click': function(ev) {
 			ev.preventDefault();
-			copyText(value);
+			copyText(value).then(reportCopyResult);
 		}
 	}, _('Copy'));
 }
@@ -328,7 +352,15 @@ function saveSettings() {
 			setStatus(backendMessage(result, _('Failed to save settings')), true);
 			return;
 		}
-		setStatus(_('Settings saved.'), false);
+		/* UCI-only writes do not change the running procd instance. Show a
+		 * restart action whenever runtime-sensitive values changed. */
+		var needsRestart = result.restart_required === true;
+		var applyBtn = document.getElementById('oxidns-settings-restart');
+		if (applyBtn)
+			applyBtn.style.display = needsRestart ? 'inline-block' : 'none';
+		setStatus(needsRestart
+			? _('Settings saved. Restart OxiDNS to apply the changed config path, working directory or log setting.')
+			: _('Settings saved.'), false);
 		var logSyslog = document.getElementById('oxidns-setting-log-syslog');
 		if (logSyslog)
 			logSyslog.checked = result.log_syslog !== false;
@@ -358,6 +390,24 @@ function saveSettings() {
 	}).catch(function(err) {
 		modal.hide();
 		setStatus(backendMessage(err, _('Failed to save settings')), true);
+	});
+}
+
+function restartSettings() {
+	modal.busy(_('OxiDNS'), _('Restarting OxiDNS...'));
+	return Promise.resolve(callServiceRestart()).then(function(result) {
+		modal.hide();
+		if (!result || result.ok === false) {
+			setStatus(backendMessage(result, _('Failed to restart the OxiDNS service.')), true);
+			return;
+		}
+		var applyBtn = document.getElementById('oxidns-settings-restart');
+		if (applyBtn)
+			applyBtn.style.display = 'none';
+		setStatus(_('OxiDNS restarted; the new settings are now active.'), false);
+	}).catch(function(err) {
+		modal.hide();
+		setStatus(backendMessage(err, _('Failed to restart the OxiDNS service.')), true);
 	});
 }
 
@@ -411,86 +461,55 @@ function setCredentialStatus(message, danger) {
 	node.className = danger ? 'alert-message error' : 'alert-message info';
 }
 
-function showCredentialModal(title, content, options) {
-	modal.show(title, content, options);
+/* One read-only credential dialog shared by Generate, Rotate and View. The
+ * values are plain text (selectable by hand), each has its own Copy button,
+ * and "Copy credentials" copies both as username\npassword through the same
+ * copyText() fallback chain. */
+function showCredentialsDialog(title, intro, username, password, options) {
+	var user = username || '';
+	var pass = password || '';
+	modal.show(title, [
+		E('p', {}, intro),
+		row(_('Username'), readOnlyRow(user)),
+		row(_('Password'), readOnlyRow(pass)),
+		E('div', {
+			'id': 'oxidns-credentials-copy-status',
+			'role': 'status',
+			'aria-live': 'polite',
+			'class': 'cbi-section-descr'
+		}),
+		E('div', { 'class': 'cbi-button-row' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-neutral',
+				'click': function(ev) { ev.preventDefault(); modal.hide(); }
+			}, _('Close')),
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-neutral',
+				'click': function(ev) {
+					ev.preventDefault();
+					copyText(user + '\n' + pass).then(reportCopyResult);
+				}
+			}, _('Copy credentials'))
+		])
+	], options);
 }
 
 function generateCredentials() {
-	return Promise.resolve(callCredentialsGenerate()).then(function(result) {
+	/* apply=true issues and activates the pair in one atomic backend step:
+	 * no preview/save two-step flow, so a copy failure can never strand the
+	 * operator without active credentials. */
+	return Promise.resolve(callCredentialsGenerate(true)).then(function(result) {
 		if (!result || result.ok === false) {
 			setCredentialStatus(backendMessage(result, _('Could not generate credentials.')), true);
 			return;
 		}
-		var savedOk = false;
-		showCredentialModal(_('Save these credentials now'), [
-			E('p', {}, _('They are shown once. Copy them before closing this dialog.')),
-			row(_('Username'), E('input', {
-				'id': 'oxidns-generated-user',
-				'class': 'cbi-input-text',
-				'value': result.username || ''
-			})),
-			row(_('Password'), passwordField(E('input', {
-				'id': 'oxidns-generated-password',
-				'class': 'cbi-input-text',
-				'value': result.password || ''
-			}))),
-			E('div', { 'id': 'oxidns-generated-copy-status', 'role': 'status', 'aria-live': 'polite', 'class': 'cbi-section-descr' }),
-			E('div', { 'class': 'cbi-button-row' }, [
-				E('button', {
-					'type': 'button',
-					'class': 'btn cbi-button cbi-button-neutral',
-					'click': function(ev) { ev.preventDefault(); modal.hide(); }
-				}, _('Cancel')),
-				E('button', {
-					'type': 'button',
-					'class': 'btn cbi-button cbi-button-neutral',
-					'click': function(ev) {
-						ev.preventDefault();
-						var note = document.getElementById('oxidns-generated-copy-status');
-						function report(ok) {
-							if (note)
-								note.textContent = ok ? _('Copied to clipboard.') : _('Copy failed; select the values manually.');
-						}
-						var text = (result.username || '') + '\n' + (result.password || '');
-						if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-							navigator.clipboard.writeText(text).then(function() { report(true); }, function() { report(false); });
-						} else {
-							report(false);
-						}
-					}
-				}, _('Copy credentials')),
-				E('button', {
-					'type': 'button',
-					'class': 'btn cbi-button cbi-button-positive',
-					'click': function(ev) {
-						ev.preventDefault();
-						return Promise.resolve(callCredentialsSet(
-							field('oxidns-generated-user'),
-							field('oxidns-generated-password')
-						)).then(function(saved) {
-							if (!saved || saved.ok === false) {
-								modal.hide();
-								setCredentialStatus(backendMessage(saved, _('Failed to write the credential file.')), true);
-								return;
-							}
-							savedOk = true;
-							modal.hide();
-							setCredentialStatus(_('Credentials saved.'), false);
-							applyCredentialStatus(saved);
-						}).catch(function(err) {
-							modal.hide();
-							setCredentialStatus(backendMessage(err, _('Failed to write the credential file.')), true);
-						});
-					}
-				}, _('Save credentials'))
-			])
-		], {
-			'onDismiss': function() {
-				if (!savedOk) {
-					setCredentialStatus(_('Generated credentials were discarded without saving. Generate new credentials.'), true);
-				}
-			}
-		});
+		applyCredentialStatus(result);
+		setCredentialStatus(_('WebUI credentials generated and activated.'), false);
+		showCredentialsDialog(_('New credentials'),
+			_('These credentials are now active. Copy them before closing this dialog.'),
+			result.username, result.password);
 	}).catch(function(err) {
 		setCredentialStatus(backendMessage(err, _('Could not generate credentials.')), true);
 	});
@@ -502,18 +521,9 @@ function revealCredentials() {
 			setCredentialStatus(backendMessage(result, _('Failed to read credentials')), true);
 			return;
 		}
-		showCredentialModal(_('Current credentials'), [
-			E('p', {}, _('Values below are read-only. Copy them before closing this dialog.')),
-			row(_('Username'), readOnlyRow(result.username || '')),
-			row(_('Password'), readOnlyRow(result.password || '')),
-			E('div', { 'class': 'cbi-button-row' }, [
-				E('button', {
-					'type': 'button',
-					'class': 'btn cbi-button cbi-button-neutral',
-					'click': function(ev) { ev.preventDefault(); modal.hide(); }
-				}, _('Close'))
-			])
-		]);
+		showCredentialsDialog(_('Current credentials'),
+			_('Values below are read-only. Copy them before closing this dialog.'),
+			result.username, result.password);
 	}).catch(function(err) {
 		setCredentialStatus(backendMessage(err, _('Failed to read credentials')), true);
 	});
@@ -671,7 +681,17 @@ return baseclass.extend({
 							ev.preventDefault();
 							return saveSettings();
 						}
-					}, _('Save Settings'))
+					}, _('Save Settings')),
+					E('button', {
+						'id': 'oxidns-settings-restart',
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-positive',
+						'style': 'display: none;',
+						'click': function(ev) {
+							ev.preventDefault();
+							return restartSettings();
+						}
+					}, _('Restart to apply'))
 				]),
 				E('div', {
 					'id': 'oxidns-settings-status',

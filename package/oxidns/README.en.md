@@ -37,7 +37,7 @@ The UI has four workspaces, with navigation in the LuCI sidebar:
 
 ### Security boundaries
 
-- **Core uploads are disabled by default**: enable them in `Configuration -> Settings` and grant the logged-in user the `luci-app-oxidns-core-upload` ACL group (root has it by default). An uploaded binary must match the per-architecture `sha256` and `binary_sha256` in `/usr/share/oxidns/runtime-pins.json`; upload is refused (fail closed) without a matching pin.
+- **Core uploads are disabled by default**: enable them in `Configuration -> Settings` and grant the logged-in user the `luci-app-oxidns-core-upload` ACL group (root has it by default). The upload must match the firmware trust root for the **device's own architecture** in `/usr/share/oxidns/runtime-pins.json`: an official release `.tar.gz` matches `core.targets.<arch>.sha256` (present for all 5 published targets), or a single binary matches `core.targets.<arch>.binary_sha256` (only where upstream publishes a binary digest, currently x86_64). Upload is refused (fail closed) without a matching pin, so this path can only restore the exact pinned official core, never an arbitrary or self-built binary.
 - **Geo verification**: the core stages each `.dat` file together with the same release's `.sha256sum` in `/var/lib/oxidns/geo-staging`; `oxidns-geo-verify` atomically installs it into `/usr/share/v2ray` only when the digest matches, leaving the installed files untouched on failure.
 - **ACL groups** (`/usr/share/rpcd/acl.d/luci-app-oxidns.json`): `luci-app-oxidns` covers local reads and writes; `luci-app-oxidns-diagnostics` covers outbound or core-cache-reading reads (`core_update_check`, `upstream_probe`, `core_probe`, `plugin_api_get`); `luci-app-oxidns-core-upload` covers core upload. Root has all groups by default; grant diagnostics read access to restricted accounts that need full probes or plugin cache details.
 
@@ -136,7 +136,7 @@ make menuconfig
 make package/luci-app-oxidns/compile V=s
 ```
 
-Hard dependencies: `oxidns-core`, `v2ray-geoip` / `v2ray-geosite`, `bind-dig`, `coreutils-stat` (falls back to `ls -ld` on stripped images), `luci-base`, `rpcd`, `jsonfilter`, `uclient-fetch`, `ca-bundle`. Artifacts appear in `bin/packages/<arch>/`. Supported targets: x86_64, aarch64, i386 and ARM hard-float (cortex maps to armv7, others to armv6); soft-float ARM cannot use the published eabihf core. Architectures without a published musl core (such as MIPS or armv5) are recognized at runtime but have no release asset: installing or upgrading the core from the `Core` page returns `unsupported_target`. Use the quick-packaging path below and upload a suitable core from the `Core` page on those devices.
+Hard dependencies: `oxidns-core`, `v2ray-geoip` / `v2ray-geosite`, `bind-dig`, `coreutils-stat` (falls back to `ls -ld` on stripped images), `luci-base`, `rpcd`, `jsonfilter`, `uclient-fetch`, `ca-bundle`. Artifacts appear in `bin/packages/<arch>/`. Supported targets: x86_64, aarch64, i386 and ARM hard-float (cortex maps to armv7, others to armv6); soft-float ARM cannot use the published eabihf core. Architectures without a published musl core (such as MIPS or armv5) are recognized at runtime but have neither a release asset nor a `runtime-pins.json` pin: installing or upgrading the core from the `Core` page returns `unsupported_target`, and upload returns `upload_pin_mismatch` (fail closed). Such devices cannot install a core through this app; the firmware must supply a matching `oxidns-core` and pin, or use one of the 5 supported architectures.
 
 ### Quick packaging
 
@@ -147,7 +147,7 @@ git clone https://github.com/NetForgeCN/luci-app-oxidns.git
 cd luci-app-oxidns
 
 # App only; install the core later from LuCI
-./scripts/build-luci-package.sh 0.3.14 dist
+./scripts/build-luci-package.sh 0.4.2 dist
 
 # App with embedded core (pick the asset for your CPU)
 curl -fL -O https://github.com/svenshi/oxidns/releases/download/v1.7.1/oxidns-x86_64-unknown-linux-musl.tar.gz
@@ -155,7 +155,7 @@ cat > sha256sums.txt <<'EOF'
 6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c  oxidns-x86_64-unknown-linux-musl.tar.gz
 EOF
 sha256sum -c sha256sums.txt
-./scripts/build-luci-package.sh 0.3.14 dist-embedded \
+./scripts/build-luci-package.sh 0.4.2 dist-embedded \
 	oxidns-x86_64-unknown-linux-musl.tar.gz \
 	6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c
 ```
@@ -182,16 +182,34 @@ One-command release (local validation → commit and push `main` → push the `v
 
 ```sh
 ./scripts/release-trigger.sh            # next patch version, e.g. 0.3.7 -> 0.3.8
-./scripts/release-trigger.sh 0.4.0      # or an explicit version
+./scripts/release-trigger.sh 0.4.2      # or an explicit version
 ./scripts/release-trigger.sh --dry-run  # show the plan only
 ```
 
-You can also run the `Standalone release` workflow manually in Actions: choose the `main` branch and enter a version matching `PKG_VERSION` in the root `Makefile`. Published tags are immutable; historical tag mappings are in [CHANGELOG.md](CHANGELOG.md). To rehearse core verification locally:
+You can also run the `Standalone release` workflow manually in Actions: choose the `main` branch and enter a version matching `PKG_VERSION` in the root `Makefile`. The manual `Release` workflow requires a single artifact lineage: `source` (quick packages built from this repo) or `buddy` (byte-identical firmware-built apks from `buddy-latest`, with a strict version match); the two are never mixed in one tag. Published tags are immutable; historical tag mappings are in [CHANGELOG.md](CHANGELOG.md). To rehearse core verification locally:
 
 ```sh
 sh scripts/fetch-core-assets.sh dist-core
 (cd dist-core && sha256sum -c SHA256SUMS.core)
 ```
+
+## Local validation
+
+Dev tooling is pinned in `package.json` / `package-lock.json` (test and lint
+only; the packaged firmware files contain no npm runtime dependencies):
+
+```sh
+npm ci                 # install pinned jsdom / eslint
+npm test               # unified entry: lint + node:test + architecture/service/integration/package checks
+npm run lint           # ShellCheck + ESLint
+npm run test:unit      # node:test unit suite only
+```
+
+Browser assertions run against a real LuCI client tree pinned by
+`.luci-res.lock` in CI; locally set `LUCI_RES` to
+`modules/luci-base/htdocs/luci-static/resources` before `npm test` (or
+`npm run test:client`). Without it the DOM checks are skipped and all other
+checks still run.
 
 ## Persistence and upgrades
 
