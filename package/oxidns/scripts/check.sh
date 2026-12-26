@@ -70,6 +70,13 @@ for (const entry of Object.values(menu)) {
 	if (entry.title)
 		required.add(entry.title);
 }
+/* Page headings must use explicit _() literals so the catalog covers them
+ * and the heading agrees with the side menu. */
+const shellSrc = fs.readFileSync('htdocs/luci-static/resources/view/oxidns/shell.js', 'utf8');
+for (const line of shellSrc.split('\n')) {
+	if (/^\t\w+: \[ /.test(line) && !line.includes("_('"))
+		throw new Error(`shell.js: PAGE_META entry must use _() literals: ${line}`);
+}
 const menuPaths = Object.keys(menu).filter(k => k !== 'admin/services/oxidns');
 const viewPaths = menuPaths.filter(k => menu[k].hidden !== true);
 if (viewPaths.length !== 4)
@@ -250,51 +257,39 @@ grep -q 'callLogsCore' htdocs/luci-static/resources/view/oxidns/logs.js
 grep -q 'parseCoreLogBody' htdocs/luci-static/resources/view/oxidns/logs.js
 # [Process cards] PID discovery is pure /proc: comm is the executable name,
 # so one walk of /proc/[0-9]*/comm is exact and needs no pidof/pgrep applet.
-grep -q '^find_core_pid()' "$RPCD_SRC"
-grep -q '/proc/\[0-9\]\*' "$RPCD_SRC"
-grep -q 'FCP_DIR/comm' "$RPCD_SRC"
-grep -q 'PROC_PID="\$(find_core_pid)"' "$RPCD_SRC"
-# service_running() must reuse the same /proc path, not a pgrep fallback.
-grep -q '\[ -n "\$(find_core_pid)" \]' "$RPCD_SRC"
-if grep -qE 'pidof oxidns|pgrep -x oxidns' "$RPCD_SRC"; then
+SHARED_COMMON='root/usr/libexec/rpcd/oxidns-lib/00-common.sh'
+grep -q '^find_core_pid()' "$SHARED_COMMON"
+grep -q '/proc/\[0-9\]\*' "$SHARED_COMMON"
+grep -q 'FCP_DIR/comm' "$SHARED_COMMON"
+grep -q 'PROC_PID="\$(find_core_pid)"' root/usr/libexec/rpcd/oxidns-lib/10-config.sh
+# service_running() and init.d must reuse the same /proc path, not a pgrep fallback.
+grep -q '\[ -n "\$(find_core_pid)" \]' "$SHARED_COMMON"
+grep -q 'find_core_pid' root/etc/init.d/oxidns
+if grep -qE 'pidof oxidns|pgrep -x oxidns' "$RPCD_SRC" "$SHARED_COMMON" root/etc/init.d/oxidns; then
 	echo "error: process discovery must not use pidof/pgrep, only /proc" >&2
 	exit 1
 fi
-# [Metrics] blocked totals must survive a missing recorder row, and the
-# outbound2cn stage must outrank the earlier abroad log in domain filtering.
-grep -q 'blackhole_block_total' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q "'log_outbound2cn': _('Outbound-to-CN')" htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'callDetail(id)' htdocs/luci-static/resources/view/oxidns/metrics.js
-# [DNS analysis tabs] records stay server-driven and connected to the detail
-# drawer and runtime rule action; no per-row detail N+1. The former standalone
-# "query" tab duplicated the diagnostics core probe and is now a plugins tab.
-grep -q "id: 'records'" htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q "id: 'plugins'" htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'recordsPanel.render' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'pluginsPanel.render' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'oxidns-record-filter' htdocs/luci-static/resources/view/oxidns/metrics.js
+# [Statistics view] four summary blocks, three time windows, no in-page nav.
+STATS='htdocs/luci-static/resources/view/oxidns/metrics.js'
+for S_TOKEN in "key: '30m', label: _('30 min')" "key: '1h',  label: _('1 hour')" \
+	"key: '4h',  label: _('4 hours')" "01 Routing share (exclusive)" \
+	"02 Upstream stats (success rate)" "03 Cache statistics by instance" \
+	"04 Abroad-to-CN & dynamic learning" \
+	"tag: 'log_cn_apple_req'" "'quad9_dot_1': 'quad9_dot_abroad'" \
+	"callSummary(range.since, range.until)" \
+	"callStats('plugins', range.since, range.until)" \
+	"shell.wrap('metrics', host)"; do
+	grep -qF "$S_TOKEN" "$STATS" || { echo "statistics view missing: $S_TOKEN" >&2; exit 1; }
+done
+if grep -qE "key: '(10m|15m|24h)'|setView\(|ox-viewsel|buildTrend|stats_summary_slice" "$STATS"; then
+	echo "statistics view still carries old metrics navigation or trend slices" >&2
+	exit 1
+fi
 grep -q 'addRuleDialog' htdocs/luci-static/resources/view/oxidns/parts/plugins.js
-grep -q 'failureRate' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'function downloadCsv' htdocs/luci-static/resources/view/oxidns/parts/records.js
-# Domain rows open the same detail drawer as cache rows. The drawer fetches
-# one representative record on demand; the aggregate table never fans out.
-grep -q "showRecordDetail({ 'qname': r.key, 'exact': true })" htdocs/luci-static/resources/view/oxidns/metrics.js
-if grep -q 'function loadDomainSample' htdocs/luci-static/resources/view/oxidns/metrics.js; then
-	echo 'metrics.js still has the removed inline split-marker loader' >&2
-	exit 1
-fi
-grep -q 'function routingSteps' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'function routeBadges' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'function setView(id)' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'more.style.display = cacheView' htdocs/luci-static/resources/view/oxidns/metrics.js
-if grep -q 'ox-viewsel' htdocs/luci-static/resources/view/oxidns/metrics.js; then
-	echo "metrics.js still renders a duplicate in-page view selector" >&2
-	exit 1
-fi
-grep -q "tag: 'log_outbound2cn', name: _('Outbound-to-CN')" htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q '.oxidns-ui .route-badge{' htdocs/luci-static/resources/view/oxidns/styles.js
-if grep -q 'ox-split-title' htdocs/luci-static/resources/view/oxidns/metrics.js htdocs/luci-static/resources/view/oxidns/styles.js; then
-	echo 'ox-split-title markup/style must stay removed with inline expansion' >&2
+if grep -q 'ox-split-title' htdocs/luci-static/resources/view/oxidns/styles.js; then
+	echo 'ox-split-title style must stay removed' >&2
 	exit 1
 fi
 grep -q 'core_probe' "$RPCD_SRC"
@@ -303,15 +298,6 @@ grep -q 'core_probe' "$RPCD_SRC"
 grep -q 'cache_delete_filter' "$RPCD_SRC"
 grep -q 'missing_filter' "$RPCD_SRC"
 grep -q 'answer_ip' "$RPCD_SRC"
-grep -q 'cache_delete_filter' htdocs/luci-static/resources/view/oxidns/metrics.js
-# [Metrics catalogue] last tab must reuse the Prometheus snapshot only, mark
-# families already shown on earlier tabs, and keep system basics collapsed.
-grep -q 'function buildAllMetrics' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q "id: 'all-metrics'" htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'var SHOWN_METRICS' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'metric-card-repeat' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'collapsed: true' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'network_resolver_refresh_latency_ms_total' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'metric-card-repeat' htdocs/luci-static/resources/view/oxidns/styles.js
 # Boot self-heal: missing/unsafe/incomplete credential files must be
 # regenerated before procd builds the env, otherwise a fresh firmware with an
@@ -928,10 +914,27 @@ for CS_STEP in 'run_init_action "$INIT" restart' 'wait_for_core_api_ready' \
 		exit 1
 	}
 done
-if printf '%s\n' "$CS_FN" | grep -qF 'core_api_reload'; then
-	echo "config_save must hard-restart, not in-process reload (log.level is startup-only)" >&2
+# Two explicit apply modes: restart=1 hard-restarts via init (log.level is
+# startup-only), restart=2 / reload=true uses the fast in-place core reload.
+CS_HARD="$(printf '%s\n' "$CS_FN" | awk '/^if \[ "\$RESTART" = "1" \]; then/{f=1;next} /^elif \[ "\$RESTART" = "2" \]; then/{f=0} f{print}')"
+if printf '%s\n' "$CS_HARD" | grep -qF 'core_api_reload'; then
+	echo "config_save hard-restart branch must not use in-process reload" >&2
 	exit 1
 fi
+printf '%s\n' "$CS_FN" | grep -qF 'elif [ "$RESTART" = "2" ]; then' || {
+	echo "config_save is missing the in-place reload branch" >&2
+	exit 1
+}
+printf '%s\n' "$CS_FN" | grep -qF 'core_api_reload' || {
+	echo "config_save reload branch must call core_api_reload" >&2
+	exit 1
+}
+# Independent service_restart must wait for the core API before reporting ok.
+SRV_FN="$(awk '/^run_service\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RPCD_SRC")"
+printf '%s\n' "$SRV_FN" | grep -qF 'wait_for_core_api_ready' || {
+	echo "run_service must wait for core API readiness after start/restart" >&2
+	exit 1
+}
 WCR_FN="$(awk '/^wait_for_core_api_ready\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RPCD_SRC")"
 for WCR_STEP in 'api/health' 'chmod 600 "$WAIT_API_AUTH"' '2??)' \
 	'WAIT_API_TRY" -lt 20'; do
@@ -1326,6 +1329,8 @@ grep -q 'tag: seq_cache_cn' root/usr/share/oxidns/config.full.yaml || {
 # publishes membership each cycle through the plugin rules API.
 grep -q 'tag: prewarm_pool' root/usr/share/oxidns/config.full.yaml || {
 	echo "config.full.yaml missing prewarm_pool provider" >&2; exit 1; }
+grep -q 'path: "/var/lib/oxidns/warm-keeper/promoted.txt"' root/usr/share/oxidns/config.full.yaml || {
+	echo "config.full.yaml prewarm_pool.path must match the warm keeper's promoted.txt" >&2; exit 1; }
 grep -q 'qname \$prewarm_pool' root/usr/share/oxidns/config.full.yaml || {
 	echo "config.full.yaml must route prewarm_pool members to seq_cache_warm" >&2; exit 1; }
 grep -q 'lazy_cache_ttl: 86700' root/usr/share/oxidns/config.full.yaml || {
@@ -1345,12 +1350,10 @@ for pat in \
 done
 METJ=htdocs/luci-static/resources/view/oxidns/metrics.js
 for pat in \
-	"if (/warm/i.test(tag)) return 'warm'" \
-	'function logicalTiers(tiers)' \
-	'hasWarmTier(tiers)' \
-	"value': '__abroad__'" \
-	'ox-warm-card'; do
-	grep -qF -- "$pat" "$METJ" || { echo "warm pool: frontend missing: $pat" >&2; exit 1; }
+	"if (role === 'warm') return _('Abroad / prewarm')" \
+	"tiers[i].role === 'warm'" \
+	"abLookup ? abCachePct * num(t.lookup) / abLookup : 0"; do
+	grep -qF -- "$pat" "$METJ" || { echo "warm pool: statistics view missing: $pat" >&2; exit 1; }
 done
 # Per-tag lazy must distinguish cache_warm (86700) from the other instances.
 python3 - <<'PY' || { echo "warm pool: per-tag lazy parser broken" >&2; exit 1; }
@@ -1372,29 +1375,36 @@ out = r.stdout
 assert 'cache_cn\t900' in out, out
 assert 'cache_warm\t86700' in out, out
 PY
-# ---- Daily rebuild cron registration (audit fix P1-1) -----------------------
-# --rebuild must have an actual scheduler: init.d owns ONE tagged line in
-# /etc/crontabs/root, gated by oxidns.prewarm.rebuild_cron (default on).
+# ---- Daily rebuild cron registration (single shared implementation) ---------
+# --rebuild must have ONE scheduler helper shared by init.d and rpcd, with a
+# single marker constant and a shared directory lock on /etc/crontabs/root.
 INITD=root/etc/init.d/oxidns
+COMMON=root/usr/libexec/rpcd/oxidns-lib/00-common.sh
 for pat in \
-	'REBUILD_CRON_MARKER=' \
-	'sync_rebuild_cron()' \
-	'remove_rebuild_cron()' \
-	'0 4 \* \* \*'; do
-	grep -q -- "$pat" "$INITD" || { echo "rebuild cron: init.d missing: $pat" >&2; exit 1; }
+	'OXIDNS_REBUILD_CRON_MARKER=' \
+	'sync_warm_rebuild_cron()' \
+	'acquire_dir_lock "$swrc_lock"' \
+	'release_dir_lock "$swrc_lock"' \
+	'0 4 * * * %s --rebuild'; do
+	grep -qF -- "$pat" "$COMMON" || { echo "rebuild cron: common helper missing: $pat" >&2; exit 1; }
 done
-grep -q "rebuild_cron_line" "$INITD" || { echo "rebuild cron: line builder missing" >&2; exit 1; }
 grep -q "option rebuild_cron '1'" root/etc/config/oxidns || {
 	echo "rebuild cron: UCI default switch missing" >&2; exit 1; }
-# stop_service must retire the job, and start_service must sync it.
+# init.d loads the shared helper once and calls it on start and stop.
+grep -q '00-common.sh' "$INITD" || { echo "rebuild cron: init.d must source common helper" >&2; exit 1; }
 grep -q 'stop_service()' "$INITD" || { echo "rebuild cron: stop_service hook missing" >&2; exit 1; }
-grep -q 'sync_rebuild_cron' "$INITD" || { echo "rebuild cron: start sync call missing" >&2; exit 1; }
-# prewarm_save must also refresh the tagged line immediately on switch changes,
-# and --rebuild must double-check the UCI switches before flushing cache_warm.
-grep -q 'sync_prewarm_rebuild_cron' root/usr/libexec/rpcd/oxidns-lib/30-prewarm.sh || \
+grep -q 'sync_warm_rebuild_cron 0' "$INITD" || { echo "rebuild cron: stop sync missing" >&2; exit 1; }
+grep -q 'sync_warm_rebuild_cron "$cron_enabled"' "$INITD" || \
+	{ echo "rebuild cron: start sync call missing" >&2; exit 1; }
+# prewarm_save must refresh the tagged line through the same helper, and
+# --rebuild must double-check the UCI switches before flushing cache_warm.
+grep -q 'sync_warm_rebuild_cron "$PREWARM_CRON_ENABLED"' root/usr/libexec/rpcd/oxidns-lib/30-prewarm.sh || \
 	{ echo "rebuild cron: prewarm_save sync missing" >&2; exit 1; }
-grep -q 'REBUILD_CRON_MARKER' root/usr/libexec/rpcd/oxidns-lib/30-prewarm.sh || \
-	{ echo "rebuild cron: shared marker missing in prewarm_save" >&2; exit 1; }
+if grep -q 'PREWARM_REBUILD_CRON_MARKER\|sync_prewarm_rebuild_cron\|sync_rebuild_cron\|remove_rebuild_cron' \
+	"$INITD" root/usr/libexec/rpcd/oxidns-lib/30-prewarm.sh; then
+	echo "rebuild cron: duplicate crontab implementation must be removed" >&2
+	exit 1
+fi
 grep -q 'rebuild_switch_allowed' root/usr/libexec/oxidns-warm-keeper || \
 	{ echo "rebuild cron: --rebuild UCI gate missing" >&2; exit 1; }
 # ---- Single-flight lock across all prewarm paths (audit fix P1-3) ----------
@@ -1420,8 +1430,6 @@ grep -q 'prewarm_busy:' htdocs/luci-static/resources/view/oxidns/parts/prewarm.j
 	{ echo "prewarm UI must map prewarm_busy to a readable message" >&2; exit 1; }
 grep -q 'callLongRpc(PREWARM_PRUNE_RPC' htdocs/luci-static/resources/view/oxidns/parts/prewarm.js || \
 	{ echo "check & prune must use the long-timeout RPC" >&2; exit 1; }
-grep -q 'resolveCacheTags(data.configTags' htdocs/luci-static/resources/view/oxidns/metrics.js || \
-	{ echo "Live refresh must re-derive cache tags from config, not accumulate them" >&2; exit 1; }
 grep -q 'SS_RESPONSE=' "$RPCD_LIB_DIR/40-observability.sh" || \
 	{ echo "stats_summary must return its own window document, not re-read the rolling cache" >&2; exit 1; }
 # Offline functional test: acquire -> second acquire busy -> release -> re-acquire.
@@ -1764,10 +1772,16 @@ for t in log_cn_geo_req log_cn_learned_req log_cn_apple_req log_cache_cn \
 done
 [ "$(pw_verdict "{\"steps\":[]}")" = 2 ] || exit 1
 ' sh "$RPCD_LIB_DIR" || { echo "rpcd prewarm verdict mismatch" >&2; exit 1; }
-for m in prewarm_audit prewarm_prune prewarm_coverage; do
+for m in prewarm_prune prewarm_coverage; do
 	grep -q "\"$m\":{}" "$RPCD_MAIN" || { echo "rpcd list missing $m" >&2; exit 1; }
 	grep -q "^[[:space:]]*$m)" "$RPCD_MAIN" || { echo "rpcd dispatch missing $m" >&2; exit 1; }
 done
+# Retired orphan RPCs must not remain in list, dispatch or ACL.
+if grep -qE 'prewarm_audit|metrics_snapshot|recorder_record_detail' \
+	"$RPCD_MAIN" root/usr/share/rpcd/acl.d/luci-app-oxidns.json; then
+	echo "retired orphan RPC still registered" >&2
+	exit 1
+fi
 # A domestic verdict in discover must empty the foreign candidate pool, even
 # though the same fixture produced heat in the abroad case above. The verdict
 # cache must be cleared first: in production a flipped verdict is respected
@@ -3053,6 +3067,18 @@ const tabs = fs.readFileSync(`${base}/tabs.js`, 'utf8');
 if (!/cbi-tab-inactive/.test(tabs) || !/watchActivation/.test(tabs))
 	throw new Error('tabs.js must dispatch cbi-tab-inactive and expose watchActivation()');
 
+/* Shared lifecycle helper: no panel may duplicate the cleanup framework. */
+const lifecycle = fs.readFileSync(`${base}/lifecycle.js`, 'utf8');
+if (!/return\s+baseclass\.extend\(\{/.test(lifecycle))
+	throw new Error('lifecycle.js must return baseclass.extend()');
+for (const name of ['logs', 'parts/config', 'parts/core', 'parts/hijack', 'parts/overview']) {
+	const src = fs.readFileSync(`${base}/${name}.js`, 'utf8');
+	if (!src.includes("'require view.oxidns.lifecycle as lifecycle';"))
+		throw new Error(`${name}.js: missing shared lifecycle module`);
+	if (/var (cleanupTasks|viewObserver)\s*=/.test(src))
+		throw new Error(`${name}.js: duplicated cleanup framework`);
+}
+
 /* Every JS module under view/ is loaded through LuCI.require(), whose loader
  * rejects any factory not returning a Class subclass constructor with
  * "<name> factory yields invalid constructor" (seen on OpenWrt 25.12 LuCI).
@@ -3302,12 +3328,20 @@ grep -q 'MCH_AUTH' "$RPCD_SRC" || {
 }
 # A-19: sysupgrade persistence works even without a pre-existing conf, and an
 # upgrade that changes the init script restarts the service once.
-grep -q '/lib/upgrade/keep.d/luci-app-oxidns' Makefile || {
-	echo "postinst must register sysupgrade keep.d entries" >&2
+grep -q '/lib/upgrade/keep.d/luci-app-oxidns' root/usr/libexec/oxidns-postinst-init || {
+	echo "shared postinst helper must register sysupgrade keep.d entries" >&2
 	exit 1
 }
-grep -q 'INIT_STAMP=/etc/oxidns/.init-script.sha256' Makefile || {
-	echo "postinst must restart oxidns when the init script changes on upgrade" >&2
+if [ "$(grep -cF '/usr/libexec/oxidns-postinst-init' Makefile oxidns-core/Makefile | awk -F: '{s+=$2} END {print s}')" -lt 3 ]; then
+	echo "both packages must share oxidns-postinst-init (install + two calls)" >&2
+	exit 1
+fi
+grep -q '/lib/upgrade/keep.d/luci-app-oxidns' Makefile || {
+	echo "postrm must retire the sysupgrade keep.d registration" >&2
+	exit 1
+}
+grep -q '/etc/oxidns/.init-script.sha256' Makefile || {
+	echo "postinst/postrm must manage the init script digest" >&2
 	exit 1
 }
 if ! awk '/^default_api_listen\(\) \{/{f=1} f{print} f&&/^}/{exit}' \
@@ -3361,7 +3395,9 @@ if grep -q 'oxidns-config-restart' "$CFG_PANEL"; then
 	exit 1
 fi
 for CFG_STEP in 'requestReloadFromDevice' 'result.saved' 'markSaved(result)' \
-	'showConflict(!!restart)' 'saveYaml(false)' 'saveYaml(true)'; do
+	'showConflict(mode)' 'saveYaml(false)' 'saveYaml(true)' \
+	"saveYaml('reload')" "'Save & Reload'" "'Save & Restart'" \
+	"params: [ 'content', 'base_mtime', 'restart', 'reload' ]"; do
 	grep -qF "$CFG_STEP" "$CFG_PANEL" || {
 		echo "config panel lost step: $CFG_STEP" >&2
 		exit 1
@@ -3475,37 +3511,21 @@ if printf '%s\n' "$AL_FN" | grep -qE "awk '"; then
 	exit 1
 fi
 
-# [Region aggregation] The overview regroups the exclusive routing tags into
-# three totals (abroad / domestic / other) as donut charts. Each total shows a
-# count and a share of the overall total; abroad/domestic further split into
-# cache vs request percentages summing to 100. Other is derived by subtraction.
+# [Statistics view] exclusive routing tags include Apple direct; privacy-chain
+# Quad9 upstreams fold into the abroad upstream; cache_warm is not double-counted.
 METRICS='htdocs/luci-static/resources/view/oxidns/metrics.js'
-for REGION_STEP in 'function regionShares(stats, total)' \
-	"statTags(stats, CLASS_TAGS.abroadCache)" "statTags(stats, CLASS_TAGS.abroadRequest)" \
-	"statTags(stats, CLASS_TAGS.cnCache)" "statTags(stats, CLASS_TAGS.cnRequest)" \
-	"statTag(stats, 'log_cn_geo_req')" \
-	"statTag(stats, 'log_cn_learned_req')" \
-	'var cnReq       = statTags(stats, CLASS_TAGS.cnRequest)' \
-	'var otherTotal  = otherTags || Math.max(0, total - abroadTotal - cnTotal)' \
-	'cachePct: t ? cache / t * 100 : 0' 'reqPct: t ? req / t * 100 : 0' \
-	'function svgDonut(slices, centerValue, centerSub, opts)' \
-	'function splitBlock(title, sup, r, cacheColor, reqColor)' \
-	"splitBlock(_('Abroad total'), '1', region.abroad, 3, 4)" \
-	"splitBlock(_('CN total'), '2', region.cn, 2, 1)" \
-	'Abroad total = abroad cache + abroad request' \
-	'CN total = CN cache + CN request (geosite hit + learned + Apple CN)' \
-	'Other total = block + security block + local answer + internal group + internal cache (explicit tags; subtraction fallback)'; do
-	grep -qF "$REGION_STEP" "$METRICS" || {
-		echo "metrics.js lost region-aggregation step: $REGION_STEP" >&2
+for STAT_STEP in \
+	"tag: 'log_cn_apple_req'" \
+	"'quad9_dot_1': 'quad9_dot_abroad'" \
+	"'quad9_dot_2': 'quad9_dot_abroad'" \
+	"function foldUpstreams(list)" \
+	"function svgDonut(slices, centerValue, centerSub)" \
+	"abLookup ? abCachePct * num(t.lookup) / abLookup : 0"; do
+	grep -qF "$STAT_STEP" "$METRICS" || {
+		echo "statistics view lost aggregation step: $STAT_STEP" >&2
 		exit 1
 	}
 done
-# Health cards render "A / B" counter pairs; the badge must inspect every
-# counter instead of parseFloat() on the formatted string (which saw only A).
-grep -qF 'var bad = values.some(function(v) { return Number(v) > 0; })' "$METRICS" || {
-	echo "metrics.js health badges lost multi-counter check" >&2
-	exit 1
-}
 # Donut stroke classes and layout must exist in the shared stylesheet, scoped
 # under the design-system root so the skin cannot leak into the LuCI theme.
 STYLES='htdocs/luci-static/resources/view/oxidns/styles.js'
@@ -3528,22 +3548,8 @@ for DEEP_CSS in '.oxidns-ui .ox-ratio-panels{margin-top:12px;grid-template-colum
 		exit 1
 	}
 done
-grep -qF "'class': 'metric-panels ox-deep-grid'" "$METRICS" || {
-	echo "metrics.js lost the balanced deep-observations grid" >&2
-	exit 1
-}
-if grep -qF 'metric-stack' "$METRICS"; then
-	echo "metrics.js regressed to nested metric-stack in deep observations" >&2
-	exit 1
-fi
-# Deep observations must be always visible, not wrapped in a collapsible details.
-grep -qF "'class': 'ox-details-head'" "$METRICS" || {
-	echo "metrics.js lost the always-visible deep-observations header" >&2
-	exit 1
-}
-if grep -qF "E('details', { 'class': 'ox-details'" "$METRICS" || \
-   grep -qF '.oxidns-ui .ox-details>summary' "$STYLES"; then
-	echo "deep observations still has a collapsible details wrapper" >&2
+if grep -qF '.oxidns-ui .ox-details>summary' "$STYLES"; then
+	echo "styles.js still has a collapsible details wrapper" >&2
 	exit 1
 fi
 # Design tokens and the scope function must be present. Tokens now bind to
@@ -3577,24 +3583,11 @@ for METHOD in plugin_api_get plugin_api_mutate; do
 done
 python3 -m json.tool "$ACL" >/dev/null || { echo "ACL JSON invalid" >&2; exit 1; }
 
-# The domains tab must stay single-request per view: cache_entries by default,
-# top_qnames for stats. The old 400-detail N+1 classifier must never return.
-for TOKEN in "callPluginGet('cache_entries'" "callStats('top_qnames'" \
-	'function showRecordDetail(' "_('Execution path (')" 'oxidns-steps'; do
-	grep -qF "$TOKEN" "$METRICS" || { echo "metrics.js missing fast-view contract: $TOKEN" >&2; exit 1; }
-done
-if grep -qE 'LIMIT = 400|CONCURRENCY = 6|classifyRecords' "$METRICS"; then
-	echo "metrics.js regressed to per-domain detail N+1" >&2
-	exit 1
-fi
 PLUGINS_JS='htdocs/luci-static/resources/view/oxidns/parts/plugins.js'
 [ -f "$PLUGINS_JS" ] || { echo "missing plugins runtime panel" >&2; exit 1; }
 for TOKEN in 'plugin_api_get' 'plugin_api_mutate' 'cron_run' 'rules_clear'; do
 	grep -qF "$TOKEN" "$PLUGINS_JS" || { echo "plugins.js missing $TOKEN" >&2; exit 1; }
 done
-# Cache clearing lives in one place only: the Domains > Cache view. The plugin
-# runtime panel must not duplicate a second clear-cache entry point.
-grep -qF 'cache_flush' "$METRICS"
 if grep -qF "confirmMutate(_('Flush all cache entries?')" "$PLUGINS_JS"; then
 	echo "plugins.js still duplicates the cache-clear action" >&2
 	exit 1
@@ -3701,9 +3694,6 @@ fi
 # [full-review 2026-12] regression guards for the repository-wide audit.
 # H1: pending reloads are replayed even when the in-flight response was
 # superseded. The final .then must not early-return before clearing busy.
-grep -q 'var current = token === state.cacheSeq;' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'if (pending) runCache(pending, ++state.cacheSeq);' htdocs/luci-static/resources/view/oxidns/metrics.js
-grep -q 'runStats(++state.statsSeq)' htdocs/luci-static/resources/view/oxidns/metrics.js
 grep -q 'var current = token === state.loadSeq;' htdocs/luci-static/resources/view/oxidns/parts/records.js
 # H2: settings_read must never echo the download proxy (it may embed user:pass).
 awk '/^emit_settings_read\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RPCD_SRC" |
@@ -4041,8 +4031,7 @@ pw_script = '\n'.join(
      'config_detect_lazy_cache_ttl(){ return 1; }'] +
     [_extract(fn, open(os.path.join(lib, '30-prewarm.sh')).read())
      for fn in ('load_prewarm_settings', 'prewarm_input_number', 'prewarm_input_content',
-                'prewarm_content_path', 'prewarm_save_apply', 'sync_prewarm_rebuild_cron',
-                'emit_prewarm_save')] +
+                'prewarm_content_path', 'prewarm_save_apply', 'emit_prewarm_save')] +
     ['load_settings(){ :; }', 'uci_transaction(){ return 0; }', 'is_private_ipv4(){ return 0; }',
      'prewarm_scan_list(){ printf "0 0 0 0\\n"; }', 'emit_prewarm_save'])
 pw_sh = os.path.join(t, 'pw-save.sh')
@@ -4125,11 +4114,77 @@ assert open(cs_cfg).read() == 'log:\n  level: debug', open(cs_cfg).read()
 assert open(cs_action_log).read().strip() == 'restart', open(cs_action_log).read()
 assert open(cs_ready_log).read().strip() == 'ready', open(cs_ready_log).read()
 print('config_save hard restart + readiness wait: ok')
+
+# config_save(reload=true): fast in-place /api/reload, no init restart.
+cs_reload_log = os.path.join(cs_dir, 'reload.log')
+cs_reload_sh = os.path.join(t, 'config-save-reload.sh')
+cs_reload_src = cs_src.replace(
+    'wait_for_core_api_ready(){ printf "ready\\n" >> "' + cs_ready_log + '"; }',
+    'wait_for_core_api_ready(){ printf "ready\\n" >> "' + cs_ready_log + '"; }\n'
+    'core_api_reload(){ printf "reload\\n" >> "' + cs_reload_log + '"; '
+    'AR_STATUS=ok; AR_DETAIL="ok"; return 0; }')
+open(cs_reload_sh, 'w').write(cs_reload_src)
+action_before = open(cs_action_log).read()
+cs_req_r = json.dumps({'content': 'log:\n  level: info\n', 'reload': True})
+cs_res_r = json.loads(subprocess.check_output(['sh', cs_reload_sh], input=cs_req_r,
+                                              text=True, env=cs_env, timeout=20))
+assert cs_res_r['ok'] and cs_res_r['restart'] == 'reloaded', cs_res_r
+assert open(cs_reload_log).read().strip() == 'reload', open(cs_reload_log).read()
+assert open(cs_action_log).read() == action_before, 'reload must not hard-restart'
+print('config_save in-place reload: ok')
 PY
 SS_RC=$?
 rm -rf "$SS_T"
 [ "$SS_RC" -eq 0 ] || exit 1
 unset SS_RC
+
+# Shared warm-rebuild cron helper: one tagged line, idempotent, lock released.
+CRON_T="$(mktemp -d "${TMPDIR:-/tmp}/ox-cron.XXXXXX")"
+python3 - "$CRON_T" <<'PY'
+import os, subprocess, sys
+t = sys.argv[1]
+src = open('root/usr/libexec/rpcd/oxidns-lib/00-common.sh').read()
+sh = os.path.join(t, 'cron.sh')
+open(sh, 'w').write(
+    '#!/bin/sh\nset -eu\n'
+    'TMPDIR=' + t + '\nTMP_ROOT=' + t + '\n'
+    'DEFAULT_CONFIG_PATH=/etc/oxidns/config.yaml\n'
+    'DEFAULT_WORKING_DIR=/var/lib/oxidns\n'
+    'DEFAULT_SERVICE_NAME=oxidns\n'
+    'DEFAULT_CORE_REPOSITORY=svenshi/oxidns\n'
+    'DEFAULT_CORE_BUNDLE=full\n'
+    'CORE_PROGRESS_DIR=' + t + '/luci-oxidns\n' +
+    src + '\nsync_warm_rebuild_cron "$@"\n')
+keeper = os.path.join(t, 'keeper')
+open(keeper, 'w').write('#!/bin/sh\nexit 0\n')
+os.chmod(keeper, 0o755)
+cron_file = os.path.join(t, 'crontab')
+open(cron_file, 'w').write('0 3 * * * unrelated-job\n')
+lock_dir = os.path.join(t, 'rebuild-cron.lock')
+env = dict(os.environ, TMPDIR=t,
+           OXIDNS_REBUILD_CRON_FILE=cron_file,
+           OXIDNS_REBUILD_CRON_LOCK_DIR=lock_dir)
+marker = '# luci-app-oxidns warm-rebuild'
+def call(flag):
+    r = subprocess.run(['sh', sh, flag, keeper, cron_file],
+                       text=True, capture_output=True, env=env, timeout=20)
+    assert r.returncode == 0, (flag, r.returncode, r.stderr)
+    return open(cron_file).read().splitlines()
+for _ in range(2):
+    lines = call('1')
+    assert lines.count('0 4 * * * %s --rebuild %s' % (keeper, marker)) == 1, lines
+    assert '0 3 * * * unrelated-job' in lines, lines
+    assert not os.path.exists(lock_dir), 'cron lock was not released'
+lines = call('0')
+assert all(marker not in x for x in lines), lines
+assert '0 3 * * * unrelated-job' in lines, lines
+assert not os.path.exists(lock_dir), 'cron lock was not released'
+print('shared warm-rebuild cron helper: ok')
+PY
+CRON_RC=$?
+rm -rf "$CRON_T"
+[ "$CRON_RC" -eq 0 ] || exit 1
+unset CRON_RC
 
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a
