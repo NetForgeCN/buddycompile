@@ -31,6 +31,44 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.5.3] - 2026-12-26
+
+### Added
+- Configuration: add a "Save & Reload" button next to "Save & Restart". It applies the saved YAML through the core's in-place `/api/reload` without restarting DNS, so routine edits take effect faster; "Save & Restart" remains the full restart needed for startup-only settings such as `log.level`.
+
+### Fixed
+- Template: `config.full.yaml` now points `prewarm_pool.path` at `/var/lib/oxidns/warm-keeper/promoted.txt`, matching the warm keeper's actual state file so dynamically promoted domains enter `cache_warm` on fresh installs.
+- Cron: `init.d` and `rpcd prewarm_save` now share one `sync_warm_rebuild_cron()` helper and marker constant under a single directory lock, eliminating the concurrent `/etc/crontabs/root` read-modify-write race.
+- Frontend: extract `view.oxidns.lifecycle` as the single mount-aware cleanup implementation, replacing five duplicated copies and eight duplicated `isAttached()` helpers.
+- i18n: page headings now use explicit `_()` literals aligned with the menu titles and are covered by the POT/PO catalogs.
+- Service control: `service_start` / `service_restart` now wait for the core API to become ready before reporting success, so the statistics page no longer hits `api_unavailable` right after a restart.
+- Packaging: uninstall removes its `/etc/sysupgrade.conf` entries, `/lib/upgrade/keep.d/luci-app-oxidns` and the init-script digest while keeping user data in `/etc/oxidns` and `/var/lib/oxidns`.
+
+### Changed
+- Packaging: both `luci-app-oxidns` and `oxidns-core` now share one `oxidns-postinst-init` helper for sysupgrade persistence and symlink self-heal instead of duplicating it.
+- Backend: consolidate `/proc` PID discovery into one `find_core_pid()` in `00-common.sh`, used by rpcd status, `service_running()` and `init.d`.
+- Docs: clarify the UCI Geo comment — no fixed core-version pin, but `.sha256sum` verification before atomic install.
+
+### Removed
+- Retire three orphan RPC methods with no frontend or external caller: `metrics_snapshot`, `prewarm_audit`, `recorder_record_detail` (keep `credentials_set` for API compatibility), and delete the unused `ensure_core_links()` helper.
+
+## [0.5.2] - 2026-12-26
+
+### Removed
+- Statistics: remove the "routing share over time" trend block entirely. The page now shows four summary blocks and makes only two RPCs per window (`stats_summary` + `recorder_stats('plugins')`) instead of five, eliminating the three sliced summary queries and their core API load.
+
+## [0.5.1] - 2026-12-26
+
+### Fixed
+- Statistics: the routing-share trend chart now renders its bars properly. `buildTrendSvg()` used LuCI's `E('svg')` helper, which creates HTML-namespace elements that browsers do not paint as SVG; only the axis labels appeared as inline text. It now builds the SVG tree with `document.createElementNS()` and uses theme variables for strokes and fills.
+
+## [0.5.0] - 2026-12-25
+
+### Changed
+- Statistics: replace the former Metrics view entirely with a consolidated five-block statistics page (routing share, upstream success rate, per-cache detail + total, abroad-to-CN & dynamic learning, routing share trend), with no in-page navigation. Menu title is now "Statistics" (统计); the `oxidns/metrics` route is kept for existing bookmarks.
+- Statistics: time windows are 30 min / 1 hour / 4 hours (default 1 hour), with three trend slices per window to keep router load low.
+- Statistics: privacy-chain queries are excluded from all blocks, while their Quad9 upstream requests are folded into `quad9_dot_abroad` so upstream totals stay complete; `cache_warm` is shown as its own row under the Abroad group without double counting.
+
 ## [0.4.3] - 2026-12-25
 
 ### Fixed
