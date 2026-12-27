@@ -17,7 +17,9 @@ CORE_MK = ROOT / "lucky" / "Makefile"
 LUCI_MK = ROOT / "Makefile"
 ASSETS = ROOT / "lucky" / "assets.json"
 BUMP = ROOT / "scripts" / "bump-version.py"
-ACL = ROOT / "root" / "usr" / "share" / "rpcd" / "acl.d" / "luci-app-lucky.json"
+ACL_DIR = ROOT / "root" / "usr" / "share" / "rpcd" / "acl.d"
+ACL = ACL_DIR / "luci-app-lucky.json"
+ACL_CREDS = ACL_DIR / "luci-app-lucky-credentials.json"
 GATE = ROOT / "root" / "usr" / "libexec" / "lucky-gate"
 RUNTIME_DIRS = [
     ROOT / "lucky" / "files",
@@ -118,6 +120,23 @@ if acl:
               "ACL read must allow '/usr/libexec/lucky-gate info *' exec")
         check("exec" in write_files.get("/usr/libexec/lucky-gate set *", []),
               "ACL write must allow '/usr/libexec/lucky-gate set *' exec")
+        check(not any("reveal" in path for path in read_files),
+              "ACL read must not expose credential reveal")
+        check(not any("reveal" in path for path in write_files),
+              "ACL write in the main group must not expose credential reveal")
+        creds_acl = read_text(ACL_CREDS)
+        if creds_acl:
+            try:
+                creds_group = json.loads(creds_acl).get("luci-app-lucky-credentials", {})
+                creds_write = creds_group.get("write", {}).get("file", {})
+                check("exec" in creds_write.get("/usr/libexec/lucky-gate reveal *", []),
+                      "credentials ACL group must allow reveal exec")
+                check(not creds_group.get("read", {}).get("file", {}),
+                      "credentials ACL group must not grant read exec")
+            except (ValueError, AttributeError) as exc:
+                errors.append(f"credentials ACL JSON is invalid: {exc}")
+        else:
+            errors.append("luci-app-lucky-credentials.json is missing")
     except (ValueError, AttributeError) as exc:
         errors.append(f"ACL JSON is invalid: {exc}")
 
@@ -189,6 +208,8 @@ if data:
             errors.append(f"scripts/bump-version.py cannot be parsed: {exc}")
         check('m.name in ("lucky", "./lucky")' in bump_src and '.lstrip(' not in bump_src,
               "scripts/bump-version.py must validate tarball member names strictly")
+        check("checksums.txt" in bump_src,
+              "scripts/bump-version.py must cross-check the publisher checksums.txt")
 
 # Security regression guards: the LuCI page must never reveal the built-in
 # 666/666 credential, offer a one-click reset back to it, or expose the admin

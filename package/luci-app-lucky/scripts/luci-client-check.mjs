@@ -55,7 +55,11 @@ const baseConf = {
 function ubusReply(obj, method, params) {
 	switch (`${obj}.${method}`) {
 	case 'session.access': return { access: true };
-	case 'session.login': return { ubus_rpc_session: 'x', timeout: 300, expires: 9999999999 };
+	case 'session.login': {
+		const vals = Array.isArray(params) ? params : Object.values(params || {});
+		return vals.indexOf('wrong') !== -1
+			? {} : { ubus_rpc_session: 'x', timeout: 300, expires: 9999999999 };
+	}
 	case 'luci.getFeatures': return {};
 	case 'uci.get': return { values: uciValues, changes: {} };
 	case 'uci.set': case 'uci.add': case 'uci.delete': case 'uci.commit':
@@ -448,6 +452,31 @@ const viewBtn = loginRow && Array.from(loginRow.parentNode.querySelectorAll('but
 check('View credential button rendered next to Set credentials', !!viewBtn);
 if (viewBtn) {
 	viewBtn.click();
+	await waitFor(() => {
+		const m = lastModal();
+		return !!m && m.textContent.indexOf('Confirm LuCI password') !== -1;
+	});
+	check('reveal requires a second-factor confirm dialog',
+		!!lastModal() && lastModal().textContent.indexOf('Confirm LuCI password') !== -1);
+	check('reveal is not called before authentication',
+		!calls.some(c => c[0] === '/usr/libexec/lucky-gate' && c[1] === 'reveal'), names());
+	const confirmPw = lastModal().querySelector('input[type="password"]');
+	const confirmBtn = Array.from(lastModal().querySelectorAll('button'))
+		.find(b => b.textContent.trim() === 'Confirm');
+	confirmPw.value = 'wrong';
+	confirmBtn.click();
+	await waitFor(() => {
+		const m = lastModal();
+		return !!m && m.textContent.indexOf('Confirm LuCI password') !== -1 &&
+			m.textContent.indexOf('Invalid LuCI') !== -1;
+	});
+	check('wrong LuCI password is rejected',
+		!calls.some(c => c[0] === '/usr/libexec/lucky-gate' && c[1] === 'reveal'), names());
+	const retryPw = lastModal().querySelector('input[type="password"]');
+	const retryBtn = Array.from(lastModal().querySelectorAll('button'))
+		.find(b => b.textContent.trim() === 'Confirm');
+	retryPw.value = 'correct-horse';
+	retryBtn.click();
 	// The reveal modal first renders a loading state, then swaps in the fields
 	// when the gate promise resolves. Wait for the real content before asserting.
 	await waitFor(() => {

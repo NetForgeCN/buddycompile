@@ -15,14 +15,29 @@
 # root-only copy of the account/password it installed. reveal reads that copy
 # instead of parsing lucky.conf (whose path varies with configdir and whose
 # JSON escaping is easy to get wrong in ash). Every reveal is audit-logged with
-# the requester's source address, never the password itself.
+# the operation type, timestamp and configdir, never the password itself; rpcd's
+# file-exec interface does not pass the requester's source address to the child
+# process, so no IP claim is made here.
+#
+# The 3.8.1 core encrypts the administrator credential into its own
+# lucky_base.lkcf database (verified against the bundled binary: -setconf
+# changes that file's sha256 while the daemon leaves it untouched at runtime).
+# Older/optional layouts used admin.toml or lucky.conf. The mirror therefore
+# records a combined sha256 fingerprint of the credential-bearing core files
+# at write time, and refreshes it after every successful LuCI write. If the
+# administrator changes the password inside Lucky's own Web UI, the fingerprint
+# no longer matches and reveal/info refuse to serve a stale secret.
 #
 # The core also holds an exclusive lock on its config directory while it runs.
 # -setconf starts its own short-lived "host" and fails with
 # "configuration directory is already in use by another Lucky process"
 # when the daemon is up, so the caller must stop it and wait via wait-idle
-# before any write.
+# before any write. Concurrent gate operations are serialized by an atomic
+# lock directory in /var/lock (busybox has no flock).
 set -eu
+# Never create credential mirrors, state files or backups with a world-readable
+# mode before chmod runs: every file created by this gate is root-only by default.
+umask 077
 
 PROG=/usr/bin/lucky
 DEFAULT_CONFDIR=/etc/config/lucky.daji
@@ -33,26 +48,94 @@ INITIAL_CRED_FILE=/etc/lucky-initial-credentials
 # this, never lucky.conf: the gate is the sole ACL-approved writer, so the
 # mirror tracks reality as long as credentials are changed through LuCI.
 CURRENT_CRED_FILE=/etc/lucky-current-credentials
+CURRENT_CRED_META=/etc/lucky-current-credentials.meta
+LOCK_DIR=/var/lock/lucky-gate.lock
 
 log() { logger -t lucky-gate -p daemon.warn "$*" 2>/dev/null || true; }
+audit() { logger -t lucky-gate -p daemon.notice "$*" 2>/dev/null || true; }
 fail() {
 	log "$*"
 	printf 'lucky-gate: %s\n' "$*" >&2
 	exit 1
 }
 
+HAS_LOCK=0
+lock_acquire() {
+	local i=0
+	mkdir -p /var/lock 2>/dev/null || true
+	while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+		[ "$i" -lt 30 ] || fail "another lucky-gate operation is in progress"
+		sleep 1
+		i=$((i + 1))
+	done
+	HAS_LOCK=1
+}
+lock_release() {
+	[ "$HAS_LOCK" = 1 ] || return 0
+	HAS_LOCK=0
+	rmdir "$LOCK_DIR" 2>/dev/null || rm -rf "$LOCK_DIR" 2>/dev/null || true
+}
+trap 'lock_release' EXIT INT TERM
+
+# Validate every path component, not just the leaf: an intermediate symlink
+# would otherwise redirect the core's writes to an attacker-chosen directory.
+dir_mode() {
+	stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
+}
+
 valid_confdir() {
-	local dir="$1"
+	local dir="$1" part depth=0
 	[ -n "$dir" ] || return 1
 	case "$dir" in /*) ;; *) return 1 ;; esac
 	case "$dir" in *..*) return 1 ;; esac
 	case "$dir" in *[!A-Za-z0-9/._-]*) return 1 ;; esac
-	[ ! -L "$dir" ] || return 1
+	part=''
+	local IFS=/
+	for c in $dir; do
+		[ -n "$c" ] || continue
+		part="$part/$c"
+		depth=$((depth + 1))
+		# The first-level directory is a system-owned mount (/etc, /tmp, /var);
+		# every component below it must be a real directory, not a symlink.
+		[ "$depth" -eq 1 ] || [ ! -L "$part" ] || return 1
+		if [ "$part" = "$dir" ] && [ -d "$part" ]; then
+			mode=$(dir_mode "$part") || return 1
+			case "$mode" in *[2367]) return 1 ;; esac
+		fi
+	done
 	return 0
 }
 
 state_file() { printf '%s/%s' "$1" "$STATE_NAME"; }
 first_file() { printf '%s/%s' "$1" "$FIRST_NAME"; }
+
+# Legacy/optional plaintext-adjacent credential files. 3.8.1 keeps the
+# administrator credential inside lucky_base.lkcf instead.
+cred_file() {
+	[ -f "$1/admin.toml" ] && { printf '%s/admin.toml' "$1"; return 0; }
+	[ -f "$1/lucky.conf" ] && { printf '%s/lucky.conf' "$1"; return 0; }
+	return 1
+}
+
+# Stable fingerprint of every file that can hold the core's administrator
+# credential. Never return an empty fingerprint: an empty value would make
+# mirror_fresh() reject every reveal, including the credential just written.
+cred_fingerprint() {
+	local dir="$1" f parts='' h
+	if [ -f "$dir/lucky_base.lkcf" ]; then
+		h=$(sha256sum "$dir/lucky_base.lkcf" 2>/dev/null | cut -d' ' -f1)
+		[ -n "$h" ] && parts="$h"
+	fi
+	if f=$(cred_file "$dir" 2>/dev/null); then
+		h=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1)
+		[ -n "$h" ] && parts="$parts $h"
+	fi
+	[ -n "$parts" ] || return 1
+	case "$parts" in
+		*' '*) printf '%s' "$parts" | sha256sum | cut -d' ' -f1 ;;
+		*) printf '%s' "$parts" ;;
+	esac
+}
 
 weak_account() {
 	local a
@@ -109,28 +192,50 @@ state_strong() {
 	return 0
 }
 
-# Minimal JSON string escaping for values emitted by `reveal`. The credential
-# alphabet generated by this gate is safe, but a user may type quotes or
-# backslashes into the set-credentials form, so escape those before embedding
-# the value in the JSON response.
+# Complete JSON string escaping for values emitted by `reveal`. The credential
+# alphabet generated by this gate is safe, but a user may type quotes, tabs or
+# backslashes into the set-credentials form, so escape every control character.
 json_escape() {
-	printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n\r'
+	JSON_ESC_VAL=$1 LC_ALL=C awk 'BEGIN {
+		ORS = ""
+		s = ENVIRON["JSON_ESC_VAL"]
+		n = length(s)
+		for (i = 1; i <= n; i++) {
+			c = substr(s, i, 1)
+			if (c == "\\") printf "\\\\"
+			else if (c == "\"") printf "\\\""
+			else if (c == "\t") printf "\\t"
+			else if (c == "\n") printf "\\n"
+			else if (c == "\r") printf "\\r"
+			else {
+				k = index("\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037", c)
+				if (k > 0) printf "\\u%04x", k
+				else printf "%s", c
+			}
+		}
+	}'
 }
 
-# Persist the full credential this gate just wrote, so `reveal` can return it
-# later without parsing lucky.conf. Both write paths share this helper.
+# Persist the full credential this gate just wrote, together with a fingerprint
+# of the core's administrator file, so `reveal` can detect out-of-band changes.
 current_cred_write() {
-	local account="$1" password="$2" tmp
+	local account="$1" password="$2" dir="${3:-$DEFAULT_CONFDIR}" tmp meta_tmp fp
 	tmp="$CURRENT_CRED_FILE.tmp.$$"
+	meta_tmp="$CURRENT_CRED_META.tmp.$$"
 	printf '%s\n' "account: $account" "password: $password" >"$tmp" 2>/dev/null || return 1
 	chmod 600 "$tmp" 2>/dev/null || true
+	fp=$(cred_fingerprint "$dir" 2>/dev/null || true)
+	[ -n "$fp" ] || { rm -f "$tmp" "$meta_tmp" 2>/dev/null || true; return 1; }
+	printf 'configdir: %s\nfingerprint: %s\n' "$dir" "$fp" >"$meta_tmp" 2>/dev/null || return 1
+	chmod 600 "$meta_tmp" 2>/dev/null || true
 	mv -f "$tmp" "$CURRENT_CRED_FILE" 2>/dev/null || return 1
+	mv -f "$meta_tmp" "$CURRENT_CRED_META" 2>/dev/null || return 1
 	return 0
 }
 
 # cmd_set updates one field at a time; preserve the other from the mirror.
 current_cred_update() {
-	local key="$1" value="$2" account='' password='' tmp
+	local key="$1" value="$2" dir="${3:-$DEFAULT_CONFDIR}" account='' password='' tmp
 	if [ -r "$CURRENT_CRED_FILE" ]; then
 		account=$(sed -n 's/^account: //p' "$CURRENT_CRED_FILE" 2>/dev/null | head -n 1)
 		password=$(sed -n 's/^password: //p' "$CURRENT_CRED_FILE" 2>/dev/null | head -n 1)
@@ -140,7 +245,31 @@ current_cred_update() {
 		AdminPassword) password="$value" ;;
 		*) return 1 ;;
 	esac
-	current_cred_write "$account" "$password"
+	# A mirror with an empty half cannot serve reveal; require a complete pair.
+	[ -n "$account" ] && [ -n "$password" ] || return 1
+	current_cred_write "$account" "$password" "$dir"
+}
+
+# Any LuCI write to the core rewrites lucky_base.lkcf, so refresh the mirror's
+# fingerprint without touching the saved plaintext. Otherwise an unrelated
+# settings change (e.g. the admin port) would make reveal look stale.
+current_cred_refresh_meta() {
+	local dir="$1" fp meta_tmp
+	[ -r "$CURRENT_CRED_FILE" ] || return 0
+	fp=$(cred_fingerprint "$dir") || return 1
+	meta_tmp="$CURRENT_CRED_META.tmp.$$"
+	printf 'configdir: %s\nfingerprint: %s\n' "$dir" "$fp" >"$meta_tmp" 2>/dev/null || return 1
+	chmod 600 "$meta_tmp" 2>/dev/null || true
+	mv -f "$meta_tmp" "$CURRENT_CRED_META" 2>/dev/null || return 1
+	return 0
+}
+
+mirror_fresh() {
+	local dir="$1" saved_fp current_fp
+	[ -r "$CURRENT_CRED_META" ] || return 1
+	saved_fp=$(sed -n 's/^fingerprint: //p' "$CURRENT_CRED_META" 2>/dev/null | head -n 1)
+	current_fp=$(cred_fingerprint "$dir" 2>/dev/null || true)
+	[ -n "$saved_fp" ] && [ -n "$current_fp" ] && [ "$saved_fp" = "$current_fp" ]
 }
 
 read_conf() {
@@ -151,14 +280,15 @@ read_conf() {
 # Strip AdminPassword and inject server-computed flags so the browser never
 # needs the plaintext password to render the security badge.
 redact_info() {
-	local json weak first
+	local json weak first stale
 	json=$1
 	weak=$2
 	first=$3
+	stale=$4
 	printf '%s\n' "$json" | tr -d '\n\r' |
 		sed -E \
 			-e 's/("AdminPassword"[[:space:]]*:[[:space:]]*)"([^"\\]|\\.)*"/\1"<redacted>"/g' \
-			-e "s/(\"BaseConfigure\"[[:space:]]*:[[:space:]]*\{)/\1\"WeakCredential\":$weak,\"FirstLoginRequired\":$first,/"
+			-e "s/(\"BaseConfigure\"[[:space:]]*:[[:space:]]*\{)/\1\"WeakCredential\":$weak,\"FirstLoginRequired\":$first,\"CredentialMirrorStale\":$stale,/"
 }
 
 core_running() {
@@ -174,13 +304,17 @@ core_running() {
 
 cmd_info() {
 	[ "$#" -eq 1 ] || fail "usage: lucky-gate info <configdir>"
-	local dir="$1" json weak first out account=''
+	local dir="$1" json weak first stale out account=''
 	valid_confdir "$dir" || fail "invalid configdir: $dir"
 	json=$(read_conf "$dir")
-	if state_strong "$dir"; then
+	if state_strong "$dir" && cred_fingerprint "$dir" >/dev/null 2>&1; then
 		weak=false
 	else
 		weak=true
+	fi
+	stale=false
+	if [ -r "$CURRENT_CRED_FILE" ] && ! mirror_fresh "$dir"; then
+		stale=true
 	fi
 	if [ -f "$(first_file "$dir")" ]; then
 		first=true
@@ -192,7 +326,7 @@ cmd_info() {
 	else
 		first=false
 	fi
-	out=$(redact_info "$json" "$weak" "$first")
+	out=$(redact_info "$json" "$weak" "$first" "$stale")
 	case "$account" in
 		''|*[!A-Za-z0-9]*) ;;
 		*) out=$(printf '%s' "$out" |
@@ -203,8 +337,9 @@ cmd_info() {
 
 cmd_set() {
 	[ "$#" -eq 3 ] || fail "usage: lucky-gate set <key> <value> <configdir>"
-	local key="$1" value="$2" dir="$3" left
+	local key="$1" value="$2" dir="$3" left backup backup_tmp
 	valid_confdir "$dir" || fail "invalid configdir: $dir"
+	lock_acquire
 
 	case "$key" in
 		AdminAccount|AdminPassword|AllowInternetaccess|AdminWebListenPort|SetSafeURL) ;;
@@ -227,6 +362,10 @@ cmd_set() {
 			left=$(printf '%s' "$value" | tr -d 'A-Za-z0-9._~@!$&()*+,;/=')
 			[ -z "$left" ] || fail "invalid SafeURL"
 			;;
+		AdminAccount)
+			# Do not let a leading dash be parsed as an option by -setconf.
+			case "$value" in -*) fail "admin account must not start with '-'" ;; esac
+			;;
 	esac
 
 	case "$key" in
@@ -247,35 +386,52 @@ cmd_set() {
 			;;
 	esac
 
+	# Snapshot the core's base configuration so a failed setconf can roll back.
+	backup=''
+	if [ -f "$dir/lucky_base.lkcf" ]; then
+		backup_tmp="$dir/.lucky-gate-backup.$$"
+		cp "$dir/lucky_base.lkcf" "$backup_tmp" 2>/dev/null && backup="$backup_tmp"
+	fi
+
 	if ! out=$("$PROG" -setconf -key "$key" -value "$value" -cd "$dir" 2>&1); then
+		[ -n "$backup" ] && mv -f "$backup" "$dir/lucky_base.lkcf" 2>/dev/null || true
 		detail=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)
 		fail "failed to write $key: $detail"
 	fi
+	[ -n "$backup" ] && rm -f "$backup" 2>/dev/null || true
 	case "$key" in
 		AdminAccount|AdminPassword)
 			state_set "$dir" "$key"
 			# Keep the root-only reveal mirror in sync with what we just wrote.
 			# Failure to mirror must not silently break reveal; surface it.
-			current_cred_update "$key" "$value" || fail "cannot update credential mirror"
-			;;
+		current_cred_update "$key" "$value" "$dir" || fail "cannot update credential mirror"
+		audit "credential $key updated via LuCI (configdir: $dir)"
+		;;
 	esac
+	if [ "$key" != AdminAccount ] && [ "$key" != AdminPassword ]; then
+		current_cred_refresh_meta "$dir" ||
+			log "cannot refresh credential mirror fingerprint after $key update"
+	fi
 	# The seeded password is dead the moment a real one is installed; keeping a
 	# plaintext copy on flash after that is pure liability. The file only exists
 	# so the first-login dialog can be reopened *before* the user replaces it.
 	if [ "$key" = AdminPassword ]; then
 		rm -f "$INITIAL_CRED_FILE"
+	else
+		audit "configuration updated via LuCI: $key (configdir: $dir)"
 	fi
 }
 
 # Explicit on-demand read of the currently installed credential. Unlike `info`
 # (which redacts the password for the security badge), this is only invoked by
-# a deliberate "View credential" click. It reads the root-only mirror this gate
-# maintains, not lucky.conf, and logs every access without recording secrets.
+# an explicit, authenticated click and only when the mirror still matches the
+# core's administrator file. It logs every access without recording secrets.
 cmd_reveal() {
 	[ "$#" -eq 1 ] || fail "usage: lucky-gate reveal <configdir>"
 	local dir="$1" account password
 	valid_confdir "$dir" || fail "invalid configdir: $dir"
 	[ -r "$CURRENT_CRED_FILE" ] || fail "no saved credential is available to reveal"
+	mirror_fresh "$dir" || fail "credential mirror is stale: the password was changed outside LuCI"
 	account=$(sed -n 's/^account: //p' "$CURRENT_CRED_FILE" 2>/dev/null | head -n 1)
 	password=$(sed -n 's/^password: //p' "$CURRENT_CRED_FILE" 2>/dev/null | head -n 1)
 	[ -n "$account" ] && [ -n "$password" ] || fail "saved credential is incomplete"
@@ -307,6 +463,23 @@ cmd_ack_first_login() {
 	rm -f "$INITIAL_CRED_FILE"
 }
 
+# Startup preflight for lucky.init: refuse to launch the daemon with the
+# built-in 666/666 credential or with a missing administrator file.
+cmd_check_cred() {
+	[ "$#" -eq 1 ] || fail "usage: lucky-gate check-cred <configdir>"
+	local dir="$1"
+	valid_confdir "$dir" || fail "invalid configdir: $dir"
+	cred_fingerprint "$dir" >/dev/null 2>&1 ||
+		fail "no Lucky administrator credential found (refusing default 666/666)"
+	# A missing state marker must not brick an installation that already has a
+	# real administrator file (e.g. upgraded from an older revision): start with
+	# the conservative weak-credential posture so WAN stays disabled until the
+	# user sets credentials again through LuCI.
+	if ! state_strong "$dir"; then
+		log "credential state marker missing or weak for $dir; WAN exposure remains blocked"
+	fi
+}
+
 # Fresh installs must not inherit Lucky's built-in 666/666 account. Generate a
 # random strong pair before the daemon starts; the generated password is also
 # stored root-only so it can be recovered if the user closes the LuCI dialog.
@@ -314,6 +487,13 @@ cmd_seed() {
 	[ "$#" -eq 1 ] || fail "usage: lucky-gate seed <configdir>"
 	local dir="$1" account password tries=0 raw
 	valid_confdir "$dir" || fail "invalid configdir: $dir"
+	lock_acquire
+	# Never overwrite an existing credential when the state marker is missing
+	# (e.g. upgrading from an older revision or an accidentally deleted file).
+	if cred_fingerprint "$dir" >/dev/null 2>&1; then
+		state_strong "$dir" || fail "existing Lucky credentials found without a strong-state marker; refusing to overwrite"
+		return 0
+	fi
 	state_strong "$dir" && return 0
 	[ -x "$PROG" ] || fail "Lucky core binary not found"
 
@@ -330,6 +510,7 @@ cmd_seed() {
 		fail "cannot seed a random Lucky account"
 	"$PROG" -setconf -key AdminPassword -value "$password" -cd "$dir" >/dev/null 2>&1 ||
 		fail "cannot seed a random Lucky password"
+	cred_fingerprint "$dir" >/dev/null 2>&1 || fail "seeded credentials were not persisted by the core"
 	state_set "$dir" AdminAccount
 	state_set "$dir" AdminPassword
 	: >"$(first_file "$dir")" || fail "cannot create the first-login marker"
@@ -338,7 +519,8 @@ cmd_seed() {
 	fi
 	# Seed the reveal mirror too, so a first-login credential can be recovered
 	# through the explicit View action even before the user customises it.
-	current_cred_write "$account" "$password" || fail "cannot write credential mirror"
+	current_cred_write "$account" "$password" "$dir" || fail "cannot write credential mirror"
+	audit "random credentials seeded (configdir: $dir)"
 }
 
 [ "$#" -ge 1 ] || fail "missing command"
@@ -351,5 +533,6 @@ case "$cmd" in
 	ack-first-login) cmd_ack_first_login "$@" ;;
 	seed) cmd_seed "$@" ;;
 	reveal) cmd_reveal "$@" ;;
+	check-cred) cmd_check_cred "$@" ;;
 	*) fail "unknown command: $cmd" ;;
 esac

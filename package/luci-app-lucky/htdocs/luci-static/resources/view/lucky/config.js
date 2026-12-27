@@ -15,6 +15,16 @@ var callServiceList = rpc.declare({
 	expect: { '': {} }
 });
 
+/* Second-factor check for on-demand credential reveal: rpcd's session.login
+ * validates the current LuCI username/password on the server before the gate
+ * is asked for the plaintext copy. */
+var callSessionLogin = rpc.declare({
+	object: 'session',
+	method: 'login',
+	params: [ 'username', 'password' ],
+	expect: { '': {} }
+});
+
 /* Security: Lucky's built-in default credential is 666/666. Never display it,
  * never offer a one-click reset back to it, and refuse WAN exposure while the
  * current credential is still weak. The browser checks below are a first line
@@ -335,6 +345,7 @@ return view.extend({
 		};
 
 		var unmountedPolls = 0;
+		var applying = false;
 
 		var refs = {
 			installStatus: E('div', { 'class': 'lucky-inline', 'role': 'status', 'aria-live': 'polite' }),
@@ -453,6 +464,11 @@ return view.extend({
 		}
 
 		function applyConfAndReload(promiseFactory) {
+			if (applying) {
+				showToast(_('Another Lucky configuration update is already in progress.'), 'danger');
+				return Promise.resolve();
+			}
+			applying = true;
 			/* Lucky's -setconf starts its own host and takes an exclusive lock
 			 * on the config directory. With the daemon up it fails with
 			 * "configuration directory is already in use by another Lucky
@@ -463,6 +479,7 @@ return view.extend({
 			 * instance, and a stale core would still hold the lock. Starting
 			 * afterwards is safe - lucky.init refuses to start when UCI has
 			 * enabled=0. */
+			var wasRunning = state.running;
 			ui.showModal(_('Saving Configuration'), [
 				E('p', { 'class': 'spinning' }, _('Updating Lucky configuration, please wait...'))
 			]);
@@ -476,6 +493,7 @@ return view.extend({
 					return serviceAction('start');
 				})
 				.then(function() {
+					applying = false;
 					return new Promise(function(resolve) {
 						window.setTimeout(resolve, 900);
 					});
@@ -488,13 +506,18 @@ return view.extend({
 					showToast(_('Configuration updated successfully.'), 'info');
 				})
 				.catch(function(err) {
+					applying = false;
 					ui.hideModal();
 					showToast(_('Update failed: ') + (err.message || err), 'danger');
-					/* A failed write must not leave the service down. */
+					/* Restore only a service that was running before we stopped it;
+					 * never start one the user deliberately left stopped. */
+					if (!wasRunning)
+						return refreshAll().catch(function() { return null; });
 					return serviceAction('start')
 						.then(function() { return refreshAll(); })
 						.catch(function() { return null; });
-				});
+				})
+				.then(function() { applying = false; }, function() { applying = false; });
 		}
 
 		function openPortModal() {
@@ -698,11 +721,72 @@ return view.extend({
 			accountInput.focus();
 		}
 
+		/* Second-factor confirmation before returning a plaintext credential.
+		 * rpcd validates the current LuCI username/password via session.login;
+		 * the normal `info` response stays redacted and the gate logs every
+		 * reveal without recording the value. */
+		function openRevealConfirmModal() {
+			var userInput = E('input', {
+				'type': 'text', 'class': 'cbi-input-text', 'value': 'root',
+				'placeholder': 'root', 'autocomplete': 'off', 'spellcheck': 'false'
+			});
+			var pwInput = E('input', {
+				'type': 'password', 'class': 'cbi-input-password', 'value': '',
+				'autocomplete': 'current-password', 'spellcheck': 'false'
+			});
+			var errEl = E('div', { 'class': 'lucky-cred-error', 'role': 'alert' });
+
+			var fail = function(msg) {
+				errEl.textContent = msg;
+				errEl.style.display = 'block';
+			};
+
+			var submit = function() {
+				errEl.style.display = 'none';
+				var username = String(userInput.value || '').trim();
+				var password = String(pwInput.value || '');
+				if (!username || !password)
+					return fail(_('Enter your LuCI username and password to continue.'));
+				ui.showModal(_('View Login Credentials'), [
+					E('p', { 'class': 'spinning' }, _('Verifying your login password...'))
+				]);
+				callSessionLogin(username, password).then(function(res) {
+					if (!res || !res.ubus_rpc_session)
+						throw new Error(_('Invalid LuCI username or password.'));
+					ui.hideModal();
+					return openRevealAuthModal();
+				}).catch(function(err) {
+					ui.hideModal();
+					openRevealConfirmModal();
+					fail(err.message || _('Authentication failed.'));
+				});
+			};
+
+			ui.showModal(_('Confirm LuCI password'), [
+				E('p', { 'class': 'lucky-cred-intro' },
+					_('Re-enter your LuCI login password to view the saved Lucky credential.')),
+				E('div', { 'class': 'lucky-cred-grid' }, [
+					E('div', { 'class': 'lucky-cred-label' }, _('LuCI user')),
+					E('div', { 'class': 'lucky-cred-control' }, [userInput]),
+					E('div', { 'class': 'lucky-cred-label' }, _('Password')),
+					E('div', { 'class': 'lucky-cred-control' }, [ passwordControlGroup(pwInput) ])
+				]),
+				errEl,
+				E('div', { 'class': 'right' }, [
+					E('button', { 'type': 'button', 'class': 'btn', 'click': ui.hideModal }, _('Cancel')),
+					' ',
+					E('button', { 'type': 'button', 'class': 'btn cbi-button-positive', 'click': submit }, _('Confirm'))
+				])
+			]);
+			pwInput.focus();
+		}
+
 		/* On-demand recovery of a forgotten credential. This is the only path
 		 * that asks lucky-gate for the plaintext, and it is triggered by an
-		 * explicit click -- the normal `info` response stays redacted. The
-		 * password is masked by default and can be shown with the stock reveal
-		 * button; the gate logs every access without recording the value. */
+		 * explicit, authenticated click -- the normal `info` response stays
+		 * redacted. The password is masked by default and can be shown with
+		 * the stock reveal button; the gate logs every access without recording
+		 * the value. */
 		function openRevealAuthModal() {
 			ui.showModal(_('View Login Credentials'), [
 				E('p', { 'class': 'spinning' }, _('Reading the saved credential...'))
@@ -877,21 +961,24 @@ return view.extend({
 			var authLabel = firstLogin
 				? _('First login: set credentials now')
 				: (weakAuth ? _('Weak credential (built-in default or too simple)') : _('Strong credential configured'));
-			dom.content(refs.loginInfo, [
-				E('span', { 'class': 'lucky-badge ' + (weakAuth ? 'danger' : 'success') }, authLabel),
-				' ',
-				E('button', {
-					'type': 'button',
-					'class': 'btn cbi-button cbi-button-edit',
-					'click': function() { openSetAuthModal(false); }
-				}, _('Set credentials')),
-				' ',
-				E('button', {
-					'type': 'button',
-					'class': 'btn cbi-button',
-					'click': openRevealAuthModal
-				}, _('View credential'))
-			]);
+		var staleMirror = (conf.CredentialMirrorStale === true || conf.CredentialMirrorStale === 'true');
+		dom.content(refs.loginInfo, [
+			E('span', { 'class': 'lucky-badge ' + (weakAuth ? 'danger' : 'success') }, authLabel),
+			' ',
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-edit',
+				'click': function() { openSetAuthModal(false); }
+			}, _('Set credentials')),
+			' ',
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button',
+				'click': openRevealConfirmModal
+			}, _('View credential')),
+			staleMirror ? E('div', { 'class': 'lucky-cred-hint' },
+				_('The saved credential copy is stale: the password was changed inside the Lucky admin panel. View credential is disabled until it is updated through LuCI.')) : ''
+		]);
 
 			dom.content(refs.httpPort, [
 				E('span', { 'class': 'lucky-code-chip' }, String(conf.AdminWebListenPort || 16601)),

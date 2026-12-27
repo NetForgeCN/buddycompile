@@ -18,7 +18,8 @@
         │  每天 01:30 (北京) 解析 href="./vX.Y.Z/"，取最大稳定版
         ▼
 scripts/bump-version.py
-        │  下载 13 个 Linux tar.gz → 算 sha256 → 校验包内含可执行 ELF lucky
+        │  下载 13 个 Linux tar.gz → 算 sha256 → 与官网 checksums.txt 交叉比对
+        │  → 校验包内含可执行 ELF lucky
         │  改写 lucky/assets.json（13 个资产的完整清单）
         │  只把 Makefile 支持的 9 个架构写入 AUTO-GENERATED 块的 PKG_HASH
         ▼
@@ -43,12 +44,12 @@ scripts/bump-version.py
 | 包 | 菜单位置 | 说明 |
 |---|---|---|
 | `lucky` | Network | 核心二进制 + `/etc/init.d/lucky` + `/etc/config/lucky` |
-| `luci-app-lucky` | LuCI → Applications | 纯客户端 JS 界面（状态、启停、端口/安全入口、后台链接） |
+| `luci-app-lucky` | LuCI → Services | 纯客户端 JS 界面（状态、启停、端口/安全入口、凭据查看、后台链接） |
 | `luci-i18n-lucky-zh-cn` | LuCI → Translations | 由 `luci.mk` 依据 `po/zh_Hans/lucky.po` 自动生成 |
 
 默认后台 `http://<路由器>:16601`，配置目录 `/etc/config/lucky.daji`，UCI 在 `/etc/config/lucky`。LuCI 页面只做服务管理，端口转发 / DDNS / 反代 / ACME / WOL 都在 Lucky 自带后台里。
 
-`LUCI_DEPENDS:=+lucky +luci-base +rpcd +rpcd-mod-file`：`+lucky` 是硬约束，保证选界面必然带上核心；后两项是 `fs.exec` / 服务状态查询所需。rpcd ACL 只放行 `/usr/bin/lucky -info` 和 `/usr/libexec/lucky-gate info|set|wait-idle|ack-first-login *`，**不再**把核心的 `-baseConfInfo *` / `-setconf *` 暴露给 LuCI 会话。核心 3.8.1 的 `-baseConfInfo` 实际并不输出 `AdminAccount` / `AdminPassword`，所以 `lucky-gate` 把凭据强弱记在配置目录里的 root-only 状态文件（`.netforge-cred-state`）中，并据此注入 `WeakCredential` / `FirstLoginRequired`；写入仍校验键名、取值、强口令和 WAN 前置条件。`configdir` 在界面、gate 和 init 脚本里都做白名单校验，并拒绝符号链接。核心 CLI 只接受 `-value <argv>`，因此新密码写入时仍会短暂出现在核心进程 argv 中，但 LuCI 会话已无法再读回明文密码。
+`LUCI_DEPENDS:=+lucky +luci-base +rpcd +rpcd-mod-file`：`+lucky` 是硬约束，保证选界面必然带上核心；后两项是 `fs.exec` / 服务状态查询所需。rpcd ACL 只放行 `/usr/bin/lucky -info` 和 `/usr/libexec/lucky-gate info|set|wait-idle|ack-first-login *`，**不再**把核心的 `-baseConfInfo *` / `-setconf *` 暴露给 LuCI 会话；明文凭据读取 `reveal` 单独放在 `luci-app-lucky-credentials.json` 组（需 LuCI 登录密码二次确认），不随主 ACL 组授予受限用户。核心 3.8.1 的 `-baseConfInfo` 实际并不输出 `AdminAccount` / `AdminPassword`，所以 `lucky-gate` 把凭据强弱记在配置目录里的 root-only 状态文件（`.netforge-cred-state`）中，并据此注入 `WeakCredential` / `FirstLoginRequired`；写入仍校验键名、取值、强口令和 WAN 前置条件。`configdir` 在界面、gate 和 init 脚本里逐级校验字符白名单并拒绝中间路径符号链接。核心 CLI 只接受 `-value <argv>`，因此新密码写入时仍会短暂出现在核心进程 argv 中，但 LuCI 会话已无法再读回明文密码。
 
 ## 首次登录与 666/666
 
@@ -63,10 +64,19 @@ scripts/bump-version.py
 
 随机密码只用于**过渡**。LuCI 页面检测到 `FirstLoginRequired` 会自动弹出设置密码对话框，要求改成自己的账号密码；保存成功后 `ack-first-login` 清掉标记。对话框提供账号/密码「随机生成」按钮；每个密码框都套用 LuCI 自带密码控件的结构（`cbi-input-password` + `.control-group` + `∗` 显示按钮），账号、密码、确认密码三行左对齐、输入框等宽。已装机器的升级同样会重新播种一次（若状态文件存在则幂等跳过）。
 
-配置写入还有一处 25.12 特有坑：Lucky 的 `-setconf` 会启动自己的 host 并独占配置目录，守护进程在跑时直接调用会报 `configuration directory is already in use by another Lucky process ... context deadline exceeded`。因此 LuCI 的所有配置写入**无条件**走「`stop` → `lucky-gate wait-idle`（最多等 30 秒且要求进程真的退出）→ 写入 → `start`」，不依赖 `service.list` 的运行状态判断（它会滞后或漏报实例，一旦误判就会直接撞锁）；`lucky.init` 本身尊重 UCI 的 `enabled=0`，所以服务原本停止时多调一次 `start` 也不会把它拉起来。失败时兜底把服务拉回来。25.12 已删除 `ucitrack`，uci-defaults 不再写不存在的 `ucitrack` 配置；重载走 `lucky.init` 里 `procd_add_reload_trigger`。
+配置写入还有一处 25.12 特有坑：Lucky 的 `-setconf` 会启动自己的 host 并独占配置目录，守护进程在跑时直接调用会报 `configuration directory is already in use by another Lucky process ... context deadline exceeded`。因此 LuCI 的所有配置写入**无条件**走「`stop` → `lucky-gate wait-idle`（最多等 30 秒且要求进程真的退出）→ 写入 → `start`」，不依赖 `service.list` 的运行状态判断（它会滞后或漏报实例，一旦误判就会直接撞锁）；`lucky.init` 本身尊重 UCI 的 `enabled=0`，所以服务原本停止时多调一次 `start` 也不会把它拉起来；写入失败时只恢复原本处于运行态的服务，并限制同页并发提交。25.12 已删除 `ucitrack`，uci-defaults 不再写不存在的 `ucitrack` 配置；重载走 `lucky.init` 里 `procd_add_reload_trigger`。
 
 凭据通道还有一处**内核侧无法回避**的限制：Lucky 内核只提供 `-setconf -key K -value V`，没有从 stdin 或文件读值的开关（3.8.1 的 x86_64 二进制经 UPX 加壳，参数无法静态枚举，只能用实测到的这几个）。因此写入密码时明文会短暂出现在两个 root 进程的 argv 里：`/usr/libexec/lucky-gate set AdminPassword …` 和 `lucky -setconf … -value …`。窗口就是一次调用的时长，但任何能在本机读到 `/proc/<pid>/cmdline` 的用户都可能撞见。OpenWrt 默认只有 root 能登录 shell，实际风险面很小；如果确实给过别人非 root 账号，请注意这一点。更彻底的做法是绕过 CLI 直接写内核配置文件，但那要先逆清它的序列化方式并在真机上验证，目前不做。
 
+
+## r8 安全加固
+
+- `reveal`（查看明文凭据）从主 ACL 组移到独立的 `luci-app-lucky-credentials` 组，并要求重新输入 LuCI 登录密码（rpcd `session.login` 校验）。
+- `reveal` 的 root-only 凭据镜像记录核心凭据库 `lucky_base.lkcf`（及旧版 `admin.toml` / `lucky.conf`，若存在）的组合 sha256 指纹，LuCI 每次成功写入后同步刷新；若用户在 Lucky 自带后台改了密码，镜像立即失效并拒绝返回过期明文；`info` 输出 `CredentialMirrorStale` 供前端提示。
+- `seed` 失败不再静默忽略；`lucky.init` 启动前调用 `lucky-gate check-cred`，凭据缺失或状态不明时拒绝启动，杜绝回落到 `666/666`。已有凭据但缺状态标记时 `seed` 拒绝覆盖。
+- 网关补齐：`umask 077`（凭据文件从创建起即 root-only，消除 `chmod 600` 前的可读窗口）、完整 JSON 控制字符转义、逐级 configdir 符号链接校验、`-value` 前导 `-` 拦截、原子锁目录串行化（含锁归属标记，防止误删他人锁）、失败写入回滚、按操作前运行状态恢复服务、所有配置变更纳入审计。
+- `bump-version.py` 增加官网 `checksums.txt` 交叉校验，不一致则 fail-closed 保留旧 pin；每日自动检查与提交机制不变。
+- **已知限制**：核心 3.8.1 的凭据加密存于 `lucky_base.lkcf`，无法从核心反推明文，因此 LuCI 无法探测「用户绕过 LuCI 直接在 Lucky 后台改成弱口令」的情况；rpcd 的 `file exec` 不向子进程传递客户端 IP/用户，审计日志只记录操作类型、时间与 configdir，不声称记录来源地址。
 
 ## 全功能审查（r4 顺带修掉的问题）
 
@@ -92,7 +102,7 @@ scripts/bump-version.py
 ./scripts/feeds install -a
 
 git clone https://github.com/NetForgeCN/luci-app-lucky.git package/luci-app-lucky
-make menuconfig   # 勾选 LuCI → Applications → luci-app-lucky
+make menuconfig   # 勾选 LuCI → Services → luci-app-lucky
 ```
 
 后续更新本地检出：
@@ -117,12 +127,13 @@ wget -O dl/lucky_3.8.1_Linux_x86_64.tar.gz \
 ## 验收
 
 ```bash
-sh scripts/check.sh                  # 静态断言 + shell/node/JSON 语法检查
+sh scripts/check.sh                  # 静态断言 + 网关行为测试 + shell/node/JSON 语法检查
 python3 scripts/verify-bundle.py     # 静态检查：pin / hash / +lucky / 零运行时下载
+sh scripts/test-gate.sh              # 桩程序行为测试（JSON 转义、seed、check-cred、锁）
 python3 scripts/bump-version.py      # 手动检查官网最新版（已是最新则不动）
 ```
 
-前端回归用真实 25.12 LuCI 客户端（jsdom，只伪造 ubus 传输）驱动整页，47 条断言：
+前端回归用真实 25.12 LuCI 客户端（jsdom，只伪造 ubus 传输）驱动整页，59 条断言：
 
 ```bash
 npm install --prefix /tmp/luci-check jsdom
@@ -131,7 +142,7 @@ LUCI_RES=/path/to/openwrt/feeds/luci/modules/luci-base/htdocs/luci-static/resour
 # jsdom 若不在 Node 解析路径里：ln -s /tmp/luci-check/node_modules node_modules
 ```
 
-`--sabotage` 会还原「不先停服务就写配置」的旧顺序，用来证明测试不是空转：47/47 变 37/48。
+`--sabotage` 会还原「不先停服务就写配置」的旧顺序，用来证明测试不是空转：59/59 变 49/60。
 
 CI（`.github/workflows/verify.yml`）现在也跑这套：先按 `.github/luci-pin` 里钉住的 commit 浅取目标 LuCI 客户端、装同文件钉住版本的 jsdom，再以 `LUCI_REQUIRE=1` 调 `sh scripts/check.sh`。此前这个 workflow 只做四个语法/契约步骤，`check.sh` 从未在 CI 里执行过，等于静态断言和整页 DOM 断言都只有本地跑。`LUCI_REQUIRE=1` 的作用是把"缺 jsdom / 缺 LuCI 树"（脚本 exit 2）从跳过升级为失败——本地不设它，没有 jsdom 的机器照样能跑；CI 里既然装好了，跳过只可能是环境坏了。升级目标 OpenWrt 版本时改 `.github/luci-pin` 一处即可（与 hevsocks5、oxidns 共用同一个 LuCI commit）。
 
@@ -143,6 +154,18 @@ file build_dir/target-*/root-*/usr/bin/lucky     # statically linked
 ```
 
 刷机后**拔网线**启动，`/etc/init.d/lucky start` 应能起来，`:16601` 可访问。
+
+## 发布与在线更新（OpenWrt 25.12.7 x86_64）
+
+- **独立发版**：`.github/workflows/release.yml`（参考 `NetForgeCN/luci-app-oxidns` 的 `standalone-release.yml`）在打 `vX.Y.Z-rN` tag（与根 `Makefile` 的 `PKG_VERSION`/`PKG_RELEASE` 一致，或手动 `Run workflow`）时触发。它在 Alpine 3.23 容器里用 `apk-tools 3.x` 的 `apk mkpkg` 直接产出 OpenWrt 25.12 原生 ADB `.apk`（`ADBd` 头），并附 `.ipk` 与 `sha256sums.txt`；**不依赖 OpenWrt SDK、交叉编译工具链或固件构建库**。发布物只有本仓库的 `luci-app-lucky` 与 `luci-i18n-lucky-zh-cn` 两个包，不含内核。发布前跑完 `check.sh`（含真实 25.12 LuCI 客户端的 59 条 DOM 断言）、`verify-bundle.py`、`test-gate.sh`、`test-upgrade.sh`。
+- **在线更新脚本**：`lucky-openwrt-upgrade.sh` 在设备上运行，从 GitHub Release 拉取 `sha256sums.txt` 自动匹配当前包修订号，校验 SHA-256 后**只安装 `luci-app-lucky`（及中文翻译包）**，备份 `/etc/config/lucky` 与配置目录，重启 rpcd/lucky，清 LuCI 缓存；**不触碰 `/usr/bin/lucky`，不更新内核**。要换核心版本仍需重编译并刷入固件。
+
+```sh
+sh lucky-openwrt-upgrade.sh                       # 自动取最新 release
+VERSION=1.0.0-r13 sh lucky-openwrt-upgrade.sh      # 固定版本
+```
+
+保留的每日 `bump.yml` 只更新仓库里钉死的核心版本与哈希（下次编译固件生效），与发布/在线更新互不冲突。
 
 ## 许可
 

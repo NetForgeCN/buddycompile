@@ -12,30 +12,54 @@ chmod 0755 /usr/bin/luckyarch 2>/dev/null || \
 # the daemon starts, otherwise a freshly flashed device is reachable with the
 # well-known default until somebody happens to open the LuCI page. The gate
 # is idempotent: it does nothing once credential state exists.
+dir_mode() {
+	stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
+}
+
+valid_confdir() {
+	local dir="$1" part mode c depth=0
+	[ -n "$dir" ] || return 1
+	case "$dir" in /*) ;; *) return 1 ;; esac
+	case "$dir" in *..*) return 1 ;; esac
+	case "$dir" in *[!A-Za-z0-9/._-]*) return 1 ;; esac
+	part=''
+	local IFS=/
+	for c in $dir; do
+		[ -n "$c" ] || continue
+		part="$part/$c"
+		depth=$((depth + 1))
+		[ "$depth" -eq 1 ] || [ ! -L "$part" ] || return 1
+		if [ "$part" = "$dir" ] && [ -d "$part" ]; then
+			mode=$(dir_mode "$part") || return 1
+			case "$mode" in *[2367]) return 1 ;; esac
+		fi
+	done
+	return 0
+}
+
 CONFDIR='/etc/config/lucky.daji'
 if [ -f /etc/config/lucky ]; then
 	configured="$(uci -q get lucky.@lucky[0].configdir 2>/dev/null || true)"
-	case "$configured" in
-		/*)
-			case "$configured" in
-				*..*) ;;
-				*[!A-Za-z0-9/._-]*) ;;
-				*) [ ! -L "$configured" ] && CONFDIR="$configured" ;;
-			esac
-			;;
-	esac
+	if valid_confdir "$configured"; then
+		CONFDIR="$configured"
+	fi
 fi
 mkdir -p "$CONFDIR" 2>/dev/null || \
 	logger -t luci-lucky -p daemon.warn "failed to create Lucky config directory: $CONFDIR"
 
 if [ -x /usr/libexec/lucky-gate ] && [ -x /usr/bin/lucky ]; then
-	/usr/libexec/lucky-gate seed "$CONFDIR" || \
-		logger -t luci-lucky -p daemon.warn "failed to seed random Lucky credentials in $CONFDIR"
+	if ! /usr/libexec/lucky-gate seed "$CONFDIR"; then
+		logger -t luci-lucky -p daemon.err "failed to seed random Lucky credentials in $CONFDIR; lucky.init will refuse to start"
+		rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/ 2>/dev/null || true
+		exit 1
+	fi
 else
 	logger -t luci-lucky -p daemon.err "lucky-gate or Lucky core missing; cannot seed credentials"
+	rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/ 2>/dev/null || true
+	exit 1
 fi
 
-rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache/ 2>/dev/null || \
+rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/ 2>/dev/null || \
 	logger -t luci-lucky -p daemon.warn "failed to clear LuCI caches"
 
 exit 0

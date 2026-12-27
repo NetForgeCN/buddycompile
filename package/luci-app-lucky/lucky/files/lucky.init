@@ -5,15 +5,20 @@ STOP=15
 USE_PROCD=1
 
 PROG=/usr/bin/lucky
+GATE=/usr/libexec/lucky-gate
 DEFAULT_CONFDIR=/etc/config/lucky.daji
 
 # The config directory reaches the core as an argv element (procd does not
 # invoke a shell), but it still decides where the core writes its state. Keep
 # it a simple absolute path: no parent traversal, no shell metacharacters and
-# no whitespace/control characters.
-valid_confdir() {
-	local dir="$1"
+# no whitespace/control characters. Validate every component so an intermediate
+# symlink cannot redirect the core's writes elsewhere.
+dir_mode() {
+	stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
+}
 
+valid_confdir() {
+	local dir="$1" part mode c depth=0
 	[ -n "$dir" ] || return 1
 	case "$dir" in
 		/*) ;;
@@ -25,6 +30,18 @@ valid_confdir() {
 	case "$dir" in
 		*[!A-Za-z0-9/._-]*) return 1 ;;
 	esac
+	part=''
+	local IFS=/
+	for c in $dir; do
+		[ -n "$c" ] || continue
+		part="$part/$c"
+		depth=$((depth + 1))
+		[ "$depth" -eq 1 ] || [ ! -L "$part" ] || return 1
+		if [ "$part" = "$dir" ] && [ -d "$part" ]; then
+			mode=$(dir_mode "$part") || return 1
+			case "$mode" in *[2367]) return 1 ;; esac
+		fi
+	done
 	return 0
 }
 
@@ -58,17 +75,27 @@ start_service() {
 		logger -t lucky -p daemon.warn "Invalid config directory '$CONFDIR'; using $DEFAULT_CONFDIR"
 		CONFDIR="$DEFAULT_CONFDIR"
 	fi
-
-	# Do not let a pre-existing symlink redirect Lucky's writes elsewhere.
-	if [ -L "$CONFDIR" ]; then
-		logger -t lucky -p daemon.warn "Config directory is a symlink: $CONFDIR; using $DEFAULT_CONFDIR"
-		CONFDIR="$DEFAULT_CONFDIR"
-	fi
+	valid_confdir "$CONFDIR" || {
+		logger -t lucky -p daemon.err "Default config directory is invalid: $CONFDIR"
+		return 1
+	}
 
 	[ -d "$CONFDIR" ] || mkdir -p "$CONFDIR" 2>/dev/null || {
 		logger -t lucky -p daemon.err "Unable to create config directory: $CONFDIR"
 		return 1
 	}
+
+	# Fail closed: never launch the daemon with the built-in 666/666 credential
+	# or when credential seeding failed at first boot.
+	if [ -x "$GATE" ]; then
+		"$GATE" check-cred "$CONFDIR" || {
+			logger -t lucky -p daemon.err "Refusing to start Lucky with missing or weak credentials; run /usr/libexec/lucky-gate seed $CONFDIR"
+			return 1
+		}
+	else
+		logger -t lucky -p daemon.err "Credential gate missing: $GATE"
+		return 1
+	fi
 
 	procd_open_instance "lucky"
 	procd_set_param command "$PROG" -cd "$CONFDIR"

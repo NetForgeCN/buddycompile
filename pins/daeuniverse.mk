@@ -2,17 +2,17 @@
 # Binaries are vendored in vendor/daeuniverse/ (immutable git objects).
 # prepare.sh copies them into OpenWrt's dl/ so builds never hit the
 # mutable upstream release. DAEU_UPSTREAM_* is provenance only.
-DAEU_TAG:=daeuniverse_2.0.1-r3_honk_2026.12.24_c0c9de7_dae_2026.12.24_92abfe0
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r3_honk_2026.12.24_c0c9de7_dae_2026.12.24_92abfe0/
+DAEU_TAG:=daeuniverse_2.0.1-r3_honk_2026.12.27_62465a1_dae_2026.12.27_8ee295f
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r3_honk_2026.12.27_62465a1_dae_2026.12.27_8ee295f/
 DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r3-openwrt-25.12.7.apk
 DAEU_VERSION_LUCI:=2.0.1
-DAEU_HASH_LUCI:=8f5f0f19aa05bf9b3b3fdb05049366afec459062bcf74882f7df749736d53495
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.359.14781.c65bb9e-openwrt-25.12.7.apk
-DAEU_VERSION_I18N:=26.359.14781
-DAEU_HASH_I18N:=aa589cfa05f58658f7d2cc01532930f513b26a3766328900ef9bd1ce250f45d8
-DAEU_ASSET_HONK:=honk-2026.12.24.c0c9de7-r1-x86_64-openwrt-25.12.7.apk
-DAEU_VERSION_HONK:=2026.12.24
-DAEU_HASH_HONK:=fe0c91be095877291faa7ecddda7563ba2b8d68c14c63609046fd1cfdd8f4520
-DAEU_ASSET_DAE:=dae-2026.12.24.92abfe0-r1-x86_64-openwrt-25.12.7.apk
-DAEU_VERSION_DAE:=2026.12.24
-DAEU_HASH_DAE:=aed6482d1ceb16e379b1ab05190bf7a2b5814a0a1f89501da039ea17e6f82da2
+DAEU_HASH_LUCI:=22b970a33e8aaa7dff74bce4e80bae81df5b33063fbdbae15f66a90ed722d1d0
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-26.361.21420.07a22b6-openwrt-25.12.7.apk
+DAEU_VERSION_I18N:=26.361.21420
+DAEU_HASH_I18N:=0d6ffab4d463d864e8f3f8b85204e8347316286627f39cad03350c6dc4651869
+DAEU_ASSET_HONK:=honk-2026.12.27.62465a1-r1-x86_64-openwrt-25.12.7.apk
+DAEU_VERSION_HONK:=2026.12.27
+DAEU_HASH_HONK:=bf4103ad3e25bde53a92d510dd42d6618190951b273958bd7941e17f19d5fcbb
+DAEU_ASSET_DAE:=dae-2026.12.27.8ee295f-r1-x86_64-openwrt-25.12.7.apk
+DAEU_VERSION_DAE:=2026.12.27
+DAEU_HASH_DAE:=d9fbc43df323137faf0a48b3ac25984448268ece6bcb34ae0037fdd22fcdd645

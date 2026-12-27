@@ -256,6 +256,20 @@ def main() -> int:
                 hashes[arch] = digest
                 print(f"  {arch:20s} {digest}")
 
+        # Cross-check every downloaded asset against the publisher's checksums.txt
+        # before touching the pin. A mismatch or a missing manifest fails closed
+        # and keeps the existing pin valid.
+        sums = text(f"{BASE}/{release_dir}/checksums.txt")
+        published: dict[str, str] = {}
+        for line in sums.splitlines():
+            m = re.match(r"^([0-9a-fA-F]{64})[ \t]+\*?(\S+)$", line)
+            if m:
+                published[m.group(2)] = m.group(1).lower()
+        for arch, digest in hashes.items():
+            name = f"lucky_{ver}_Linux_{arch}.tar.gz"
+            if published.get(name) != digest:
+                raise RuntimeError(f"checksums.txt mismatch for {name}")
+
         block = render_block(ver, release_dir, hashes, now)
         rewrite_makefile(block)
 

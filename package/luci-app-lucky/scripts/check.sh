@@ -6,7 +6,9 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 VIEW="$ROOT/htdocs/luci-static/resources/view/lucky/config.js"
 GATE="$ROOT/root/usr/libexec/lucky-gate"
 DEFAULTS="$ROOT/root/etc/uci-defaults/66_luci-lucky"
-ACL="$ROOT/root/usr/share/rpcd/acl.d/luci-app-lucky.json"
+ACL_DIR="$ROOT/root/usr/share/rpcd/acl.d"
+ACL="$ACL_DIR/luci-app-lucky.json"
+ACL_CREDS="$ACL_DIR/luci-app-lucky-credentials.json"
 INIT="$ROOT/lucky/files/lucky.init"
 fail=0
 ok=0
@@ -35,6 +37,7 @@ fi
 
 has 'init script loads rc.common' '/bin/sh /etc/rc.common' "$INIT"
 has 'init script uses procd' 'USE_PROCD=1' "$INIT"
+has 'init script refuses weak credentials' 'check-cred' "$INIT"
 has 'gate waits for the core to exit' 'cmd_wait_idle()' "$GATE"
 has 'gate seeds random credentials' 'cmd_seed()' "$GATE"
 has 'gate clears the first-login marker' 'cmd_ack_first_login()' "$GATE"
@@ -51,12 +54,24 @@ haslit 'gate reveal validates configdir' 'valid_confdir "$dir" || fail' "$GATE"
 haslit 'gate reveal audit-logs without the password' \
 	'credential revealed via LuCI' "$GATE"
 has 'gate reveal JSON-escapes values' 'json_escape' "$GATE"
-has 'ACL allows reveal' 'lucky-gate reveal' "$ACL"
+hasnt 'ACL does not expose reveal in the main group' 'lucky-gate reveal' "$ACL"
+has 'ACL isolates reveal in its own group' 'lucky-gate reveal *' "$ACL_CREDS"
+has 'gate refuses to serve a stale credential mirror' 'mirror_fresh "$dir"' "$GATE"
+has 'gate binds the mirror to the core credential database' 'cred_fingerprint' "$GATE"
+has 'gate check-cred guards startup' 'cmd_check_cred()' "$GATE"
+has 'gate serializes writes with an atomic lock' 'lock_acquire' "$GATE"
+has 'gate creates files root-only by default' 'umask 077' "$GATE"
+has 'check-cred tolerates a missing state marker' 'credential state marker missing or weak' "$GATE"
+haslit 'gate escapes control characters in reveal JSON' 'ENVIRON["JSON_ESC_VAL"]' "$GATE"
+has 'gate validates every configdir path component' 'for c in $dir; do' "$GATE"
 has 'view exposes a View credential button' 'View credential' "$VIEW"
 has 'view has a reveal modal' 'openRevealAuthModal' "$VIEW"
+has 'view requires a second-factor login check' 'openRevealConfirmModal' "$VIEW"
+has 'view calls session.login before reveal' "object: 'session'" "$VIEW"
+has 'view honours the stale mirror flag' 'CredentialMirrorStale' "$VIEW"
 haslit 'view reveal calls the gate reveal command' \
 	"runGate(['reveal', state.configDir]" "$VIEW"
-hasnt 'gate never puts the password in the normal info response' 'password:" "$password"' "$GATE"
+haslit 'gate info redacts the password and injects server flags' 'WeakCredential' "$GATE"
 # 播种出来的明文密码只在用户换成自己的密码之前有意义，之后必须从 flash 上消失。
 haslit 'gate drops the seeded plaintext password once a real one is set' \
 	'rm -f "$INITIAL_CRED_FILE"' "$GATE"
@@ -92,7 +107,19 @@ has 'shell init scripts use the full digit range' '[!A-Za-z0-9/._-]' "$INIT"
 has 'gate configdir whitelist uses the full digit range' '[!A-Za-z0-9/._-]' "$GATE"
 has 'gate validates SafeURL with the view-compatible rule' 'SafeURL must start with /' "$GATE"
 
-for f in "$GATE" "$DEFAULTS" "$INIT"; do
+# Independent packaging: native ADB .apk (25.12), no core embedded.
+PKG_SCRIPT="$ROOT/scripts/build-luci-package.sh"
+RELEASE_CI="$ROOT/.github/workflows/release.yml"
+has 'standalone packager builds native ADB apk via apk mkpkg' 'build-apk-mkpkg.sh' "$PKG_SCRIPT"
+has 'standalone packager drops +lucky from standalone depends' "grep -vx 'lucky'" "$PKG_SCRIPT"
+hasnt 'standalone packager never stages a core binary' 'DATA_DIR/usr/bin/lucky' "$PKG_SCRIPT"
+haslit 'standalone packager verifies apk-tools 3.x' '^apk-tools 3\.' "$PKG_SCRIPT"
+has 'release CI builds inside Alpine 3.23' 'alpine:3.23' "$RELEASE_CI"
+has 'release CI checks ADBd magic' 'ADBd' "$RELEASE_CI"
+hasnt 'release CI does not compile an OpenWrt SDK' 'openwrt-sdk-' "$RELEASE_CI"
+hasnt 'release CI does not mirror buddy-latest' 'buddy-latest' "$RELEASE_CI"
+
+for f in "$GATE" "$DEFAULTS" "$INIT" "$PKG_SCRIPT" "$ROOT/scripts/build-apk-mkpkg.sh" "$ROOT/lucky-openwrt-upgrade.sh"; do
 	if sh -n "$f" 2>/dev/null; then pass "shell syntax: $(basename "$f")"; else bad "shell syntax: $(basename "$f")"; fi
 done
 
@@ -103,7 +130,9 @@ else
 fi
 
 if command -v python3 >/dev/null 2>&1; then
-	if python3 -m json.tool "$ACL" >/dev/null 2>&1; then pass 'rpcd ACL is valid JSON'; else bad 'rpcd ACL is valid JSON'; fi
+	for acl in "$ACL" "$ACL_CREDS"; do
+		if python3 -m json.tool "$acl" >/dev/null 2>&1; then pass "rpcd ACL is valid JSON: $(basename "$acl")"; else bad "rpcd ACL is valid JSON: $(basename "$acl")"; fi
+	done
 else
 	printf 'SKIP ACL JSON validation: python3 missing\n' >&2
 fi
@@ -129,6 +158,21 @@ elif [ "${LUCI_REQUIRE:-0}" = 1 ]; then
 	bad 'luci-client-check.mjs (LUCI_RES unset or node missing, but LUCI_REQUIRE=1)'
 else
 	printf 'SKIP luci-client-check: LUCI_RES unset (export it to run the DOM assertions)\n' >&2
+fi
+
+if [ -x "$ROOT/scripts/test-gate.sh" ] || [ -f "$ROOT/scripts/test-gate.sh" ]; then
+	if sh "$ROOT/scripts/test-gate.sh" >/dev/null 2>&1; then
+		pass 'gate behaviour tests'
+	else
+		bad 'gate behaviour tests'
+	fi
+fi
+if [ -f "$ROOT/scripts/test-upgrade.sh" ]; then
+	if sh "$ROOT/scripts/test-upgrade.sh" >/dev/null 2>&1; then
+		pass 'upgrade script behaviour tests'
+	else
+		bad 'upgrade script behaviour tests'
+	fi
 fi
 
 printf '\n%s\n' "$([ "$fail" -eq 0 ] && echo 'all static checks passed' || echo 'static checks FAILED')"
