@@ -10,7 +10,7 @@ PKG_VERSION:=0.5.6
 # and its Rules page are gone. Geo data is now fetched by the core's download
 # executor on a daily cron job; the LuCI Geo page, rpcd methods and shell timer
 # have been removed as well.
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 # Ace Editor (htdocs/luci-static/resources/oxidns-ace) is BSD-3-Clause licensed;
 # both license texts are shipped in the package metadata.
