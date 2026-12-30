@@ -31,6 +31,16 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.5.9] - 2026-12-31
+
+### Changed
+- Project-wide positive-architecture cleanup: rewrite historical migration, compatibility and audit-id commentary across init.d, postinst, Makefiles, rpcd libraries, warm keeper, prewarm lock, frontend, docs and validation scripts as direct descriptions of the current architecture. Runtime upgrade invariants (UCI section ID, tmpfs query recorder, apk protected init script, dual-stack hijack family) are renamed to positive contracts without changing behaviour: `ensure_prewarm_section_id`, `ensure_recorder_tmpfs`, `copyViaExecCommand`, `create_apk_gzip_segments`.
+- Documentation: align README and AGENTS.md version examples with the current release, correct the "Save & Restart" description (hard restart + readiness wait) versus "Save & Reload" (`/api/reload`), and update `runtime-pins.json` to describe only the per-target pin manifest.
+- Repository layout: remove obsolete build artifacts from `dist/` so only the current release remains.
+
+### Removed
+- Dead compatibility code: the unused `PREWARM_LOCK_MAX_AGE` alias, the `oxidns_running_pid()` wrapper, the format-1 pin manifest fallback, and the negative guard for the long-removed `credentials_migrate` RPC.
+
 ## [0.5.8] - 2026-12-31
 
 ### Fixed
