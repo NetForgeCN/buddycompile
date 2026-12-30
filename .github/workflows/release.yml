@@ -12,10 +12,8 @@ name: Release firmware
 # auto-generated v<date>-<short sha> when left empty).
 
 on:
-  # TEMPORARY (history rewrite): tag trigger disabled while rewritten tags are
-  # pushed so force-pushing old release tags does not launch 5 full firmware
-  # release builds. Restored in the immediately following commit.
-  # tags: ['v*']
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
