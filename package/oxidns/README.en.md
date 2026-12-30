@@ -147,7 +147,7 @@ git clone https://github.com/NetForgeCN/luci-app-oxidns.git
 cd luci-app-oxidns
 
 # App only; install the core later from LuCI
-./scripts/build-luci-package.sh 0.5.7 dist
+./scripts/build-luci-package.sh 0.5.8 dist
 
 # App with embedded core (pick the asset for your CPU)
 curl -fL -O https://github.com/svenshi/oxidns/releases/download/v1.7.1/oxidns-x86_64-unknown-linux-musl.tar.gz
@@ -155,7 +155,7 @@ cat > sha256sums.txt <<'EOF'
 6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c  oxidns-x86_64-unknown-linux-musl.tar.gz
 EOF
 sha256sum -c sha256sums.txt
-./scripts/build-luci-package.sh 0.5.7 dist-embedded \
+./scripts/build-luci-package.sh 0.5.8 dist-embedded \
 	oxidns-x86_64-unknown-linux-musl.tar.gz \
 	6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c
 ```
@@ -215,7 +215,7 @@ checks still run.
 
 - The core and WebUI live in `/etc/oxidns/core/`; `/usr/bin/oxidns` and `/usr/share/oxidns/webui` are symlinks to them, restored at boot if missing.
 - LuCI views, the rpcd backend and `/etc/init.d/oxidns` are installed under `/usr` and replaced by sysupgrade; configuration, the rule working copy and the core stay in `/etc`.
-- `/etc/oxidns` and `/etc/config/oxidns` are added to `/etc/sysupgrade.conf` and `/lib/upgrade/keep.d/luci-app-oxidns`. After a keep-settings firmware upgrade, reinstall the app once to restore the `/usr` files.
+- Explicit items under `/etc/oxidns` (`config.yaml`, `prewarm.txt`, `rules`, `api-auth.env`, `core`) plus `/etc/config/oxidns` are added to `/etc/sysupgrade.conf` and `/lib/upgrade/keep.d/luci-app-oxidns`. The query recorder lives on tmpfs (`/tmp/oxidns-query.sqlite`), so audit history never fills flash or enters sysupgrade backups and is cleared on reboot or upgrade. After a keep-settings firmware upgrade, reinstall the app once to restore the `/usr` files.
 - Upgrade the core with `Core -> Check Update`; Geo data is refreshed by `geo_download` + cron in the config. On service start, the `webui` directory inside the core's working directory is linked to `/usr/share/oxidns/webui` (only when `api.http.webui.root` points at that managed path), so an in-app core upgrade updates the pages actually served.
 
 ## Default paths

@@ -31,6 +31,12 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.5.8] - 2026-12-31
+
+### Fixed
+- Startup: `check_rule_files()` now skips `dynamic_domain_set` backing files (such as `/etc/oxidns/rules/allowlist.txt`). Those providers create their own file and may legitimately be empty, so a missing or empty allowlist no longer produces the misleading "config references rule files that are not installed" error. Static `domain_set.files` / `adguard_rule.files` are still checked, and dynamic files are excluded from the stale-file notice.
+- Storage: the `query_recorder` SQLite database now lives on tmpfs (`/tmp/oxidns-query.sqlite`, `retention_days: 2`), so audit history never fills overlay flash or enters sysupgrade backups. `init.d start_service()` and `oxidns-postinst-init` migrate existing configs once and delete legacy `/etc/oxidns/query-recorder.sqlite*` files; sysupgrade keep lists name explicit `/etc/oxidns` items instead of the whole directory. Add offline regression tests covering both fixes.
+
 ## [0.5.7] - 2026-12-28
 
 ### Changed

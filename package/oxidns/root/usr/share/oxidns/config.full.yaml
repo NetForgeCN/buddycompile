@@ -15,7 +15,7 @@
 #   7. forward_internal = "udp://127.0.0.1:53"：若 dnsmasq 在其他地址按实际修改。
 #   8. forward_cn / forward_abroad / forward_privacy：按本机线路实测选择上游与 dial_addr。
 #   9. udp_in / tcp_in 监听端口 ":5335"：与 DNS 劫持目标端口及客户端 DNS 保持一致。
-#  10. log / recorder_main 保留期、四缓存 size 按设备内存与磁盘调整。
+#  10. log / recorder_main 保留期与 tmpfs 路径、四缓存 size 按设备内存调整。
 # 其余分流顺序、语义化 matcher、预热专区、Apple 直连与 Geo 校验链均为功能配置，
 # 可按需要保留或调整。
 # ==============================================================================
@@ -388,16 +388,17 @@ plugins:
       mode: "null"
       short_circuit: true
 
-  # 观测：SQLite 审计 + 指标采集；审计落 /etc 保留 7 天（retention_days），隐私查询不写入。
+  # 观测：SQLite 审计 + 指标采集；审计落 tmpfs（不写闪存、不进 sysupgrade 备份、
+  # 重启自动清零），单次运行按 retention_days 限制内存占用；隐私查询不写入。
   - tag: recorder_main
     type: query_recorder
     args:
-      path: "/etc/oxidns/query-recorder.sqlite"
+      path: "/tmp/oxidns-query.sqlite"
       queue_size: 8192
       batch_size: 256
       flush_interval_ms: 500
       memory_tail: 1024
-      retention_days: 7
+      retention_days: 2
       cleanup_interval_hours: 6
       reader_concurrency: 2
 

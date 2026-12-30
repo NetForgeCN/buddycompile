@@ -4262,6 +4262,94 @@ rm -rf "$CRON_T"
 [ "$CRON_RC" -eq 0 ] || exit 1
 unset CRON_RC
 
+# Query recorder path and legacy SQLite retirement: audit history must live on
+# tmpfs so sysupgrade backups and flash never carry a multi-hundred-MB file.
+grep -q 'path: "/tmp/oxidns-query.sqlite"' root/usr/share/oxidns/config.full.yaml || {
+	echo "config.full.yaml must place query_recorder on tmpfs" >&2; exit 1; }
+grep -q 'retention_days: 2' root/usr/share/oxidns/config.full.yaml || {
+	echo "config.full.yaml must bound tmpfs recorder retention" >&2; exit 1; }
+for f in root/etc/init.d/oxidns "$PI_HELPER"; do
+	grep -qF 'path: "/etc/oxidns/query-recorder.sqlite"' "$f" || {
+		echo "$f must migrate legacy /etc/oxidns query_recorder path" >&2; exit 1; }
+	grep -qF '/etc/oxidns/query-recorder.sqlite-wal' "$f" || {
+		echo "$f must remove legacy query_recorder SQLite sidecars" >&2; exit 1; }
+done
+grep -qF '/etc/oxidns/config.yaml' "$PI_HELPER" || {
+	echo "postinst-init must keep explicit /etc/oxidns items" >&2; exit 1; }
+if grep -qE '^[[:space:]]*(for entry in /etc/oxidns |printf .* /etc/oxidns /etc/config/oxidns)' "$PI_HELPER"; then
+	echo "postinst-init must not keep the whole /etc/oxidns directory" >&2; exit 1
+fi
+grep -qF '/etc/oxidns/config.yaml' Makefile || {
+	echo "postrm must retire the explicit sysupgrade.conf items" >&2; exit 1; }
+
+# Offline functional test for check_rule_files and legacy recorder migration.
+# Dynamic domain sets (allowlist.txt) self-create their file and may be empty;
+# only static domain_set/adguard_rule files are required inputs.
+RULE_T="$(mktemp -d "${TMPDIR:-/tmp}/ox-rules.XXXXXX")"
+python3 - "$RULE_T" <<'PY'
+import os, subprocess, sys
+t = sys.argv[1]
+root = os.path.abspath('.')
+rules = os.path.join(t, 'rules')
+os.makedirs(rules, exist_ok=True)
+sh = os.path.join(t, 'drive.sh')
+open(sh, 'w').write(
+    '#!/bin/sh\nset -eu\n'
+    'RULES_DIR=' + rules + '\n'
+    'CONFIG_PATH=' + t + '/config.yaml\n'
+    'TMPDIR=' + t + '\n'
+    'logger() { :; }\n'
+    '. ' + root + '/root/etc/init.d/oxidns\n'
+    'case "$1" in\n'
+    '  rules) check_rule_files ;;\n'
+    '  migrate) retire_legacy_recorder_db ;;\n'
+    'esac\n')
+os.chmod(sh, 0o755)
+
+def drive(mode):
+    return subprocess.run(['sh', sh, mode], text=True, capture_output=True,
+                          env=dict(os.environ, TMPDIR=t), timeout=20)
+
+cfg = os.path.join(t, 'config.yaml')
+def write_cfg(recorder_path):
+    open(cfg, 'w').write(
+        'plugins:\n'
+        '  - tag: allowlist\n    type: dynamic_domain_set\n'
+        '    args:\n      path: "' + rules + '/allowlist.txt"\n'
+        '  - tag: static_set\n    type: domain_set\n'
+        '    args:\n      files:\n        - "' + rules + '/static.txt"\n'
+        '  - tag: recorder_main\n    type: query_recorder\n'
+        '    args:\n      path: "' + recorder_path + '"\n')
+
+# A: dynamic allowlist missing, static file present -> no warning at all.
+write_cfg('/tmp/oxidns-query.sqlite')
+open(os.path.join(rules, 'static.txt'), 'w').write('example.com\n')
+r = drive('rules')
+assert r.returncode == 0 and not r.stdout.strip() and not r.stderr.strip(), (r.stdout, r.stderr)
+
+# B: empty dynamic allowlist -> neither missing nor stale-file notice.
+open(os.path.join(rules, 'allowlist.txt'), 'w').close()
+r = drive('rules')
+assert r.returncode == 0 and not r.stdout.strip() and not r.stderr.strip(), (r.stdout, r.stderr)
+
+# C: static file missing -> still reported explicitly.
+os.remove(os.path.join(rules, 'static.txt'))
+r = drive('rules')
+assert r.returncode == 0 and 'static.txt' in r.stderr and 'not installed' in r.stderr, (r.stdout, r.stderr)
+assert 'allowlist.txt' not in r.stderr, r.stderr
+
+# D: legacy /etc recorder path migrates once to tmpfs.
+write_cfg('/etc/oxidns/query-recorder.sqlite')
+r = drive('migrate')
+assert r.returncode == 0, (r.stdout, r.stderr)
+assert 'path: "/tmp/oxidns-query.sqlite"' in open(cfg).read()
+print('check_rule_files + recorder migration: ok')
+PY
+RULE_RC=$?
+rm -rf "$RULE_T"
+[ "$RULE_RC" -eq 0 ] || exit 1
+unset RULE_RC
+
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a
 # skipped assertion can never be read as a pass.

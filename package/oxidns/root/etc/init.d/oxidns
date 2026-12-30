@@ -183,9 +183,31 @@ restore_core_links() {
 # ship (the three standalone ad lists were dropped in r21). Collect what the
 # config actually references so a missing source is named by the seeding check
 # below instead of surfacing as OxiDNS' bare "failed to open text source".
+# Static providers (domain_set.files / adguard_rule.files) abort the core when
+# their file is missing. dynamic_domain_set providers create and manage their
+# own backing file and may legitimately be empty, so their paths are neither
+# required inputs nor stale files to report.
 config_rule_files() {
 	[ -r "$CONFIG_PATH" ] || return 0
 	awk -v pre="$RULES_DIR/" '
+		/^[[:space:]]*-[[:space:]]*tag:/ { dynamic = 0; next }
+		/^[[:space:]]*type:/ { dynamic = (index($0, "dynamic_domain_set") > 0); next }
+		dynamic { next }
+		{
+			i = index($0, pre)
+			if (i == 0) next
+			s = substr($0, i + length(pre))
+			sub(/[^A-Za-z0-9._-].*$/, "", s)
+			if (s != "") print s
+		}' "$CONFIG_PATH" 2>/dev/null | sort -u
+}
+
+config_dynamic_rule_files() {
+	[ -r "$CONFIG_PATH" ] || return 0
+	awk -v pre="$RULES_DIR/" '
+		/^[[:space:]]*-[[:space:]]*tag:/ { dynamic = 0; next }
+		/^[[:space:]]*type:/ { dynamic = (index($0, "dynamic_domain_set") > 0); next }
+		!dynamic { next }
 		{
 			i = index($0, pre)
 			if (i == 0) next
@@ -214,6 +236,7 @@ check_rule_files() {
 	# to start with no clue which file it wanted.
 	unresolved_rules=""
 	referenced_rules="$(config_rule_files)"
+	dynamic_rules="$(config_dynamic_rule_files)"
 	for rule_file in $referenced_rules; do
 		[ -s "$RULES_DIR/$rule_file" ] && continue
 		unresolved_rules="$unresolved_rules $rule_file"
@@ -233,7 +256,7 @@ check_rule_files() {
 		case "$rule_name" in
 		.*) continue ;;
 		esac
-		case " $referenced_rules " in
+		case " $referenced_rules $dynamic_rules " in
 		*" $rule_name "*) continue ;;
 		esac
 		logger -t oxidns -p daemon.notice \
@@ -251,6 +274,30 @@ seed_prewarm_file() {
 	if cp "$PREWARM_DEFAULT_FILE" "$PREWARM_FILE" 2>/dev/null; then
 		logger -t oxidns "seeded $PREWARM_FILE from package template"
 	fi
+	return 0
+}
+
+# One-time migration for configs that still point the query recorder at /etc:
+# switch to tmpfs and remove the legacy SQLite database. Audit history is
+# disposable runtime state; keeping it on flash filled the overlay and bloated
+# sysupgrade backups. Idempotent and locked against concurrent service starts.
+retire_legacy_recorder_db() {
+	REC_FILE="$CONFIG_PATH"
+	[ -r "$REC_FILE" ] || return 0
+	if grep -qF 'path: "/etc/oxidns/query-recorder.sqlite"' "$REC_FILE" 2>/dev/null; then
+		REC_LOCK="${TMPDIR:-/tmp}/luci-oxidns/recorder-migrate.lock"
+		mkdir -p "$(dirname "$REC_LOCK")" 2>/dev/null || true
+		if mkdir "$REC_LOCK" 2>/dev/null; then
+			sed 's|path: "/etc/oxidns/query-recorder.sqlite"|path: "/tmp/oxidns-query.sqlite"|' \
+				"$REC_FILE" > "$REC_FILE.recorder.$$" 2>/dev/null &&
+				mv -f "$REC_FILE.recorder.$$" "$REC_FILE" 2>/dev/null || \
+				rm -f "$REC_FILE.recorder.$$" 2>/dev/null || true
+			rmdir "$REC_LOCK" 2>/dev/null || true
+		fi
+	fi
+	rm -f /etc/oxidns/query-recorder.sqlite \
+		/etc/oxidns/query-recorder.sqlite-wal \
+		/etc/oxidns/query-recorder.sqlite-shm 2>/dev/null || true
 	return 0
 }
 
@@ -326,6 +373,7 @@ start_service() {
 	sync_warm_rebuild_cron "$cron_enabled" "$WARM_KEEPER_BIN"
 	restore_core_links
 	check_rule_files
+	retire_legacy_recorder_db
 	seed_prewarm_file
 
 	if [ ! -x "$PROG" ]; then

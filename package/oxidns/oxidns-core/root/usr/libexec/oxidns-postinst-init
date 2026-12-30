@@ -1,17 +1,34 @@
 #!/bin/sh
 # Shared postinst initialisation for luci-app-oxidns and oxidns-core.
-# Keep the core binary, webui and configuration across firmware upgrades and
-# self-heal the runtime symlinks when only the persistent copy survived.
+# Keep the core binary, webui, configuration and operator rules across firmware
+# upgrades, self-heal the runtime symlinks, and retire legacy persistent state.
 KEEP_CONF=/etc/sysupgrade.conf
+# Keep explicit paths instead of the whole /etc/oxidns directory: the legacy
+# SQLite query recorder database could grow to hundreds of MB and bloat every
+# sysupgrade backup. Operator data stays in these files and directories.
+KEEP_ITEMS="
+/etc/oxidns/config.yaml
+/etc/oxidns/prewarm.txt
+/etc/oxidns/rules
+/etc/oxidns/api-auth.env
+/etc/oxidns/core
+/etc/oxidns/.init-script.sha256
+/etc/config/oxidns
+"
 [ -e "$KEEP_CONF" ] || : > "$KEEP_CONF" 2>/dev/null || KEEP_CONF=""
 if [ -n "$KEEP_CONF" ]; then
-	for entry in /etc/oxidns /etc/config/oxidns; do
+	# Drop the legacy whole-directory entries before adding explicit ones.
+	awk '$0 != "/etc/oxidns" && $0 != "/etc/config/oxidns"' \
+		"$KEEP_CONF" > "$KEEP_CONF.tmp.$$" 2>/dev/null &&
+		mv -f "$KEEP_CONF.tmp.$$" "$KEEP_CONF" 2>/dev/null || \
+		rm -f "$KEEP_CONF.tmp.$$" 2>/dev/null || true
+	for entry in $KEEP_ITEMS; do
 		grep -qxF "$entry" "$KEEP_CONF" 2>/dev/null || \
 			echo "$entry" >> "$KEEP_CONF"
 	done
 fi
 if [ -d /lib/upgrade/keep.d ]; then
-	printf '%s\n' /etc/oxidns /etc/config/oxidns > /lib/upgrade/keep.d/luci-app-oxidns 2>/dev/null || true
+	printf '%s\n' $KEEP_ITEMS > /lib/upgrade/keep.d/luci-app-oxidns 2>/dev/null || true
 fi
 if [ -x /etc/oxidns/core/oxidns ] && [ ! -x /usr/bin/oxidns ]; then
 	mkdir -p /usr/bin
@@ -21,6 +38,20 @@ if [ -d /etc/oxidns/core/webui ] && [ ! -d /usr/share/oxidns/webui ]; then
 	mkdir -p /usr/share/oxidns
 	ln -sfn /etc/oxidns/core/webui /usr/share/oxidns/webui
 fi
+# One-time migration of configs that still point the query recorder at /etc:
+# move the path to tmpfs and remove the old SQLite database so upgrades and
+# backups can never carry query history again.
+CONFIG_FILE="${OXIDNS_CONFIG:-/etc/oxidns/config.yaml}"
+if [ -f "$CONFIG_FILE" ] && \
+	grep -qF 'path: "/etc/oxidns/query-recorder.sqlite"' "$CONFIG_FILE" 2>/dev/null; then
+	sed 's|path: "/etc/oxidns/query-recorder.sqlite"|path: "/tmp/oxidns-query.sqlite"|' \
+		"$CONFIG_FILE" > "$CONFIG_FILE.postinst.$$" 2>/dev/null &&
+		mv -f "$CONFIG_FILE.postinst.$$" "$CONFIG_FILE" 2>/dev/null || \
+		rm -f "$CONFIG_FILE.postinst.$$" 2>/dev/null || true
+fi
+rm -f /etc/oxidns/query-recorder.sqlite \
+	/etc/oxidns/query-recorder.sqlite-wal \
+	/etc/oxidns/query-recorder.sqlite-shm 2>/dev/null || true
 # Retire the legacy Russian language pack. This app ships Chinese and English
 # only; an old luci-i18n-oxidns-ru package or residual .lmo otherwise keeps a
 # Russian option in LuCI's language selector after an upgrade.

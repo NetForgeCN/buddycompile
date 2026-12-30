@@ -147,7 +147,7 @@ git clone https://github.com/NetForgeCN/luci-app-oxidns.git
 cd luci-app-oxidns
 
 # 只打插件，内核到页面安装
-./scripts/build-luci-package.sh 0.5.7 dist
+./scripts/build-luci-package.sh 0.5.8 dist
 
 # 内置内核（按路由器架构选 release 资产），先下载再校验
 curl -fL -O https://github.com/svenshi/oxidns/releases/download/v1.7.1/oxidns-x86_64-unknown-linux-musl.tar.gz
@@ -155,7 +155,7 @@ cat > sha256sums.txt <<'EOF'
 6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c  oxidns-x86_64-unknown-linux-musl.tar.gz
 EOF
 sha256sum -c sha256sums.txt
-./scripts/build-luci-package.sh 0.5.7 dist-embedded \
+./scripts/build-luci-package.sh 0.5.8 dist-embedded \
 	oxidns-x86_64-unknown-linux-musl.tar.gz \
 	6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c
 ```
@@ -210,7 +210,7 @@ npm run test:unit      # 仅 node:test 单测
 
 - 内核与 WebUI 放在 `/etc/oxidns/core/`，`/usr/bin/oxidns`、`/usr/share/oxidns/webui` 是指向它的符号链接；启动时自动补齐缺失链接。
 - LuCI 页面、rpcd 后端和 `/etc/init.d/oxidns` 安装在 `/usr`，刷固件时会被覆盖；配置、规则工作副本与内核留在 `/etc`。
-- `/etc/oxidns`、`/etc/config/oxidns` 写入 `/etc/sysupgrade.conf` 与 `/lib/upgrade/keep.d/luci-app-oxidns`，勾选「保留配置」升级后需重装一次插件以恢复 `/usr` 下的文件。
+- `/etc/oxidns/config.yaml`、`prewarm.txt`、`rules`、`api-auth.env`、`core` 与 `/etc/config/oxidns` 逐项写入 `/etc/sysupgrade.conf` 与 `/lib/upgrade/keep.d/luci-app-oxidns`；查询审计库位于 tmpfs（`/tmp/oxidns-query.sqlite`），不写闪存、不进备份，升级或重启后自动清零。勾选「保留配置」升级后需重装一次插件以恢复 `/usr` 下的文件。
 - 内核用 `配置 -> 内核` 的 `检查更新` 升级；Geo 数据由配置里的 `geo_download` + cron 更新，二者互不影响。服务启动时会把内核工作目录中的 `webui` 链接到 `/usr/share/oxidns/webui`（仅当 `api.http.webui.root` 指向该受管路径），使内核自升级更新的是实际服务的页面。
 
 ## 默认路径
