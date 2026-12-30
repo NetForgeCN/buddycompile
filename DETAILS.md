@@ -22,7 +22,7 @@ OpenWrt 25.12.7 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 ### 1.1 只做三件事
 
 1. **注入包**：把 `package/` 下的 LuCI 应用与核心程序塞进 `<openwrt>/package/`（详见 [1.3](#13-关键设计)）。
-2. **固定字节**：每个二进制要么来自入仓的源码快照，要么来自 `vendor/` 里的上游 apk，要么按 `pins/*.mk` 的 tag + SHA-256 下载；构建期不查 `latest`。
+2. **固定字节**：每个二进制要么来自入仓的源码快照，要么按 `pins/*.mk` 的固定 release URL + SHA-256 下载到 `dl/`（`vendor/` 只是 gitignored 的本地缓存）；构建期不查 `latest`。
 3. **规范化 config**：保留 `make defconfig` 的结果，让新增的依赖 `select` 能落进 `.config`。
 
 ### 1.2 包含的包
@@ -38,7 +38,7 @@ OpenWrt 25.12.7 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 | pulse | `luci-app-pulse`（含 zh_Hans/ko 语言） | 纯 LuCI 自持源码快照，不跟随 openwrt-suite |
 | geodata | `v2ray-geoip`, `v2ray-geosite`, `v2ray-geosite-ir`（空存根） | 替换官方 `v2ray-geodata`，数据来自 `NetForgeCN/v2ray-rules-dat` 固定 tag（Loyalsoldier 全集 + netforge-* 广告标签） |
 
-来源与固定 commit 见 `manifest/upstream.lock`。nexttrace / oxidns / lucky / hevsocks5 跟随上游源码快照，`pin-sources.py` 同步；pulse 本库自持；daeuniverse 与 airplay2 的 apk 入 `vendor/`，分别由 `pin-daeuniverse.py` / `pin-airplay2.py` 刷新；geodata 固定 tag。OpenAppFilter 已移除：上游为第三方库且两处 root 命令注入未修，本固件不再集成。
+来源与固定 commit 见 `manifest/upstream.lock`。nexttrace / oxidns / lucky / hevsocks5 跟随上游源码快照，`pin-sources.py` 同步；pulse 本库自持；daeuniverse 与 airplay2 的 apk 由 `pin-daeuniverse.py` / `pin-airplay2.py` 固定 release URL + SHA-256，`fetch-vendor.sh` 按需缓存到 gitignored 的 `vendor/`；geodata 固定 tag。OpenAppFilter 已移除：上游为第三方库且两处 root 命令注入未修，本固件不再集成。
 
 **geodata 的两层上游，别混为一谈**：`NetForgeCN/v2ray-rules-dat` 生成规则数据（以 `Loyalsoldier/v2ray-rules-dat` 全集为基础，另把 anti-AD / AdRules / neodevhost 的 `netforge-*` 标签并入 `category-ads-all`）；`NetForgeCN/Loyalsoldier` 是把这份数据打成 `v2ray-geoip` / `v2ray-geosite` 两个 OpenWrt 包的**打包层**。本库不直接 vendor 那个打包层——它从 `releases/latest` 取数据，与本库「固定字节」的原则冲突——而是用 `package/net/v2ray-geodata/Makefile` 按 `GEO_TAG` + SHA-256 取同一 release 的固定 tag，并额外提供 `@xray-*` 虚拟 provides 与 `/usr/share/xray/` 软链。许可按上游：`geoip.dat` 是 CC-BY-SA-4.0，`geosite.dat` 是 GPL-3.0，来源与归属见 `package/net/v2ray-geodata/NOTICE`。
 
@@ -48,9 +48,9 @@ OpenWrt 25.12.7 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 
 **config 的边界**：本库不内置包选择。本地用 `menuconfig` 或导入自己的 config；在线用 `configs/user.config`（没有就跳过编译）。所有入口（`sync.sh` / `04-build.sh` / `03-config.sh` / `build.yml`）都**保留 `make defconfig` 的结果**——这是唯一能把新依赖（包 Makefile 里 `DEPENDS:=+foo` 生成的 kconfig `select`）写进 `.config` 的机制。差异只在是否报告：`sync.sh` / `04-build.sh` 逐条打印被翻转的符号，转成 `is not set` 的额外 WARNING 提示去 `menuconfig` 复核；`03-config.sh ... from` 先把文件复制成 `.config` 再 defconfig，因此不会丢符号。历史教训：旧版在这里“逐字节还原”`.config`，把 `luci-app-oxidns` 新增的 `+coreutils-stat` 静默丢掉，产出过没有 `stat` 的固件。
 
-**注入（prepare.sh）**:删官方 `v2ray-geodata`、清改名前的旧包残留、把 `package/` 下 7 组源码拷进 `<openwrt>/package/`、把 `vendor/daeuniverse/*.apk` 拷进 `dl/`、清 `tmp/info` 等包元数据缓存、装 uutils `cp` 垫片。清缓存是必要的一步：菜单由这些缓存生成，包源码变了必须重建菜单，否则新包的 `select` 进不了 `.config`。每次 `feeds update -a` 后也要重跑（sync/build 会自动调）。
+**注入（prepare.sh）**:删官方 `v2ray-geodata`、清改名前的旧包残留、把 `package/` 下 7 组源码拷进 `<openwrt>/package/`、按 `pins/*.mk` 把固定 hash 的 daeuniverse/airplay2 apk 缓存进 `vendor/` 并拷进 `dl/`、清 `tmp/info` 等包元数据缓存、装 uutils `cp` 垫片。清缓存是必要的一步：菜单由这些缓存生成，包源码变了必须重建菜单，否则新包的 `select` 进不了 `.config`。每次 `feeds update -a` 后也要重跑（sync/build 会自动调）。
 
-**下载字节一律固定 hash**：`pins/` 给二进制固定 tag + SHA-256，防供应链重传；源码已入库的包靠 `manifest/upstream.lock` 的固定 commit。区分两个阶段：**刷新阶段**（每日 `pin.yml` / 手动 pin 脚本）访问上游 API 查最新；**构建阶段**从 `dl/` 或已入库快照取字节，不查 `latest`。注意部分 vendored 包**运行时**（在路由器上）有自己的更新逻辑，不受本库 pins 约束。
+**下载字节一律固定 hash**：`pins/` 给二进制固定 tag + SHA-256，防供应链重传；源码已入库的包靠 `manifest/upstream.lock` 的固定 commit。区分两个阶段：**刷新阶段**（每日 `pin.yml` / 手动 pin 脚本）访问上游 API 查最新；**构建阶段**从 `dl/`、本地 `vendor/` 缓存或已入库快照取字节，不查 `latest`。注意部分 vendored 包**运行时**（在路由器上）有自己的更新逻辑，不受本库 pins 约束。
 
 **OpenWrt 源码按 commit 固定**：`pins/openwrt.mk` 记录 `OPENWRT_TAG` 与 `OPENWRT_COMMIT`，CI 和本地（`02-sources.sh`）都只经 `scripts/openwrt-source.sh` 取源码：clone 该 tag，再比对 `HEAD` 与 pin 的 commit，不一致就硬失败。上游“同 tag 重发”时构建会停下，而不是悄悄编译另一份源码。
 
@@ -132,7 +132,7 @@ sh scripts/build.sh --stage build   ../openwrt 8 && cd ../openwrt/bin/targets/x8
 | 上游类型 | 刷新脚本 | 更新内容 |
 | --- | --- | --- |
 | 源码快照（nexttrace / oxidns / lucky / hevsocks5） | `python3 scripts/pin-sources.py` | 按 `manifest/upstream.lock` 的分支查 HEAD，变了就同步源码 + 改 manifest。`--check` 只看不写；`--only NAME` 只刷一个。pulse 不在此列 |
-| daeuniverse 官方 apk | `python3 scripts/pin-daeuniverse.py` | 下载 release 资产到 `vendor/`，算 hash、写 pins |
+| daeuniverse 官方 apk | `python3 scripts/pin-daeuniverse.py` | 下载 release 资产到 `vendor/` 缓存，算 hash、写 pins |
 | geodata 规则 | `python3 scripts/pin-geodata.py` | 实下两个 `.dat` 并核对 SHA-256 → 写固定 tag 的 pins → 同步 OxiDNS 运行时信任根 |
 
 ```sh
@@ -143,7 +143,7 @@ sh scripts/check-vendor.sh
 git add -A && git commit && git push
 ```
 
-GitHub 的 **Refresh pins** workflow 每天（北京 10:17）自动做同样的事并 push；手动触发也可。判断更新是否真进本库，以**是否产生新 commit / vendor 文件名是否变化**为准：`pin-sources.py` 输出 `UPDATED` 或 `SAME`；`pin-daeuniverse.py` 对选中的每个资产都打印 `vendored`（每次都会重新下载校验），所以要看资产文件名或 `pins/daeuniverse.mk` 是否变了；`pin-geodata.py` 固定打印 `pinned ...`。编译机 `--update` 里 `git pull` 显示 `Already up to date`，说明 workflow 还没 push。
+GitHub 的 **Refresh pins** workflow 每天（北京 10:17）自动做同样的事并 push；手动触发也可。判断更新是否真进本库，以**是否产生新 commit / `pins/daeuniverse.mk` 是否变化**为准：`pin-sources.py` 输出 `UPDATED` 或 `SAME`；`pin-daeuniverse.py` 对选中的每个资产都打印 `vendored`（每次都会重新下载校验），所以要看资产文件名或 `pins/daeuniverse.mk` 是否变了；`pin-geodata.py` 固定打印 `pinned ...`。编译机 `--update` 里 `git pull` 显示 `Already up to date`，说明 workflow 还没 push。
 
 ### 3.3 同步到编译机 / 一键更新并编译
 
@@ -296,7 +296,7 @@ sha256sum -c SHA256SUMS.release
 ```sh
 sh scripts/verify.sh          # 全量校验（95 项，含下面十五个行为测试），CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
-sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读，不产生改动）
+sh scripts/check-vendor.sh    # 补齐本地 vendor 缓存并校验 hash 与 pins 一致
 python3 scripts/pin-sources.py --check   # 检查源码快照是否落后上游（不改文件）
 sh scripts/repro-env.sh       # 查看本次构建将使用的 SOURCE_DATE_EPOCH / GZIP
 ```

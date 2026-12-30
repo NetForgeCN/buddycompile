@@ -51,7 +51,7 @@ sh scripts/build.sh --stage config ../openwrt from ./openwrt-prev.config  # 4. �
 sh scripts/build.sh --stage build ../openwrt 8          # 5. 编译
 ```
 
-新树编译成功后再删 `../openwrt-25.12.6`。第 3 步会重新拉 feeds，旧树里的 vendor apk 已由新 pin 的 `vendor/` 覆盖到 `dl/`；配置导入后 `make defconfig` 会按新包集补齐依赖并逐条打印改动。CI 每次从空 tree 构建，不受旧树问题影响。
+新树编译成功后再删 `../openwrt-25.12.6`。第 3 步会重新拉 feeds，`prepare.sh` 会按新 `pins/*.mk` 把固定 URL + SHA-256 的 apk 刷新进本地 `vendor/` 缓存并灌入 `dl/`；配置导入后 `make defconfig` 会按新包集补齐依赖并逐条打印改动。CI 每次从空 tree 构建，不受旧树问题影响。
 
 产物：`../openwrt/bin/targets/x86/64/`，其中 `openwrt-x86-64-generic-squashfs-combined-efi.img.gz` 是主镜像，另有 `kernel.bin`、`rootfs.tar.gz`、`sha256sums` 等；单个 apk 在 `<openwrt>/bin/packages/x86_64/<feed>/`。
 
@@ -76,7 +76,7 @@ CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有
 ```sh
 sh scripts/verify.sh          # 全量校验（95 项，含行为测试）；CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
-sh scripts/check-vendor.sh    # 校验 vendor 二进制 hash 与 pins 一致（只读）
+sh scripts/check-vendor.sh    # 补齐本地 vendor 缓存并校验 hash 与 pins 一致
 ```
 
 ## 发版

@@ -20,3 +20,8 @@ __pycache__/
 # Transactional staging area used by the pin scripts (scripts/lib_atomic.py).
 # Removed on exit; the rule only guards against a hard kill leaving it behind.
 .pin-staging-*/
+
+# Upstream daeuniverse/airplay2 apks are a local download cache, NOT git
+# history: pins/*.mk carries the exact URL + SHA-256, and
+# scripts/fetch-vendor.sh populates vendor/ on demand with hash verification.
+vendor/*/*.apk

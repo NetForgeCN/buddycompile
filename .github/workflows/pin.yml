@@ -52,15 +52,18 @@ jobs:
           # Stage the paths the pin scripts own -- nothing else. `git add -A`
           # swept in whatever else the runner had written (leftover staging
           # trees, logs) and committed it as part of a pin refresh.
+          # vendor/ is deliberately NOT staged: those 20 MiB apks are a local
+          # cache now (pins/*.mk carries the fixed URL + SHA-256), and committing
+          # each upstream release grew full clones past 1 GiB.
           #
           # Stage FIRST, then test the index: checking `git diff` before add
-          # misses brand-new untracked files (new vendored apks).
-          git add -A -- pins vendor package manifest/upstream.lock
+          # misses brand-new untracked files (new pins or source snapshots).
+          git add -A -- pins package manifest/upstream.lock
           if git diff --cached --quiet; then echo "pins unchanged"; exit 0; fi
           # Belt and braces: fail loudly rather than publish a change outside
           # the pin scripts' territory.
           stray=$(git diff --cached --name-only \
-            | grep -vE '^(pins/|vendor/|package/|manifest/upstream\.lock$)' || true)
+            | grep -vE '^(pins/|package/|manifest/upstream\.lock$)' || true)
           if [ -n "$stray" ]; then
             echo "::error::pin refresh staged files it does not own:"
             printf '%s\n' "$stray"

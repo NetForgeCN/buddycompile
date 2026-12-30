@@ -1,9 +1,14 @@
 #!/bin/sh
-# Verify vendored binaries (daeuniverse + airplay2) against pinned SHA-256.
+# Verify cached vendor binaries (daeuniverse + airplay2) against pinned SHA-256.
+# vendor/ is a gitignored local cache populated by fetch-vendor.sh from the
+# immutable upstream release URLs recorded in pins/*.mk; this script fills any
+# missing cache entries before checking their hashes.
 # Portable across macOS (shasum) and Linux (sha256sum).
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 cd "$KIT_DIR"
+
+sh scripts/fetch-vendor.sh >/dev/null
 
 if command -v sha256sum >/dev/null 2>&1; then
 	HASH_CMD="sha256sum"

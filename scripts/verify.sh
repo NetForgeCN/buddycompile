@@ -47,7 +47,7 @@ check "airplay2 pins complete" \
   "for k in LUCI I18N AIRPLAY2 NQPTP; do grep -Eq '^AIRPLAY2_HASH_'\$k':=[0-9a-f]{64}$' pins/airplay2.mk || exit 1; done"
 check "airplay2 versions are apk-safe (numeric segments, no -rN)" \
   "for k in LUCI I18N AIRPLAY2 NQPTP; do v=\$(grep '^AIRPLAY2_VERSION_'\$k':=' pins/airplay2.mk | cut -d= -f2); echo \"\$v\" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || exit 1; done"
-check "airplay2 + daeuniverse binaries vendored" \
+check "airplay2 + daeuniverse pinned binaries verified (local cache)" \
   "sh scripts/check-vendor.sh"
 check "no build-time upstream release URL" \
   "! grep -Rq 'releases/download' package/daeuniverse --include=Makefile"
@@ -190,8 +190,8 @@ check "a firmware build is only queued for build inputs" \
 # with the rest of the gate behaviour).
 check "the config gate checks the config, not just its size" \
   "grep -q \"CONFIG_TARGET_x86_64=y\" scripts/check-config.sh && grep -q 'Reference only' scripts/check-config.sh"
-check "pin refresh stages only the paths it owns" \
-  "grep -q 'git add -A -- pins vendor package manifest/upstream.lock' .github/workflows/pin.yml && ! grep -qx ' *git add -A' .github/workflows/pin.yml"
+check "pin refresh stages only the paths it owns (never vendor binaries)" \
+  "grep -q 'git add -A -- pins package manifest/upstream.lock' .github/workflows/pin.yml && ! grep -qx ' *git add -A' .github/workflows/pin.yml"
 check "pin refresh rebases instead of dropping a rejected push" \
   "grep -q 'pull --rebase' .github/workflows/pin.yml"
 
