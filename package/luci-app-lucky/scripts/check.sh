@@ -114,10 +114,16 @@ has 'standalone packager builds native ADB apk via apk mkpkg' 'build-apk-mkpkg.s
 has 'standalone packager drops +lucky from standalone depends' "grep -vx 'lucky'" "$PKG_SCRIPT"
 hasnt 'standalone packager never stages a core binary' 'DATA_DIR/usr/bin/lucky' "$PKG_SCRIPT"
 haslit 'standalone packager verifies apk-tools 3.x' '^apk-tools 3\.' "$PKG_SCRIPT"
-has 'release CI builds inside Alpine 3.23' 'alpine:3.23' "$RELEASE_CI"
-has 'release CI checks ADBd magic' 'ADBd' "$RELEASE_CI"
-hasnt 'release CI does not compile an OpenWrt SDK' 'openwrt-sdk-' "$RELEASE_CI"
-hasnt 'release CI does not mirror buddy-latest' 'buddy-latest' "$RELEASE_CI"
+# buddycompile vendors this package with .github/ stripped by design; only
+# assert on the release workflow when it is actually present.
+if [ -f "$RELEASE_CI" ]; then
+	has 'release CI builds inside Alpine 3.23' 'alpine:3.23' "$RELEASE_CI"
+	has 'release CI checks ADBd magic' 'ADBd' "$RELEASE_CI"
+	hasnt 'release CI does not compile an OpenWrt SDK' 'openwrt-sdk-' "$RELEASE_CI"
+	hasnt 'release CI does not mirror buddy-latest' 'buddy-latest' "$RELEASE_CI"
+else
+	printf 'SKIP release CI assertions (workflows are not vendored here)\n'
+fi
 
 for f in "$GATE" "$DEFAULTS" "$INIT" "$PKG_SCRIPT" "$ROOT/scripts/build-apk-mkpkg.sh" "$ROOT/lucky-openwrt-upgrade.sh"; do
 	if sh -n "$f" 2>/dev/null; then pass "shell syntax: $(basename "$f")"; else bad "shell syntax: $(basename "$f")"; fi
