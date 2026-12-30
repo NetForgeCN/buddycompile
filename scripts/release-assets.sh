@@ -1,18 +1,17 @@
 #!/bin/sh
-# Build the file set that goes to a GitHub Release.
+# Select the firmware images for a GitHub Release and write SHA256SUMS.release.
 #
-# `collect-artifacts.sh` keeps bin/packages/ on purpose: an artifact that still
-# carries the apk feed can be used as a package cache or mirrored as a local
-# package repo. A Release is a different consumer. Uploading the same tree puts
-# thousands of files and hundreds of megabytes into one release, and
-# SHA256SUMS.all then lists files the downloader cannot find -- so
-# `sha256sum -c` fails on every image that was downloaded correctly.
-#
-# This narrows the tree to what a release actually needs and recomputes the
-# checksums over exactly that set, so the published list always verifies.
+# The build artifact keeps the whole apk feed for use as a local package repo;
+# a Release only ships the images plus their checksums. The checksum list is
+# recomputed over exactly the published file set so `sha256sum -c` always
+# verifies for the downloader.
 #
 #   scripts/release-assets.sh <artifacts-dir> <out-dir>
 set -eu
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/lib-path.sh
+. "$SCRIPT_DIR/lib-path.sh"
 
 SRC=${1:?usage: release-assets.sh <artifacts-dir> <out-dir>}
 OUT=${2:?usage: release-assets.sh <artifacts-dir> <out-dir>}
@@ -20,8 +19,7 @@ OUT=${2:?usage: release-assets.sh <artifacts-dir> <out-dir>}
 	echo "release-assets: $SRC is not a directory" >&2
 	exit 1
 }
-# The directory is wiped before use. Refuse anything that is not a real path
-# distinct from the input, so a typo cannot empty the workspace.
+# OUT is wiped before use; reject root, symlinks and any path aliasing SRC.
 case "$OUT" in
 	/ | /*/) echo "release-assets: refusing to use '$OUT' as the output" >&2; exit 1 ;;
 esac
@@ -29,31 +27,8 @@ esac
 	echo "release-assets: refusing to use a symlink as the output" >&2
 	exit 1
 }
-[ "$SRC" != "$OUT" ] || {
-	echo "release-assets: input and output must differ" >&2
-	exit 1
-}
-
-# String comparison is not enough: `artifacts/../artifacts` is a different
-# string but the SAME directory, and `rm -rf "$OUT"` would destroy the input.
-# Canonicalise both sides and reject an output that contains or is contained
-# by the input. `pwd -P` on OUT's parent folds symlinks and `..` even when OUT
-# itself does not exist yet (the usual case).
-canonical() {
-	case "$1" in
-		/*) _p=$1 ;;
-		*)  _p=$PWD/$1 ;;
-	esac
-	_d=$(dirname "$_p")
-	_b=$(basename "$_p")
-	if _c=$(cd "$_d" 2>/dev/null && pwd -P); then
-		printf '%s/%s\n' "$_c" "$_b"
-	else
-		printf '%s\n' "$_p"
-	fi
-}
 SRC_ABS=$(cd "$SRC" && pwd -P)
-OUT_ABS=$(canonical "$OUT")
+OUT_ABS=$(canonical_path "$OUT")
 case "$OUT_ABS/" in
 	"$SRC_ABS"/*) echo "release-assets: input and output must differ (output is inside the input)" >&2; exit 1 ;;
 esac
@@ -92,8 +67,7 @@ done
 	exit 1
 }
 
-# Same trap as collect-artifacts.sh: build the list outside the directory it
-# describes. A checksum file written in place hashes itself while still empty.
+# Build the checksum list outside the directory it describes, then move it in.
 list=$(mktemp "${TMPDIR:-/tmp}/buddy-release-sha256.XXXXXX")
 trap 'rm -f "$list"' EXIT HUP INT TERM
 (

@@ -1,11 +1,8 @@
 #!/bin/sh
 # Behavioural test for scripts/release-assets.sh.
 #
-# What this locks down: the CI artifact carries bin/packages/ as well, so
-# publishing it unchanged would put the whole apk feed into the release and
-# hand the downloader a SHA256SUMS that references files which are not there.
-# The release file set must be pruned and re-checksummed over exactly what is
-# uploaded, or `sha256sum -c` fails on a perfectly good image.
+# The Release file set is pruned to the images and re-checksummed over exactly
+# what is uploaded, so `sha256sum -c` verifies for the downloader.
 #
 # Run: sh scripts/test-release-assets.sh
 set -eu
@@ -156,7 +153,7 @@ fi
 
 # --- 9b. an output that normalises back onto the input is refused ----------
 # `artifacts/../artifacts` is a different STRING but the same directory, and
-# the script wipes OUT before reading SRC. String comparison alone used to let
+# the script wipes OUT before reading SRC. String comparison alone lets
 # this through and delete the whole artifact tree.
 if sh "$KIT_DIR/scripts/release-assets.sh" "$work/artifacts" \
 	"$work/artifacts/../artifacts" > "$work/log5b" 2>&1; then

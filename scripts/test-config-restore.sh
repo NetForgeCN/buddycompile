@@ -1,11 +1,9 @@
 #!/bin/sh
 # Behavioural test: 03-config.sh must not leave a half-written .config behind.
 #
-# sync.sh and 04-build.sh already restore on a failed/interrupted defconfig;
-# the config stage used to just `return 1`. A truncated .config is worse than
-# a stale one, because the next `--stage build` reads it without complaining.
-# Also proves the successful path still KEEPS defconfig's result (dependency
-# `select`s) and that upstream kconfig noise stays in the log.
+# A failed or interrupted defconfig must not leave a truncated .config behind.
+# On success, the defconfig result (dependency selects) is kept and kconfig's
+# upstream diagnostics stay in the log.
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/config-restore-test.XXXXXX")

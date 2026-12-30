@@ -1,10 +1,9 @@
 #!/bin/sh
 # Behavioural test for scripts/collect-artifacts.sh.
 #
-# The regression this locks down: the list of checksums used to be written with
-# `> artifacts/SHA256SUMS` from inside artifacts/, so the shell created the
-# file first, `find` hashed it while it was still empty, and the published
-# SHA256SUMS described itself with the hash of an empty file and no real one.
+# Verifies that SHA256SUMS.all is generated outside the scanned directory (so
+# it never hashes itself), preserves upstream's sha256sums, and covers every
+# collected artifact.
 #
 # Run: sh scripts/test-collect.sh
 set -eu

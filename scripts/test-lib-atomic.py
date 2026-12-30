@@ -2,11 +2,9 @@
 """Behavioural tests for scripts/lib_atomic.py.
 
 These run in-process against a throwaway directory, need no network and touch
-no repository state, so CI can execute them on every push. They exist because
-the previous revision of the helper only *looked* transactional: a failed
-commit deleted the newly published file instead of restoring the old one, and
-``abort()`` removed the staging directory (and with it any backup a failed
-rollback still needed) regardless of whether the rollback had worked.
+no repository state, so CI can execute them on every push. They verify that a
+failed commit restores previous contents, that staging survives a failed
+rollback, and that nothing is published before ``commit()``.
 
 Run: python3 scripts/test-lib-atomic.py [-v]
 """

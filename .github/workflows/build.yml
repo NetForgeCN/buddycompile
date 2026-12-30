@@ -34,9 +34,8 @@ on:
         required: false
   push:
     branches: [main]
-    # A cold run costs ~2h of runner time, so only changes that can alter the
-    # image (packages, pins, config, build scripts) are worth queuing one.
-    # Documentation and unrelated CI edits used to start a full build too.
+    # Only changes that can alter the image (packages, pins, config, build
+    # scripts) queue a full firmware build.
     paths:
       - 'configs/**'
       - 'package/**'
@@ -100,10 +99,9 @@ jobs:
       - name: 安装宿主依赖
         run: |
           sudo apt-get update
-          # Same list as scripts/01-env.sh, and the two must stay in sync. honk
-          # and dae are re-packed from upstream apks, so the Rust/zig/Go/clang/
-          # llvm toolchain upstream needs to BUILD them is not installed here.
-          # A build without them was verified end to end on 2026-12-03.
+          # Same dependency list as scripts/01-env.sh; both must stay in sync.
+          # honk and dae are re-packed from upstream apks, so their upstream
+          # build toolchain is not needed here.
           sudo apt-get install -y --no-install-recommends \
             bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache
 
@@ -227,9 +225,7 @@ jobs:
         working-directory: openwrt
         run: |
           echo "== 下载编译所需的源码包（并行 $(nproc)）"
-          # Same recovery as scripts/04-build.sh: a transient mirror error or
-          # a parallel race used to fail the whole CI run while the local build
-          # retried serially and succeeded.
+          # Same serial recovery as scripts/04-build.sh.
           if ! make -j"$(nproc)" download; then
             echo "::warning::并行下载失败，改用串行 + V=s 重跑以暴露真实错误"
             make -j1 V=s download
@@ -251,29 +247,15 @@ jobs:
             echo "== 该 config 没开 CONFIG_CCACHE，本次编译不走 ccache"
           fi
 
-      # ubuntu 25.10+/26.04 ship uutils coreutils, whose `cp -R` dereferences
-      # symlinks and breaks `cp -fpR <pkgdir>/. <root>/` for any package that
-      # ships an absolute symlink. prepare.sh installs a shim, but
-      # `make tools/install` recreates staging_dir/host/bin/cp as a symlink to
-      # the system cp -- so re-apply it right before the build, exactly as
-      # scripts/04-build.sh does on the build machine.
-      #
-      # This used to run with `|| true`, which postponed a genuine failure to
-      # the first package install ("cp: No such file or directory"). A retry is
-      # the only concession; if the serial run fails too, the step fails.
-      #
-      # Install ONLY the shim here. Calling the full prepare.sh at this point
-      # purges tmp/info, tmp/.packageinfo and tmp/.config-package.in right
-      # before `make -j$(nproc)`: that throws away the cache the serial
-      # defconfig populated, makes the parallel scan race on tmp/info/*.tmp
-      # ("mv: No such file or directory"), and leaves .config unreconciled.
-      # scripts/04-build.sh does exactly this (install_cp_shim only) on the
-      # build machine; the two paths must stay identical.
-      - name: tools/install 后重装 cp 垫片
+      # `make tools/install` restores the system cp symlink on uutils hosts;
+      # re-install only the host cp adapter here (calling prepare.sh would
+      # purge the package-info cache populated by defconfig). Mirrors
+      # scripts/04-build.sh on the build machine.
+      - name: tools/install 后重装 cp 适配器
         run: |
           set -eu
           if ! cp --version 2>/dev/null | grep -q uutils; then
-            echo "== 系统 cp 是 GNU coreutils，不需要垫片"
+            echo "== 系统 cp 是 GNU coreutils，不需要适配器"
             exit 0
           fi
           if ! (cd openwrt && make -j"$(nproc)" tools/install); then
@@ -282,16 +264,14 @@ jobs:
           fi
           export KIT_DIR="$PWD"
           . scripts/lib-host.sh
-          install_cp_shim "$PWD/openwrt" || {
-            echo "::error::cp 垫片装不上；带软链的包一定会编译失败"
+          install_host_cp "$PWD/openwrt" || {
+            echo "::error::宿主 cp 适配器安装失败"
             exit 1
           }
 
-      # Prefer the parallel build; some upstream packages still race (glib2's
-      # staging install failed once in v2.0), so retry serially only when the
-      # parallel pass actually fails. The retry is a real build pass, not a
-      # silent fallback: its full V=s log is in the run, and a failed serial
-      # retry fails the job. ccache/staging/dl caches keep the cost acceptable.
+      # Try the parallel build first; on failure run a real serial V=s pass so
+      # the log shows the exact cause. ccache/staging/dl caches keep the cost
+      # of the retry bounded.
       - name: 编译固件
         working-directory: openwrt
         run: |

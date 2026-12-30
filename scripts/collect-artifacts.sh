@@ -3,16 +3,9 @@
 #
 #   scripts/collect-artifacts.sh <openwrt-dir> <out-dir>
 #
-# Two things this fixes:
-#
-# 1. The inline version wrote its checksum list *inside* the directory it was
-#    about to scan, so the shell created the file first, `find` hashed it while
-#    it was still empty, and the published list carried an entry for itself
-#    computed over zero bytes.
-# 2. It was called SHA256SUMS, while OpenWrt ships its own `sha256sums` in the
-#    same directory. On a case-insensitive filesystem (macOS) those are the
-#    same path, so writing ours silently replaced upstream's. The aggregated
-#    list is therefore SHA256SUMS.all, which collides with nothing.
+# The checksum list SHA256SUMS.all is built outside the scanned directory (so
+# it cannot hash itself) and named to avoid colliding with OpenWrt's own
+# lowercase `sha256sums` on case-insensitive filesystems.
 set -eu
 OWRT_DIR=${1:?usage: collect-artifacts.sh <openwrt-dir> <out-dir>}
 OUT_DIR=${2:?usage: collect-artifacts.sh <openwrt-dir> <out-dir>}
@@ -48,8 +41,7 @@ done
 	exit 1
 }
 
-# Build the list outside the tree, then move it in: the redirection must not
-# create the file that find is about to hash.
+# Build the list outside the directory, then move it in.
 list=$(mktemp "${TMPDIR:-/tmp}/buddy-sha256sums.XXXXXX")
 trap 'rm -f "$list"' EXIT HUP INT TERM
 (

@@ -1,13 +1,9 @@
 #!/bin/sh
 # Sync this kit's latest code into an existing OpenWrt tree and refresh the
-# package menu. This is the single command to run after `git pull` on the
-# build machine -- it replaces the manual sequence we used during debugging:
-#   git pull; prepare.sh; rm tmp/info; make defconfig
-#
-# It normalizes your .config against the current package set: the defconfig
-# result is kept, because that is what carries `select`s generated from new
-# `DEPENDS:=+foo` lines into the image, and every flipped symbol is printed.
-# Only an interrupted defconfig restores the previous .config.
+# package menu. Normalizes .config against the current package set: the
+# defconfig result is kept because it carries `select`s from `DEPENDS:=+foo`,
+# and every flipped symbol is printed. Only an interrupted defconfig restores
+# the previous .config.
 #
 # Usage (ON THE BUILD MACHINE):
 #   scripts/sync.sh <openwrt-dir> [kit-dir]
@@ -24,11 +20,8 @@ KIT_DIR=$(cd "$KIT_DIR" && pwd)
 _all_t0=$(now_epoch)
 echo "sync: 同步本库到源码树（本库=$KIT_DIR 源码树=${OWRT_DIR}）"
 
-# 0. Cross-version guard. `git pull` updates THIS kit only; it never moves an
-#    existing OpenWrt tree to a new tag. Without this check a 25.12.6 tree
-#    would be silently rebuilt with 25.12.7 pins/vendor, producing an image
-#    whose version still comes from the old tree. Fail with the upgrade steps
-#    instead. Only applies when both sides exist (unit tests use fake kits).
+# 0. Cross-version guard: `git pull` updates this kit only, never the OpenWrt
+#    tree. Refuse to inject pins into a tree at a different commit.
 if [ -d "$OWRT_DIR/.git" ] && [ -f "$KIT_DIR/pins/openwrt.mk" ]; then
 	_want=$(sed -n 's/^OPENWRT_COMMIT:=//p' "$KIT_DIR/pins/openwrt.mk" | tail -n 1)
 	_have=$(git -C "$OWRT_DIR" rev-parse HEAD 2>/dev/null || echo "")
@@ -45,11 +38,7 @@ EOF
 fi
 
 # 1. Pull the latest kit code (skip if not a git checkout or no remote).
-#    Do NOT let a bare `git pull` decide the branch: a fresh checkout on the
-#    build machine often has no upstream tracking configured, and `git pull`
-#    then fails under `set -e` (observed 2026-11-28). Resolve the branch
-#    explicitly. Refuse to pull over uncommitted local edits -- those need a
-#    human decision, not a silent fast-forward.
+#    Resolve the branch explicitly and refuse to pull over uncommitted edits.
 if [ -d "$KIT_DIR/.git" ] && git -C "$KIT_DIR" remote get-url origin >/dev/null 2>&1; then
 	branch=$(git -C "$KIT_DIR" symbolic-ref --quiet --short HEAD || echo "")
 	if [ -z "$branch" ]; then
@@ -88,11 +77,8 @@ if [ -f .config ]; then
 		fi
 	}
 	trap restore_config HUP INT TERM
-	# A failed defconfig leaves .config truncated, and the old code just exited
-	# (`set -e`) with that file on disk: the next build then read a broken
-	# config. 04-build.sh always restored; this does the same now.
-	# Both streams go to a log: kconfig's upstream metadata diagnostics are
-	# inert and would only look like a failure on the console.
+	# Restore the previous .config on a failed defconfig; kconfig's upstream
+	# metadata diagnostics go to a log to keep the console readable.
 	echo "sync: 按当前包集规范化 .config（make defconfig）"
 	_cfg_log="$OWRT_DIR/.buddy-defconfig.log"
 	_t0=$(now_epoch)

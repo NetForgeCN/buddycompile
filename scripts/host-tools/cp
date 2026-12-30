@@ -1,32 +1,21 @@
 #!/bin/sh
-# cp(1) shim for hosts whose /bin/cp is uutils coreutils (Rust).
+# Host cp adapter for uutils coreutils hosts (Ubuntu 25.10+/26.04, Fedora 42+).
 #
-# Ubuntu 25.10/26.04 and Fedora 42+ ship uutils coreutils by default. Its
-# `cp -R` DEREFERENCES symlinks, while GNU cp -R does not. OpenWrt's package
-# install step relies on GNU semantics:
+# OpenWrt installs packages with `cp -fpR $PKGDIR/. <root>/` and expects GNU
+# semantics: recursive copies preserve symlinks. uutils `cp -R` dereferences
+# them, which breaks packages shipping absolute symlinks (e.g. oxidns-core's
+# /usr/bin/oxidns -> /etc/oxidns/core/oxidns). Add -P whenever a recursive copy
+# is requested without an explicit link-handling flag.
 #
-#     cp -fpR $PKGDIR/. staging_dir/.../root-x86/
-#
-# Packages that ship absolute symlinks (e.g. /usr/bin/oxidns ->
-# /etc/oxidns/core/oxidns) then make uutils stat a path that only exists inside
-# the target root, and the build dies with:
-#
-#     cp: No such file or directory (os error 2)
-#     make[2]: *** [.../stamp/.<pkg>_installed] Error 1
-#
-# Observed on 2026-11-29 with uutils 0.12.0 while building oxidns-core and
-# base-files. Restore GNU behaviour by adding -P whenever a recursive copy is
-# requested and the caller did not ask for a specific link mode.
-#
-# This shim exits immediately (exec of the real cp, no extra work) and is only
-# put on PATH by scripts/lib-host.sh after uutils has been detected.
+# Installed at staging_dir/host/bin/cp by scripts/lib-host.sh; it executes the
+# system cp directly with no extra processing.
 
-REAL_CP="${OXIDNS_REAL_CP:-}"
+REAL_CP="${BUDDYCOMPILE_REAL_CP:-}"
 if [ -z "$REAL_CP" ]; then
 	for candidate in /usr/bin/cp /bin/cp /usr/local/bin/cp; do
 		[ -x "$candidate" ] || continue
 		case "$candidate" in
-			*"/host-compat/cp") continue ;;
+			*"/host-tools/cp") continue ;;
 		esac
 		if [ "$candidate" -ef "$0" ] 2>/dev/null; then
 			continue
@@ -35,7 +24,7 @@ if [ -z "$REAL_CP" ]; then
 		break
 	done
 fi
-[ -n "$REAL_CP" ] || { echo "cp-shim: cannot locate the real cp" >&2; exit 127; }
+[ -n "$REAL_CP" ] || { echo "host-tools/cp: cannot locate the system cp" >&2; exit 127; }
 
 add_no_deref=0
 has_force=0

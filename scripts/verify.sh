@@ -30,9 +30,7 @@ check "geodata pins are 64-hex" \
   "grep -Eq '^GEOIP_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk && grep -Eq '^GEOSITE_SHA256:=[0-9a-f]{64}$' pins/rules-dat.mk"
 check "geodata package points at NetForgeCN" \
   "grep -q 'NetForgeCN/v2ray-rules-dat' package/net/v2ray-geodata/Makefile"
-# The data source is GPL-3.0 (geosite) / CC-BY-SA-4.0 (geoip), exactly as
-# NetForgeCN/Loyalsoldier's own packaging layer declares it. An earlier
-# LICENSE:=MIT understated the obligations on the data we redistribute.
+# The redistributed rule data is CC-BY-SA-4.0 (geoip) / GPL-3.0 (geosite).
 check "geodata license matches the upstream rule set" \
   "grep -Fqx 'PKG_LICENSE:=CC-BY-SA-4.0 AND GPL-3.0' package/net/v2ray-geodata/Makefile && ! grep -q 'LICENSE:=MIT' package/net/v2ray-geodata/Makefile && test -f package/net/v2ray-geodata/NOTICE"
 check "virtual provides preserved" \
@@ -61,12 +59,9 @@ check "no build-time airplay2 release URL" \
   "! grep -Rq 'releases/download' package/airplay2 --include=Makefile"
 check "airplay2 has no local compile toolchain" \
   "! grep -R -E 'cargo|zig|bpf-linker|go generate|cmake|autoreconf' package/airplay2 --include=Makefile | grep -q ."
-# OpenWrt include/scan.awk deduplicates scanned package dirs by basename. Two
-# package Makefiles in dirs sharing a basename means one is silently dropped
-# from menuconfig (this happened to luci-app-lucky/lucky). LuCI apps do NOT
-# call BuildPackage themselves -- luci.mk does it for them -- so the old
-# BuildPackage-only pattern missed exactly the class of package that collided.
-# Include both forms; kmod src/ Makefiles match neither and stay excluded.
+# OpenWrt include/scan.awk deduplicates package dirs by basename. Check both
+# BuildPackage and luci.mk call sites (LuCI apps delegate BuildPackage to
+# luci.mk); kmod src/ Makefiles match neither.
 check "no duplicate scanned package basenames (BuildPackage and luci.mk)" \
   "test -z \"\$(find package -name Makefile -exec grep -lE 'call (BuildPackage|KernelPackage)|include .*luci[.]mk' {} \; | xargs -n1 dirname | xargs -n1 basename | sort | uniq -d)\""
 check "lucky frontend dir is luci-app-lucky, core nested inside" \
@@ -134,9 +129,8 @@ check "kernel config fragment patcher is complete" \
   "test -x scripts/kernel-config.sh && grep -Fq 'CONFIG_NETKIT=y' scripts/kernel-config.sh && grep -Fq '# CONFIG_X86_NATIVE_CPU is not set' scripts/kernel-config.sh && grep -Fq '# CONFIG_X86_SGX is not set' scripts/kernel-config.sh && grep -Fq 'KERNEL_CHANGED' scripts/kernel-config.sh && grep -Fq 'target/linux/clean' scripts/04-build.sh && grep -Fq 'target/linux/clean' .github/workflows/build.yml"
 
 # --- pin scripts publish atomically ---------------------------------------
-# Every pin script must stage, then commit: a refresh that dies halfway used to
-# leave a new binary next to an old hash, or a package tree from commit B beside
-# a manifest claiming commit A.
+# Every pin script stages all downloads and checks before committing, so a
+# failed refresh never leaves a new binary beside an old hash.
 check "pin scripts publish through the atomic staging helper" \
   "test -f scripts/lib_atomic.py && for s in scripts/pin-sources.py scripts/pin-daeuniverse.py scripts/pin-airplay2.py scripts/pin-geodata.py; do grep -q 'from lib_atomic import Stage' \"\$s\" || exit 1; grep -q 'stage.commit()' \"\$s\" || exit 1; done"
 
@@ -144,10 +138,7 @@ check "pin scripts publish through the atomic staging helper" \
 check "reproducible build env wired into 04-build.sh and CI" \
   "test -f scripts/lib-repro.sh && test -x scripts/repro-env.sh && grep -q 'lib-repro.sh' scripts/04-build.sh && grep -q 'repro_init' scripts/04-build.sh && grep -q 'repro-env.sh' .github/workflows/build.yml && grep -q 'SOURCE_DATE_EPOCH' scripts/lib-repro.sh && grep -q 'GZIP' scripts/lib-repro.sh"
 
-# The apk packages were the one place where OpenWrt did not normalise the
-# file timestamps, so two builds of the same commit produced byte-different
-# packages with identical contents. The patch must stay wired into both the
-# local build and CI, and must remain idempotent.
+# apk mtime normalisation must stay wired into both the local build and CI.
 check "apk package mtimes are normalised for reproducible packaging" \
   "test -x scripts/apk-mtime.sh && grep -q 'apk-mtime.sh' scripts/04-build.sh && grep -q 'apk-mtime.sh' .github/workflows/build.yml && grep -q 'SOURCE_DATE_EPOCH' scripts/apk-mtime.sh && grep -q 'package-pack.mk' scripts/apk-mtime.sh && grep -q 'touch -hcd' scripts/apk-mtime.sh"
 
@@ -155,15 +146,10 @@ check "apk package mtimes are normalised for reproducible packaging" \
 check "CI caches dl, staging_dir and ccache" \
   "grep -q 'path: openwrt/dl' .github/workflows/build.yml && grep -q 'path: openwrt/staging_dir' .github/workflows/build.yml && grep -q 'path: openwrt/.ccache' .github/workflows/build.yml && test \$(grep -c 'actions/cache' .github/workflows/build.yml) -ge 5"
 
-# Cache keys used to be scoped by the tag string, so bumping the pin to a new
-# commit could still restore the previous toolchain, and ccache fell back to
-# "whatever is newest" regardless of source tree or config.
+# Cache keys are bound to the pinned commit so a re-tagged release can never
+# reuse a stale toolchain. Check both primary keys and restore-keys.
 check "every cache key is bound to the pinned commit" \
   "test \$(grep -c 'steps.pin.outputs.commit' .github/workflows/build.yml) -ge 6"
-# The old filter split each line on '-' and only looked at lines whose first
-# token was staging/ccache -- which are the restore-keys VALUE lines. The
-# `key:` lines were skipped entirely, so deleting the commit from a primary
-# key passed this check. Assert both the keys and their fallbacks.
 check "staging and ccache keys AND fallbacks stay inside the same commit" \
   "python3 - <<'EOF'
 import pathlib, re, sys
@@ -254,26 +240,24 @@ check "no step checksums its own output in place" \
 # --- build scripts do not swallow failures --------------------------------
 check "tools/install failures are surfaced" \
   "! grep -q 'tools/install >/dev/null 2>&1 || true' scripts/04-build.sh && ! grep -q 'tools/install) || true' .github/workflows/build.yml"
-check "the cp shim cannot be skipped silently" \
-  "! grep -qE 'install_cp_shim[^|]*\|\|[[:space:]]*echo' scripts/prepare.sh scripts/04-build.sh && grep -q '检测到 uutils cp' scripts/prepare.sh"
+check "the host cp adapter cannot be skipped silently" \
+  "! grep -qE 'install_host_cp[^|]*\|\|[[:space:]]*echo' scripts/prepare.sh scripts/04-build.sh && grep -q '宿主 cp 适配器安装失败' scripts/prepare.sh"
 check "all three defconfig call sites restore the previous config" \
   "grep -q 'restore_build_cfg' scripts/04-build.sh && grep -q 'restore_config' scripts/sync.sh && grep -q '_restore_config' scripts/03-config.sh"
-check "CI runs every package's own static checks (including lucky)" \
+check "CI runs every package's own static checks" \
   "for p in 'package/oxidns/scripts/check.sh' 'package/hevsocks5/scripts/check.sh' 'package/luci-app-lucky/scripts/check.sh' 'package/luci-app-lucky/scripts/verify-bundle.py'; do grep -Fq \"\$p\" .github/workflows/check.yml || exit 1; done"
-# Calling the full prepare.sh here purges tmp/info right before a parallel
-# make; 04-build.sh only re-installs the shim. CI and the local build must agree.
-check "CI reinstalls only the cp shim after tools/install" \
-  "grep -q 'install_cp_shim' .github/workflows/build.yml && ! grep -A20 'tools/install 后重装 cp 垫片' .github/workflows/build.yml | grep -Fq 'sh scripts/prepare.sh'"
+# CI reinstalls only the adapter after tools/install so the package-info cache
+# populated by defconfig survives.
+check "CI reinstalls only the host cp adapter after tools/install" \
+  "grep -q 'install_host_cp' .github/workflows/build.yml && ! grep -A20 'tools/install 后重装 cp 适配器' .github/workflows/build.yml | grep -Fq 'sh scripts/prepare.sh'"
 check "CI download retries serially like the local build" \
   "grep -Fq 'make -j1 V=s download' .github/workflows/build.yml"
 check "auto-generated commit messages are in Chinese" \
   "! grep -qE 'git commit -m \"chore: [A-Za-z]' .github/workflows/pin.yml scripts/update-build.sh"
 
 # --- host dependencies -----------------------------------------------------
-# honk and dae are re-packed from upstream apks, so the toolchain upstream needs
-# to BUILD them (Rust/zig/bpf-linker/cargo-zigbuild for honk-core; Go 1.26.10+,
-# clang, llvm-strip for dae) must never appear here again. The list is the
-# owner's: these ten, everything else parked as a comment in 01-env.sh.
+# honk and dae are re-packed from upstream apks, so upstream's Rust/zig/Go/
+# clang/llvm toolchain is intentionally absent from the host dependency list.
 check "host dependency list is the agreed minimal set" \
   "[ \"\$(sed -n 's/^DEPS=\"\\(.*\\)\"\$/\\1/p' scripts/01-env.sh)\" = 'bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache' ]"
 check "no upstream toolchain in the host dependency list" \
@@ -282,13 +266,9 @@ check "CI installs the same host dependencies as 01-env.sh" \
   "deps=\$(sed -n 's/^DEPS=\"\\(.*\\)\"\$/\\1/p' scripts/01-env.sh); [ -n \"\$deps\" ] || exit 1; block=\$(sed -n '/no-install-recommends/,/^\$/p' .github/workflows/build.yml); for d in \$deps; do printf '%s\n' \"\$block\" | grep -qw -- \"\$d\" || exit 1; done"
 
 # --- the config gate -------------------------------------------------------
-# configs/user.config is a `scripts/diffconfig.sh` export: it only carries
-# values that differ from the default, so it can never hold "this symbol stays
-# at its default". Asserting a specific line here therefore fails every time
-# the file is re-exported -- an assertion on `# CONFIG_PACKAGE_luci-ssl-openssl
-# is not set` (default n) went red on byte-identical edits twice, 2026-12-01
-# and 2026-12-03. The gate now judges the file as a whole, and every check
-# below runs on fixtures, never on the user's config.
+# configs/user.config is a `scripts/diffconfig.sh` export (only values that
+# differ from defaults), so the gate judges the file as a whole and every
+# check below runs on fixtures, never on the user's config.
 check "the config gate skips a repo with no config" \
   "tmp=\$(mktemp); : > \"\$tmp\"; out=\$(sh scripts/check-config.sh \"\$tmp\" 2>/dev/null); rc=\$?; rm -f \"\$tmp\"; [ \$rc -eq 0 ] && [ \"\$out\" = 'has_config=false' ]"
 check "the config gate accepts a diffconfig-shaped export" \
@@ -306,8 +286,7 @@ check "CI runs the same gate, not a copy of its logic" \
 check "config keeps the options the build depends on (DEVEL gates ccache, BTF is for dae)" \
   "grep -qx 'CONFIG_DEVEL=y' configs/user.config && grep -qx 'CONFIG_CCACHE=y' configs/user.config && grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' configs/user.config"
 # The build copies the repo config into the tree and lets defconfig fill in
-# the rest. Nothing may write back: a pipeline that rewrites the export is
-# what turned "re-export" into "conflict" in the first place.
+# the rest; it never writes back to configs/user.config.
 check "the build reads user.config, never writes it back" \
   "grep -q 'cp configs/user.config openwrt/.config' .github/workflows/build.yml && ! grep -q 'cp openwrt/.config configs/user.config' .github/workflows/build.yml"
 check "no script redirects into configs/user.config" \
@@ -325,7 +304,7 @@ check "release file set is pruned and re-checksummed (test-release-assets.sh)" \
   "sh scripts/test-release-assets.sh"
 check "OpenWrt pin verification rejects a re-tagged release (test-openwrt-pin.sh)" \
   "sh scripts/test-openwrt-pin.sh"
-check "apk package mtimes are normalised and the patch stays idempotent (test-apk-mtime.sh)" \
+check "apk package mtimes are normalised and the rule stays idempotent (test-apk-mtime.sh)" \
   "sh scripts/test-apk-mtime.sh"
 check "sync.sh restores .config when defconfig dies (test-sync-restore.sh)" \
   "sh scripts/test-sync-restore.sh"
@@ -351,22 +330,13 @@ check "every defconfig call site sends kconfig's noise to the log" \
   "[ \$(grep -l 'buddy-defconfig.log' scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml | wc -l) -eq 4 ] && ! grep -q 'config_report_kconfig_noise' scripts/lib-config.sh scripts/03-config.sh scripts/04-build.sh scripts/sync.sh .github/workflows/build.yml"
 check "the build report covers time, firmware path and ccache (test-report.sh)" \
   "sh scripts/test-report.sh"
-# `--update` used to run prepare+defconfig twice: sync.sh did it, then 04-build
-# did it again after prepare.sh had purged the package cache the first run
-# populated. The log showed the same "按当前包集规范化 .config" line twice.
 check "sync's work is not repeated by stage 4 (test-build-reuse.sh)" \
   "sh scripts/test-build-reuse.sh"
-check "the host cp shim fails loudly, and only where it is needed (test-cp-shim.sh)" \
-  "sh scripts/test-cp-shim.sh"
-# The build report is the only place the operator learns where the image is,
-# how long the slow steps took, and whether ccache did anything. Every stage
-# that runs a slow step prints its own timing line, and 04-build.sh ends with
-# the firmware path and the ccache statistics.
+check "the host cp adapter fails loudly, and only where it is needed (test-host-cp.sh)" \
+  "sh scripts/test-host-cp.sh"
 check "slow steps are timed and the build ends with firmware path + ccache" \
   "grep -q 'report_elapsed' scripts/02-sources.sh && grep -q 'report_elapsed' scripts/04-build.sh && grep -q 'report_elapsed' scripts/sync.sh && grep -q 'report_firmware' scripts/04-build.sh && grep -q 'report_ccache' scripts/04-build.sh && grep -q 'scripts/lib-report.sh' scripts/build.sh"
-# Every stage prints a Chinese one-line description of what it is about to do
-# (owner's request, 2026-12-03). OpenWrt's own output stays English -- that is
-# not ours to translate -- but the kit's framing must not be.
+# Every stage announces itself in Chinese; OpenWrt's own output stays English.
 check "the local build path announces itself in Chinese" \
   "for p in '本次执行:scripts/build.sh' '准备编译环境:scripts/01-env.sh' '源码树（绝对路径）:scripts/02-sources.sh' '导入配置:scripts/03-config.sh' '开始编译固件:scripts/04-build.sh'; do grep -qF \"\${p%%:*}\" \"\${p#*:}\" || exit 1; done"
 check "python helper declares its interpreter requirement" \

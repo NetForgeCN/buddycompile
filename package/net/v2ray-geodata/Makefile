@@ -8,9 +8,8 @@ include $(CURDIR)/pins.mk
 PKG_NAME:=v2ray-geodata
 PKG_RELEASE:=1
 PKG_MAINTAINER:=NetForgeCN
-# Must match the upstream data source and NetForgeCN/Loyalsoldier's own
-# packaging layer: geoip is CC-BY-SA-4.0, geosite is GPL-3.0. It used to say
-# MIT here, which understated the obligations on the data we redistribute.
+# Matches the upstream data source and NetForgeCN/Loyalsoldier's packaging
+# layer: geoip is CC-BY-SA-4.0, geosite is GPL-3.0.
 PKG_LICENSE:=CC-BY-SA-4.0 AND GPL-3.0
 
 GEO_BASE:=https://github.com/NetForgeCN/v2ray-rules-dat/releases/download/$(GEO_TAG)/

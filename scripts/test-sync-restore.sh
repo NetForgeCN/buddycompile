@@ -2,16 +2,8 @@
 # Behavioural test for scripts/sync.sh: what happens to .config when
 # `make defconfig` dies halfway through rewriting it.
 #
-# The regression this locks down: sync.sh used to call `make -j1 defconfig`
-# bare. Under `set -e` a kconfig error aborted the script right there and left
-# the half-written .config on disk, so the NEXT build read a truncated config
-# (04-build.sh already restored; sync.sh did not). Restoring on a signal only
-# does not cover it -- defconfig fails, it is not interrupted.
-#
-# The other half of the contract matters too: on success the defconfig result
-# is KEPT, because that is what carries dependency `select`s into .config.
-# A test that only checked "old bytes come back" would pass on the very design
-# lib-config.sh exists to prevent.
+# A failed defconfig restores the previous .config; on success the defconfig
+# result is kept because it carries dependency `select`s into .config.
 #
 # Run: sh scripts/test-sync-restore.sh
 set -eu

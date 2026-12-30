@@ -6,9 +6,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-# A commit pushed to main and then opened as a PR (or a force-push) previously
-# ran this twice seconds apart. Cancel the superseded run; keep both triggers
-# because PR review and post-merge verification are distinct use cases.
+# Both PR review and post-merge verification run static checks; cancel the
+# superseded run when a push and a PR point at the same commit.
 concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -23,12 +22,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sh scripts/verify.sh
-      # verify.sh only asserts packaging/pinning. The 25.12 busybox guards,
-      # postinst apk merge, loopback/no-auth footguns, ACL rules and the
-      # "lucky core is bundled, never fetched at first boot" contract live in
-      # each package's own check scripts, so run ALL of them here -- a guard
-      # nobody executes is not a guard. lucky was missing from this list, so
-      # its two suites never ran in CI before the public release.
+      # Package-specific contracts (25.12 busybox guards, postinst apk merge,
+      # ACL rules, bundled lucky core, etc.) live in each package's own check
+      # scripts; run all of them here alongside verify.sh.
       # node and python3 ship with the runner image.
       - name: Package static checks
         run: |

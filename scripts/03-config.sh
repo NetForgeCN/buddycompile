@@ -9,10 +9,8 @@
 #   03-config.sh <openwrt-dir> from <file>    # import an existing .config
 #   03-config.sh <openwrt-dir> show           # show current selection summary
 set -eu
-# Where the user ran the command. Relative paths (configs/user.config, the tree
-# itself) mean "relative to here", never "relative to the OpenWrt tree" -- this
-# script cd's into the tree, and `cp configs/user.config .config` used to look
-# for configs/ INSIDE openwrt/ and fail.
+# Where the user ran the command: relative config paths resolve against here,
+# not against the OpenWrt tree this script cd's into.
 INVOKE_DIR=$(pwd)
 OWRT_DIR=${1:?用法: 03-config.sh <openwrt目录> <动作> [文件]}
 ACTION=${2:?用法: 03-config.sh <openwrt目录> <动作> [文件]}
@@ -24,16 +22,9 @@ KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 . "$KIT_DIR/scripts/lib-report.sh"
 cd "$OWRT_DIR"
 
-# Same treatment as 04-build.sh: kconfig's package-metadata diagnostics
-# (prosody's missing lua*5.4 deps, luci-app-weechat's recursive dependency) are
-# upstream, printed on every run, and inert. They go to a log file and not to
-# the console; the build output stays readable.
-#
-# A failed or interrupted defconfig can leave .config half-written. The other
-# two call sites (sync.sh, 04-build.sh) restore the pre-defconfig copy; this
-# one used to just return 1, leaving a truncated config that the next
-# `--stage build` would happily read. Keep the successful path byte-for-byte
-# as it was (no extra reconciliation output here), only add the rollback.
+# kconfig's upstream package-metadata diagnostics go to a log so the console
+# stays readable; a failed or interrupted defconfig restores the previous
+# .config (or removes it if no config existed before this call).
 run_defconfig() {
 	_log="$OWRT_DIR/.buddy-defconfig.log"
 	_prev=$(config_snapshot) || _prev=""
@@ -66,10 +57,8 @@ _t0=$(now_epoch)
 case "$ACTION" in
 	menuconfig)
 		# Always normalize against the CURRENT package set before entering
-		# menuconfig: prepare.sh may have added/removed packages since the
-		# last config write, and stale symbols must not leak into the menu.
-		# defconfig keeps everything the user explicitly set and only fills
-		# defaults / drops symbols that no longer exist.
+		# Normalize before menuconfig so added/removed packages are reflected
+		# and stale symbols do not leak into the menu.
 		if [ -f .config ]; then
 			echo "[3/4] 先按当前包集刷新 .config（make defconfig）"
 		else

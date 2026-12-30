@@ -25,17 +25,13 @@
 #       kit's remote.
 #
 # Paths are resolved against <kit-dir>: this script cd's there before doing
-# anything. The OpenWrt tree belongs OUTSIDE the kit (e.g. `../openwrt`, a
-# sibling directory); 02-sources.sh refuses to create one anywhere under it.
+# anything. The OpenWrt tree belongs outside the kit (e.g. `../openwrt`).
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/lib-report.sh
 . "$KIT_DIR/scripts/lib-report.sh"
-# Resolve the <openwrt-dir> / <config-file> arguments against the kit, not
-# against wherever the shell happens to be: the README runs everything from
-# <kit-dir>, and `../openwrt` must always mean "beside the kit". update-build.sh
-# already did this; the stages did not, so the same relative path meant two
-# different trees depending on which entry point you used.
+# Resolve relative paths against <kit-dir> so `../openwrt` always means the
+# sibling tree, regardless of which entry point or shell cwd was used.
 cd "$KIT_DIR"
 MODE=${1:-}
 if [ -z "$MODE" ]; then
@@ -76,9 +72,7 @@ if [ "$MODE" != "--stage" ] || [ "$STAGE" != "env" ]; then
 	shift
 fi
 
-# What this invocation actually means, in one sentence, printed before any
-# work starts. The stage scripts explain themselves too, but by then the
-# operator has already been staring at a silent terminal: say it first.
+# Announce what this invocation does before any work starts.
 case "$MODE" in
 	--all)
 		WHAT="第 1-2 步：安装宿主依赖，拉取 OpenWrt 源码并注入本库的包（跑完停在 menuconfig 前）"
@@ -107,11 +101,9 @@ esac
 
 echo "== buddycompile 编译助手 =="
 echo "   本次执行：$WHAT"
-if [ -n "$OWRT" ]; then
-	# Show the tree the way the operator names it: relative to the kit when it
-	# lives beside it, absolute otherwise. A machine-specific absolute path in
-	# every banner is exactly what the docs avoid.
-	case "$OWRT" in
+	if [ -n "$OWRT" ]; then
+		# Show the tree relative to the kit when it lives beside it.
+		case "$OWRT" in
 		/*) _owrt_abs=$OWRT ;;
 		*) _owrt_abs=$KIT_DIR/$OWRT ;;
 	esac

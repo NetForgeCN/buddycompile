@@ -1,13 +1,10 @@
 #!/bin/sh
 # Offline checks for scripts/apk-mtime.sh.
 #
-# The script patches the apk branch of include/package-pack.mk so the package
-# staging directory is normalised to SOURCE_DATE_EPOCH before `apk mkpkg`
-# reads it. Two properties matter:
-#
-#   1. It is idempotent. A reused build tree must not get the patch twice.
-#   2. The patch it writes is the one that normalises the timestamps, and it
-#      stays in the apk branch of the file (not the opkg one).
+# The apk branch of include/package-pack.mk normalises the staging directory
+# to SOURCE_DATE_EPOCH before `apk mkpkg` reads it. Two properties matter:
+#   1. It is idempotent on a reused build tree.
+#   2. The rule normalises timestamps only in the apk branch.
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

@@ -1,40 +1,19 @@
 #!/usr/bin/env python3
 """Transactional publication for the pin scripts.
 
-Two failure modes this removes
-------------------------------
-1. A pin refresh writes several artifacts -- four vendored apks plus one or
-   more *.mk pin files, or several package/ trees plus manifest/upstream.lock.
-   If the run dies between writes (Ctrl-C, a 429 on the last download, a full
-   disk) the repo is left half-updated: a new binary next to an old hash, or a
-   package tree from commit B beside a manifest claiming commit A. The next
-   build then either fails outright or silently ships the wrong bytes.
+A pin refresh publishes several artifacts together (cache apks plus *.mk pins,
+or package/ trees plus manifest/upstream.lock). Staging them on the same
+filesystem as the destination (``<repo>/.pin-staging-*``) keeps publication
+atomic: nothing outside staging is touched until ``commit()``, and a crash
+mid-write can never leave a truncated pin file or a new binary beside an old
+hash.
 
-2. ``Path.write_text()`` truncates in place. A crash mid-write leaves a
-   zero-byte or truncated *.mk that still looks like a valid file to make.
+``commit()`` backs up every existing destination before replacing it. A failed
+publication restores those backups rather than deleting them. If a rollback
+itself fails, staging is kept on disk because it holds the only remaining copy
+of the previous contents, and ``abort()`` prints its path.
 
-Policy
-------
-Everything is staged under one directory on the SAME filesystem as the
-destination (``<repo>/.pin-staging-*``), so publishing is a rename rather than
-a copy. Nothing outside the staging directory is touched until ``commit()``.
-
-``commit()`` applies the queued publications in order. Every destination that
-already exists -- file or directory -- is first moved into the staging
-directory and remembered as a backup, so a publication that fails half way
-through restores the previous contents instead of deleting them. (An earlier
-revision simply unlinked the newly published file, which left the repository
-with *no* pin file where a valid old one used to be.)
-
-If a rollback itself fails (full disk, permissions, a directory that cannot be
-removed), the staging directory is KEPT rather than cleaned up: at that point
-it holds the only remaining copy of the previous contents, and deleting it
-would turn a recoverable failure into data loss. ``abort()`` prints its path
-and leaves it on disk.
-
-Requires Python 3.9+ (``Path.is_relative_to``). The version is checked at
-import time so an old interpreter fails with an explanation instead of an
-AttributeError from deep inside a refresh.
+Requires Python 3.9+ (``Path.is_relative_to``); checked at import time.
 """
 from __future__ import annotations
 

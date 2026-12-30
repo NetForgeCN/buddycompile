@@ -1,33 +1,28 @@
 # Reference only — NOT used by CI.
-# Copy this to configs/user.config (or pass your own .config path) to enable
+# Copy to configs/user.config (or pass your own .config path) to enable
 # firmware builds. The kit never injects a package selection of its own.
-# NOTE: `make defconfig` runs over this file, so it is NOT applied verbatim --
-# defconfig fills in defaults and normalises symbols for the current package
-# set. Treat it as the authoritative selection, not byte-for-byte input.
+# `make defconfig` runs over this file, so it fills in defaults and normalises
+# symbols for the current package set rather than applying it verbatim.
 #
-# This is a MINIMAL subset, not a copy of configs/user.config (which is the
-# authoritative selection and additionally enables banip, chrony, cloudflared,
+# This is a minimal subset. configs/user.config is the authoritative online
+# selection and additionally enables banip, chrony, cloudflared,
 # collectd/rrdtool, curl, irqbalance, nlbwmon, openlist, vnstat2, wireguard and
-# their LuCI pages). It is kept aligned on the decisions that are easy to get
-# wrong, so copying it does not quietly reopen them:
+# their LuCI pages. Key decisions worth knowing when editing:
 #
-#   * HTTPS is OFF by default: nothing selects a libustream provider, so uhttpd
-#     has no TLS backend and LuCI answers on plain http://. Adding
-#     luci-ssl-openssl (or luci-ssl) turns it on. Note this file cannot express
-#     "stay at the default": scripts/diffconfig.sh only writes values that
-#     differ from it, and this symbol already defaults to n.
-#   * Legacy OpenSSL ciphers (IDEA/MDC2/SEED/WHIRLPOOL) stay at their default,
-#     which is on for non-small-flash targets. They are only reachable through
-#     the optional libopenssl-legacy package, so they add size and surface area
-#     without benefit; `# CONFIG_OPENSSL_WITH_IDEA is not set` and friends turn
-#     them off if you prefer that.
-#   * CONFIG_DEVEL=y is deliberate, not leftover debug: OpenWrt gates the
-#     ccache option behind it (`config CCACHE ... if DEVEL`), so dropping DEVEL
-#     silently turns CONFIG_CCACHE=y into an unused symbol.
-#   * CONFIG_KERNEL_DEBUG_INFO_BTF=y is deliberate: dae's eBPF programs are
+#   * HTTPS is OFF: no libustream provider is selected, so uhttpd has no TLS
+#     backend and LuCI answers on plain http://. Add luci-ssl-openssl (or
+#     luci-ssl) to turn it on. scripts/diffconfig.sh only writes values that
+#     differ from defaults, so "stay at the default" has no line in this file.
+#   * OpenSSL legacy ciphers (IDEA/MDC2/SEED/WHIRLPOOL) stay at their default
+#     (on for non-small-flash targets). They are only reachable through the
+#     optional libopenssl-legacy package; add `# CONFIG_OPENSSL_WITH_IDEA is not
+#     set` and friends to turn them off.
+#   * CONFIG_DEVEL=y is required by CONFIG_CCACHE=y: OpenWrt gates ccache
+#     behind it (`config CCACHE ... if DEVEL`).
+#   * CONFIG_KERNEL_DEBUG_INFO_BTF=y is required by dae: its eBPF programs are
 #     CO-RE and need the kernel's BTF (`/sys/kernel/btf/vmlinux`).
 #
-# Adapted for OpenWrt 25.12.7 / x86/64 generic.
+# Target: OpenWrt 25.12.7 / x86/64 generic.
 
 CONFIG_TARGET_x86=y
 CONFIG_TARGET_x86_64=y

@@ -43,8 +43,7 @@ endef
 include $(INCLUDE_DIR)/package.mk
 
 # The LuCI payload ships exactly as upstream builds it: nothing is patched
-# after apk extract. Both former patches are gone -- upstream fixed the ucode
-# `export function` semicolons, and the log path is kept upstream-verbatim.
+# after apk extract.
 
 Build/Prepare = $(call Repack/Prepare)
 Build/Configure = $(call Repack/Configure)

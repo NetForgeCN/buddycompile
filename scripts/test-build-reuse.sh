@@ -1,13 +1,7 @@
 #!/bin/sh
 # Behavioural test for the sync -> build hand-off (--synced).
 #
-# `sh scripts/build.sh --update` used to run the whole "inject packages +
-# normalise .config" pair twice: once in sync.sh, once at the top of
-# 04-build.sh. The second run was not merely slow -- prepare.sh purges
-# tmp/info, so the second defconfig re-parsed the entire package tree
-# (~30 s on the build machine) to produce a byte-identical .config.
-#
-# This test pins both halves of the contract:
+# This test pins both halves of the --synced hand-off contract:
 #   1. `--synced` really skips prepare.sh and defconfig;
 #   2. the default (standalone `--stage build` / `--build`) still runs them --
 #      that entry point has no sync in front of it and would otherwise build a

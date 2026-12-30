@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""Vendor the four prebuilt airplay2 apk artifacts from the
-NetForgeCN/luci-app-airplay2 release into this repository and pin them by SHA-256.
-The current upstream release is built with SDK 25.12.6 and declares support for
-OpenWrt 25.12.x; no 25.12.7-specific assets are published (checked 2026-12-21).
+"""Resolve the four prebuilt airplay2 apk assets from the
+NetForgeCN/luci-app-airplay2 release into immutable URL + SHA-256 pins.
 
-Everything here mirrors pin-daeuniverse.py on purpose: GitHub release assets
-are MUTABLE (an upstream can delete and re-upload a file under the same name),
-so the bytes are stored in this repo as immutable git objects and prepare.sh
-copies them into OpenWrt's dl/. No build step ever contacts the upstream.
-Only this script -- run manually or by the scheduled Refresh pins workflow --
-talks to the release, so a refresh stays atomic and reproducible.
+The upstream release is built with SDK 25.12.6 and declares support for
+OpenWrt 25.12.x. This script mirrors pin-daeuniverse.py: only the refresh step
+(manual or the daily "Refresh pins" workflow) queries the release, downloads
+into the gitignored vendor/ cache, and publishes pins atomically. Build steps
+use fetch-vendor.sh + prepare.sh and never resolve `latest`.
 
-The four assets are repacked, not compiled: the payload is byte-identical to
-what the upstream SDK produced. No cross toolchain, ffmpeg or audio build tools
-are installed or invoked here.
+The four assets are repacked, not compiled: their payload is byte-identical to
+what the upstream SDK produced.
 """
 from __future__ import annotations
 

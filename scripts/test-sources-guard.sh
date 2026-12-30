@@ -2,12 +2,6 @@
 # Behavioural test for scripts/02-sources.sh: where the OpenWrt tree is allowed
 # to land.
 #
-# The regression this locks down (2026-12-03): the tree path was taken as-is and
-# resolved against the caller's cwd, so `sh scripts/build.sh --stage sources
-# openwrt` -- the form the README itself used -- cloned a 2GB checkout with its
-# own .git INSIDE the kit. .gitignore was the only thing between that tree and a
-# `git add -f`, which is not a guarantee anyone should rely on.
-#
 # Two halves:
 #   1. a target under <kit-dir> is refused before anything is cloned;
 #   2. a target beside the kit is resolved to an absolute sibling and cloned.
@@ -53,7 +47,7 @@ CLONE_LOG="$work/clone.log"
 export CLONE_LOG
 : > "$CLONE_LOG"
 
-# --- 1. a bare `openwrt` (the old README form) is refused ------------------
+# --- 1. a bare `openwrt` target is refused --------------------------------
 rc=0
 out=$(cd "$kit" && sh scripts/02-sources.sh openwrt "$kit" 2>&1) || rc=$?
 
@@ -121,8 +115,8 @@ else
 	bad "the tree landed in the wrong place"
 fi
 
-# The banner must show the absolute path: the whole complaint was that the
-# destination used to be invisible until 2GB had been written.
+# The banner must show the absolute path so the destination is visible before
+# cloning begins.
 if printf '%s\n' "$out" | grep -q "源码树（绝对路径）：$work/parent/openwrt"; then
 	ok "the banner prints the resolved absolute path"
 else

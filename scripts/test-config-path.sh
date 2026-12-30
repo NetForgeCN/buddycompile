@@ -3,12 +3,8 @@
 # `from` must resolve against the directory you RAN the command in, not against
 # the OpenWrt tree the script cd's into.
 #
-# The regression this locks down (2026-12-03): 03-config.sh did
-#   cd "$OWRT_DIR"; cp "$CFG" .config
-# so the documented `--stage config ../openwrt from configs/user.config` looked
-# for openwrt/configs/user.config and died with "config file missing/empty".
-# Importing the repo's own committed config is the most common way to seed a
-# fresh tree, so this path has to work.
+# `from configs/user.config` must resolve against the caller's cwd, so a
+# committed config in the kit can seed a fresh tree directly.
 #
 # Run: sh scripts/test-config-path.sh
 set -eu

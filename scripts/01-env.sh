@@ -1,35 +1,20 @@
 #!/bin/sh
-# Stage 1: prepare the build environment (run ON THE BUILD MACHINE).
-# Installs exactly the base deps the owner agreed on; see the comment below for
-# what is deliberately NOT here.
+# Stage 1: prepare the build environment (run on the build machine).
+# Installs the base host dependencies; see the comment below for scope.
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/lib-report.sh
 . "$KIT_DIR/scripts/lib-report.sh"
 echo "[1/4] 准备编译环境（安装/校验宿主编译依赖）"
 
-# Host dependencies -- deliberately short (owner's decision, 2026-12-03).
+# Host dependencies: the ten packages needed to build the firmware locally.
+# honk, dae, nexttrace core, oxidns core and lucky are taken as prebuilt
+# upstream binaries, so Rust/zig/Go/clang/llvm are not required on this host.
 #
-# This kit never compiles honk or dae: both are re-packed from the official
-# openwrt-25.12.7 x86_64 apks QiuSimons publishes, so upstream's build-time
-# requirements do not apply to this machine at all:
-#
-#   honk-core : Rust, zig, bpf-linker, cargo-zigbuild, clang, llvm, file
-#   dae (kdae): Go >= 1.26.10 (or GOTOOLCHAIN=auto), clang, llvm-strip, file
-#
-# None of those are installed or checked here. A build without them was
-# verified end to end on 2026-12-03 ("make[2] checksum" -> images produced),
-# which is why the list stops at ten packages. If a change ever starts building
-# either component from source, that is the list to bring back -- not a list to
-# keep "just in case": a stale clang/zig on the host only hides which toolchain
-# the build is really using.
-#
-# BPF toolchain: configs/user.config sets CONFIG_BPF_TOOLCHAIN_HOST=y, i.e. "use
-# the host's LLVM for eBPF". Nothing in the current package set compiles BPF
-# (CONFIG_NEED_BPF_TOOLCHAIN is unset; only uspot and tcp-in-udp include
-# bpf.mk), so no host clang is needed today. Selecting one of those again needs
-# clang >= 12 plus llvm-strip/llc/opt/llvm-dis on the host, or switch that
-# option to BPF_TOOLCHAIN_BUILD_LLVM.
+# BPF: configs/user.config sets CONFIG_BPF_TOOLCHAIN_HOST=y, but the selected
+# package set does not compile BPF (CONFIG_NEED_BPF_TOOLCHAIN is unset). If a
+# BPF-compiling package is selected, install clang >= 12 plus llvm-strip/llc/
+# opt/llvm-dis or switch to BPF_TOOLCHAIN_BUILD_LLVM.
 DEPS="bzip2 g++ gawk gcc git glibc-source libncurses-dev make unzip ccache"
 
 # Check what is missing first -- if everything is present, no sudo needed.

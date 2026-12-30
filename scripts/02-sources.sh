@@ -9,9 +9,8 @@ KIT_DIR=$(cd "$KIT_DIR" && pwd)
 # shellcheck source=scripts/lib-report.sh
 . "$KIT_DIR/scripts/lib-report.sh"
 
-# Absolute target, resolved BEFORE anything is cloned. A bare `openwrt` used to
-# be resolved silently against the caller's cwd, so `--stage sources openwrt`
-# buried a full checkout inside the kit -- exactly what the guard below forbids.
+# Resolve the absolute target before cloning, so the in-kit guard below compares
+# canonical paths regardless of the caller's cwd.
 abspath() {
 	case "$1" in
 		/*) _p=$1 ;;
@@ -29,10 +28,8 @@ abspath() {
 }
 OWRT_DIR=$(abspath "$OWRT_DIR")
 
-# Never create the tree inside the kit. It is ~2GB of source and ~19GB built, it
-# carries its own .git, and .gitignore is the only thing standing between it and
-# a `git add -f` or a `git clean -xdf`. Put it beside the kit instead:
-#   <kit>/../openwrt   ->   sh scripts/build.sh --stage sources ../openwrt
+# Never create the tree inside the kit: it carries its own .git and grows to
+# tens of gigabytes. Place it beside the kit instead (e.g. ../openwrt).
 case "$OWRT_DIR/" in
 	"$KIT_DIR"/*)
 		echo "sources: 拒绝在库内创建 OpenWrt 源码树：" >&2
@@ -75,9 +72,8 @@ OWRT_DIR=$(cd "$OWRT_DIR" && pwd)
 
 cd "$OWRT_DIR"
 
-# 2b. Feeds: local package dirs are copied directly by prepare.sh, so no
-#     extra feed registration is needed. `feeds update -a` restores the
-#     official v2ray-geodata, which 2c removes again.
+# 2b. Feeds: local package dirs are copied directly by prepare.sh; no extra
+#     feed registration is needed.
 echo "[2/4] 2b 更新 feeds（网络较慢，可能要几分钟）"
 _t0=$(now_epoch)
 ./scripts/feeds update -a

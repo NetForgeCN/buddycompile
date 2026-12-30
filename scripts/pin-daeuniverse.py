@@ -1,27 +1,17 @@
 #!/usr/bin/env python3
-"""Vendor the four official QiuSimons/luci-app-daeuniverse 25.12.7 x86_64
-apk artifacts into this repository and pin them by SHA-256.
+"""Resolve the four official QiuSimons/luci-app-daeuniverse 25.12.7 x86_64
+apk assets into immutable release URL + SHA-256 pins.
 
-Why vendor instead of pinning the upstream release URL:
-  GitHub release assets are MUTABLE -- the upstream can delete and re-upload
-  a file under the same tag/name, changing its bytes (this actually happened
-  on 2026-11-27). A URL + hash pin then breaks on the next build for reasons
-  outside our control. By storing the bytes in this repo (a git commit is
-  immutable) and having prepare.sh copy them into OpenWrt's dl/ directory,
-  builds become fully offline and reproducible.
+Only this refresh script (manual or the daily "Refresh pins" workflow) queries
+the upstream release. Downloads go into the gitignored local vendor/ cache,
+pin files are published atomically via lib_atomic.Stage, and build steps use
+only the pins: fetch-vendor.sh downloads missing cache entries by fixed URL
+and verifies SHA-256, then prepare.sh seeds OpenWrt's dl/. No build step ever
+resolves `latest`.
 
-The upstream release is only consulted by this script, which is run manually
-(or by the scheduled pin workflow) to refresh the vendored copies. No build
-step ever contacts the upstream release.
-
-Nothing is published until every asset has been downloaded and the release tag
-has been checked against them: the bytes and both pin files go through
-lib_atomic.Stage, which renames them into place only after all four downloads
-succeed. A 429 on the last asset therefore leaves the previous pins intact
-instead of pairing a new binary with an old hash.
-
-No Rust / zig / Go / BPF toolchain is ever installed or invoked: the apk is
-only unpacked as a container by OpenWrt's host apk-tools.
+The release tag is checked against the honk/dae assets before commit, so a
+mismatched tag never pairs with new pins. No Rust/zig/Go/BPF toolchain is
+needed: OpenWrt's host apk-tools only unpacks the apk container.
 """
 from __future__ import annotations
 
@@ -84,20 +74,15 @@ def fetch(url: str, *, auth: bool = False) -> bytes:
 def semantic_key(key: str, name: str) -> tuple:
     """Order asset names by version/date, never lexically.
 
-    Lexical sort is wrong for version segments (``...-r10`` sorts *before*
-    ``...-r2``) and cannot be trusted for the mixed date/hash names. Pick the
-    newest asset by its numeric/date components instead, so a new upstream
-    build is actually adopted (the old "keep previous if still present"
-    rule pinned forever once a release accumulated more than one variant).
+    Lexical sort misorders numeric segments (``-r10`` before ``-r2``); compare
+    date, release number and hash components instead.
     """
     m = PATTERNS[key].match(name)
     if not m:
         return ()
     if key in ("HONK", "DAE"):
-        # groups: (YYYY.MM.DD, short hash, rN). The release NUMBER is the
-        # authoritative build sequence; the hash is only a tie-breaker. Putting
-        # the hash second (old behaviour) let a lexically larger hash beat a
-        # newer -rN built on the same day.
+        # groups: (YYYY.MM.DD, short hash, rN). Release number is the
+        # authoritative build sequence; the hash only breaks ties.
         return (m.group(1), int(m.group(3)), m.group(2))
     # LUCI "2.0.0-r2" / I18N "26.332.28733.2c55e81": compare numeric runs.
     return tuple(int(x) for x in re.findall(r"\d+", m.group(1)))
@@ -193,12 +178,10 @@ def main() -> int:
             stage.write_file(out, content.encode("utf-8"))
         stage.commit()
 
-    # Only after the new pins are in place: drop vendored apks that are no
-    # longer pinned. Without this, every upstream release leaves the previous
-    # 4 binaries behind (~28 MB each round), and prepare.sh copies all of them
-    # into dl/, cluttering the build tree. Deleting is deliberately NOT part
-    # of the transaction -- a stale extra file is harmless, an over-eager
-    # delete is not. Only touch files that look like our apk assets.
+    # After committing the new pins, prune cache entries that are no longer
+    # pinned so prepare.sh only seeds dl/ with current assets. Pruning stays
+    # outside the transaction: a stale extra file is harmless, an over-eager
+    # delete is not.
     keep = {name for name, _, _ in found.values()}
     for path in VENDOR.glob("*.apk"):
         if path.name not in keep:

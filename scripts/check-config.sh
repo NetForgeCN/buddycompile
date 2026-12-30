@@ -9,17 +9,12 @@
 # Human-readable detail goes to stderr. Exit 1 means the file exists but is
 # not a config this workflow can build.
 #
-# What this deliberately does NOT do: look at individual package symbols.
-# configs/user.config is a `scripts/diffconfig.sh` export, and that format
-# only carries values that differ from the default. Any check demanding a
-# particular line here fails every time the file is re-exported -- an
-# assertion on `# CONFIG_PACKAGE_luci-ssl-openssl is not set` (a symbol whose
-# default is already n, so the export never writes it) turned CI red on
-# 2026-12-01 and again on 2026-12-03, on byte-identical edits.
-#
-# Individual symbols are checked where defaults are known: the kernel
-# fragments in scripts/kernel-config.sh, and the applied `openwrt/.config`
-# after `make defconfig`. Never against the export.
+# This gate validates the file as a whole (non-empty, not the example, x86/64
+# target) and never asserts individual package symbols: configs/user.config is
+# a `scripts/diffconfig.sh` export containing only values that differ from
+# defaults. Individual symbols are verified where defaults are known: the
+# kernel fragments in scripts/kernel-config.sh and the applied
+# `openwrt/.config` after `make defconfig`.
 set -eu
 
 cfg=${1:-configs/user.config}

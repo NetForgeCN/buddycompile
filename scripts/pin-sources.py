@@ -130,10 +130,9 @@ def branch_head(repo: str, branch: str) -> str:
 def extract_subtree(tarball: bytes, subdir: str, skip: set[str], into: pathlib.Path) -> int:
     """Extract one upstream subtree into ``into``. Returns the file count.
 
-    ``into`` is created by the caller inside the Stage, i.e. on the same
-    filesystem as package/. Staging under /tmp instead (the previous behaviour)
-    made publication a cross-device copy-then-delete: not atomic, and slow for
-    packages that carry binaries.
+    ``into`` is created by the caller inside the Stage, on the same filesystem
+    as package/, so publication is an atomic rename rather than a cross-device
+    copy-then-delete.
     """
     tf = tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz")
     members = tf.getmembers()

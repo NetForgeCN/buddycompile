@@ -1,11 +1,9 @@
 #!/bin/sh
 # Behavioural test for the cross-version guard in sync.sh.
 #
-# `git pull` updates the kit, not the existing OpenWrt source tree. Without the
-# guard, running `build.sh --update` after a v25.12.6 -> v25.12.7 bump would
-# rebuild the stale tree with the new pins and ship an image that still reports
-# the old release. This test proves sync.sh refuses a mismatched tree BEFORE
-# prepare.sh injects anything, and still accepts the pinned one.
+# `git pull` updates the kit, not the existing OpenWrt source tree. Verify that
+# sync.sh refuses a mismatched tree before prepare.sh injects anything, and
+# accepts the pinned tree.
 #
 # Run: sh scripts/test-source-pin-guard.sh
 set -eu

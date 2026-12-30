@@ -1,28 +1,17 @@
 #!/bin/sh
-# Reproducible-build environment, shared by 04-build.sh and the CI workflow.
+# Reproducible-build environment, shared by 04-build.sh and CI.
 #
-# Why this exists
-# ---------------
-# OpenWrt embeds timestamps in a lot of places: package build stamps, the
-# version string derived from the git commit date, gzip headers inside image
-# archives. Two builds of the same commit therefore used to differ, which makes
-# "did someone tamper with this image?" impossible to answer and breaks the
-# habit of pinning bytes by SHA-256 everywhere else in this repo.
+# SOURCE_DATE_EPOCH is set from this kit's commit time (or an explicit caller
+# value) so OpenWrt's version string, build stamps and archives stay stable
+# across rebuilds. GZIP=-n removes filename/mtime headers gzip would otherwise
+# write.
 #
-# Setting SOURCE_DATE_EPOCH to the commit time of THIS kit fixes the clock for
-# every step that honours it (OpenWrt's own scripts/get_source_date_epoch.sh
-# respects the variable when it is already exported). GZIP=-n removes the
-# filename/mtime header gzip would otherwise write; OpenWrt already passes -n
-# in most image rules, this is the belt for the remaining call sites.
-#
-# Usage
+# Usage:
 #   local build: . scripts/lib-repro.sh && repro_init
 #   CI:          sh scripts/repro-env.sh >> "$GITHUB_ENV"
 #
-# This file only defines functions and is meant to be sourced. The executable
-# entry point lives in scripts/repro-env.sh, because a sourced script inherits
-# the caller's $0 and positional parameters -- zsh even rewrites $0 to this
-# file's name -- so no in-file "am I being executed?" test is reliable.
+# This file defines functions and is meant to be sourced; scripts/repro-env.sh
+# is its executable counterpart.
 set -u
 
 # Print the epoch this build should use. Explicit caller value wins so a

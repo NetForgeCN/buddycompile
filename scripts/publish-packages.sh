@@ -18,27 +18,17 @@
 #     luci-app-lucky/     *.apk + SHA256SUMS.buddy
 set -eu
 
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/lib-path.sh
+. "$SCRIPT_DIR/lib-path.sh"
+
 SRC=${1:?usage: publish-packages.sh <artifacts-dir> <out-dir>}
 OUT=${2:?usage: publish-packages.sh <artifacts-dir> <out-dir>}
 [ -d "$SRC" ] || { echo "publish-packages: $SRC 不是目录" >&2; exit 1; }
 
-# Same canonicalisation guard as release-assets.sh: OUT is wiped, so a typo
-# that aliases SRC must be refused before rm -rf runs.
-canonical() {
-	case "$1" in
-		/*) _p=$1 ;;
-		*)  _p=$PWD/$1 ;;
-	esac
-	_d=$(dirname "$_p")
-	_b=$(basename "$_p")
-	if _c=$(cd "$_d" 2>/dev/null && pwd -P); then
-		printf '%s/%s\n' "$_c" "$_b"
-	else
-		printf '%s\n' "$_p"
-	fi
-}
+# OUT is wiped before use; reject any path that aliases SRC.
 SRC_ABS=$(cd "$SRC" && pwd -P)
-OUT_ABS=$(canonical "$OUT")
+OUT_ABS=$(canonical_path "$OUT")
 case "$OUT_ABS/" in
 	"$SRC_ABS"/*) echo "publish-packages: 输出目录不能位于输入目录内" >&2; exit 1 ;;
 esac
@@ -86,8 +76,7 @@ copy_group() {
 		exit 1
 	}
 
-	# Same self-reference trap as collect-artifacts.sh: build the list outside
-	# the directory, then move it in.
+	# Build the checksum list outside the directory, then move it in.
 	list=$(mktemp "${TMPDIR:-/tmp}/buddy-pkg-sha256.XXXXXX")
 	trap 'rm -f "$list"' EXIT HUP INT TERM
 	(cd "$destdir" && find . -type f -name '*.apk' -print0 | sort -z | xargs -0 $SHA) > "$list"

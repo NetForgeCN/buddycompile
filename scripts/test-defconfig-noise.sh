@@ -2,21 +2,11 @@
 # Behavioural test: kconfig's package-metadata diagnostics are logged, not
 # printed, and never read as a build failure.
 #
-# The regression this locks down: 04-build.sh ran `make -j1 defconfig` with only
-# stdout redirected, so kconfig's stderr went straight to the console -- in the
-# middle of a healthy build:
-#
-#   WARNING: Makefile 'package/feeds/packages/prosody/Makefile' has a
-#            dependency on 'luafilesystem5.4', which does not exist
-#   tmp/.config-package.in:65977:error: recursive dependency detected!
-#   ...
-#
-# Measured on v25.12.6 (2026-12-03): `make defconfig` exits 0 and .config stays
-# byte-identical, because the symbols involved are all unset. The text is real
-# but inert -- and it belongs to upstream feeds, not to this build. So it is
-# written to .buddy-defconfig.log and NOT reported on the console at all: an
-# earlier revision printed a one-line summary, which still put the word
-# "error" in front of the operator for something that cannot fail.
+# kconfig's upstream package-metadata diagnostics (prosody's lua*5.4 deps,
+# luci-app-weechat's recursive dependency) are inert while those packages stay
+# deselected. Both streams go to .buddy-defconfig.log and nothing about them is
+# echoed to the console; a real failure still prints the full log and restores
+# .config.
 #
 # Run: sh scripts/test-defconfig-noise.sh
 set -eu

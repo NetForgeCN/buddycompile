@@ -51,11 +51,9 @@ echo "   开始时间：$(date '+%Y-%m-%d %H:%M:%S')"
 	exit 1
 }
 
-# Interrupt guard only. sync.sh and 04-build.sh reconcile .config against the
-# current package set and REPORT every flipped symbol; restoring the pre-run
-# copy here would silently undo exactly that (and drop dependency `select`s
-# added since the last config write). Only a signal gets the old copy back,
-# because a defconfig killed halfway can leave .config truncated.
+# Interrupt guard only: a defconfig killed halfway can leave .config truncated.
+# Normal successful runs keep the defconfig result and report every flipped
+# symbol (see lib-config.sh).
 cfg_backup=$(mktemp)
 cp "$OWRT_DIR/.config" "$cfg_backup"
 restore_cfg() {
@@ -73,16 +71,15 @@ if [ "$REFRESH" -eq 1 ]; then
 	#    means no file change, so the commit step below is skipped.
 	echo "==> [1/3] 刷新上游 pin（拉取最新 release/源码快照）"
 	_t0=$(now_epoch)
-	python3 scripts/pin-sources.py
-	python3 scripts/pin-daeuniverse.py
-	python3 scripts/pin-geodata.py
-	sh scripts/check-vendor.sh
-	report_elapsed "刷新上游 pin" "$_t0"
+		python3 scripts/pin-sources.py
+		python3 scripts/pin-geodata.py
+		python3 scripts/pin-daeuniverse.py
+		python3 scripts/pin-airplay2.py
+		sh scripts/check-vendor.sh
+		report_elapsed "刷新上游 pin" "$_t0"
 
-	# 2. Commit + push if the pins actually changed -- but ONLY stage the paths
-	#    the pin scripts own. `git add -A` here would sweep unrelated local
-	#    edits (configs, README, half-finished work) into an auto-commit.
-	PIN_PATHS="pins package/daeuniverse/pins.mk package/net/v2ray-geodata/pins.mk manifest/upstream.lock vendor package"
+		# 2. Commit + push only the paths the pin scripts own.
+		PIN_PATHS="pins package manifest/upstream.lock"
 	if ! git -C "$KIT_DIR" diff --quiet -- $PIN_PATHS || \
 	   ! git -C "$KIT_DIR" diff --cached --quiet -- $PIN_PATHS; then
 		branch=$(git -C "$KIT_DIR" symbolic-ref --quiet --short HEAD || echo "")

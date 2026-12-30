@@ -2,15 +2,11 @@
 # Stage 4: download sources and build the firmware. Run ON THE BUILD MACHINE.
 # Requires a .config produced by 03-config.sh.
 #
-# Two entry points, and they need different amounts of work:
-#   --stage build / --build   nothing has prepared the tree yet, so this script
-#                             injects the packages and normalises .config.
-#   --update (via sync.sh)    sync.sh did exactly that one minute ago, so it
-#                             passes --synced and this script skips both.
-# Without the hand-off the update path ran prepare+defconfig twice per build:
-# the log showed two "按当前包集规范化 .config" steps, and the second one had
-# just wiped the package cache the first had populated, so it paid a full
-# kconfig parse (~30 s) to arrive at a byte-identical .config.
+# Two entry points, with different preparation needs:
+#   --stage build / --build   inject packages and normalise .config first.
+#   --update (via sync.sh)    sync.sh already did both, so it passes --synced
+#                             and this script skips them to avoid a redundant
+#                             package-cache wipe and kconfig re-parse.
 set -eu
 OWRT_DIR=${1:-}
 if [ -z "$OWRT_DIR" ]; then
@@ -50,29 +46,17 @@ echo "[4/4] 并行数 ${JOBS}，源码树 $OWRT_DIR"
 . "$KIT_DIR/scripts/lib-repro.sh"
 repro_init || exit 1
 
-# Inject the packages + vendored binaries, then pre-generate the package-info
-# cache with one serial defconfig. Skipped when sync.sh just did it (--synced):
-# prepare.sh purges tmp/info, so repeating it here throws away a cache that is
-# less than a minute old and forces kconfig to re-parse the whole tree again.
+# Inject packages + pinned apks into dl/, then pre-generate the package-info
+# cache with one serial defconfig. Skipped when --synced is passed.
 prepare_and_normalise() {
-	# Re-seed dl/ from the repo's vendored binaries. Idempotent; guarantees the
-	# daeuniverse apks are present with the pinned hash before any download
-	# runs, so `make download` never contacts their mutable upstream release.
 	echo "[4/4] 注入本库的包与 vendor/ 二进制到 dl/"
 	_t0=$(now_epoch)
 	sh "$KIT_DIR/scripts/prepare.sh" "$OWRT_DIR"
 	report_elapsed "注入包与 vendor" "$_t0"
 
-	# Pre-generate the package-info cache serially. A parallel `make -jN` run
-	# straight after prepare.sh can race two writers for the same tmp/info/*.tmp
-	# file ("mv: No such file or directory", observed 2026-11-28). One serial
-	# defconfig populates the cache; later parallel makes only read it.
-	#
-	# The defconfig result is KEPT (not restored): it is what turns the `select`
-	# lines generated from `DEPENDS:=+foo` into real CONFIG_PACKAGE_foo=y
-	# entries. Restoring the old .config here dropped every dependency a package
-	# had gained since the last config write, and shipped images missing them.
-	# lib-config.sh prints the full delta so the change is never silent.
+	# Pre-generate the package-info cache serially so parallel makes only read
+	# it. Keep the defconfig result: it turns `DEPENDS:=+foo` selects into real
+	# CONFIG_PACKAGE_foo=y entries. lib-config.sh reports every flipped symbol.
 	echo "[4/4] 按当前包集规范化 .config（串行 defconfig）"
 	_cfg_prev=$(config_snapshot) || _cfg_prev=""
 	# If we are interrupted while defconfig is rewriting .config, put the
@@ -84,20 +68,14 @@ prepare_and_normalise() {
 		fi
 	}
 	trap restore_build_cfg HUP INT TERM
-	# Both streams go to a log: kconfig reports upstream package-metadata
-	# diagnostics (prosody's lua*5.4 deps, the luci-app-weechat recursive
-	# dependency) on every run even though nothing is selected. They are inert
-	# and not this build's problem, so they are not printed; the text stays in
-	# the log.
-	_cfg_log="$OWRT_DIR/.buddy-defconfig.log"
-	_t0=$(now_epoch)
-	if ! make -j1 defconfig >"$_cfg_log" 2>&1; then
-		echo "[4/4] defconfig 失败，完整输出如下：" >&2
-		sed 's/^/  | /' "$_cfg_log" >&2
-		# `|| true`: under `set -e` a failing verbose run would exit here and
-		# skip the restore, leaving exactly the half-written .config this guard
-		# exists to prevent.
-		make -j1 V=s defconfig || true
+		# kconfig's upstream metadata diagnostics are inert; both streams go
+		# to a log to keep the console readable.
+		_cfg_log="$OWRT_DIR/.buddy-defconfig.log"
+		_t0=$(now_epoch)
+		if ! make -j1 defconfig >"$_cfg_log" 2>&1; then
+			echo "[4/4] defconfig 失败，完整输出如下：" >&2
+			sed 's/^/  | /' "$_cfg_log" >&2
+			make -j1 V=s defconfig || true
 		restore_build_cfg
 		exit 1
 	fi
@@ -131,10 +109,8 @@ if [ "$KERNEL_CHANGED" = 1 ]; then
 	make target/linux/clean || echo "[4/4] 警告：target/linux/clean 失败" >&2
 fi
 
-# Normalise the file timestamps inside the package staging directory. Without
-# this the apk packages carry the build time of each install rule, so two
-# builds of the same commit produced byte-different apks with identical
-# contents. The patch is idempotent, so a reused build tree is fine.
+# Normalise timestamps in the package staging directory so apk packages depend
+# only on SOURCE_DATE_EPOCH, not on when each install rule ran.
 echo "[4/4] 归一化 apk 包的 mtime（可复现打包）"
 sh "$KIT_DIR/scripts/apk-mtime.sh" "$OWRT_DIR"
 
@@ -146,25 +122,17 @@ if ! make -j"$JOBS" download; then
 fi
 report_elapsed "下载源码" "$_t0"
 
-# uutils coreutils (Ubuntu 25.10+/Fedora 42+): `make tools/install` recreates
-# staging_dir/host/bin/cp as a symlink to the system cp and undoes the shim
-# prepare.sh installed. Run the tool install here, re-apply the shim, and only
-# then build -- otherwise every `cp -fpR <pkgdir>/. <root>/` in the package
-# install steps fails with "No such file or directory (os error 2)" as soon as
-# a package ships an absolute symlink.
+# On uutils hosts, `make tools/install` restores the system cp symlink at
+# staging_dir/host/bin/cp. Re-install the host cp adapter before building.
 if [ "$HOST_CP_UUTILS" = 1 ]; then
-	echo "[4/4] 安装宿主工具，然后重新装一次 cp 垫片"
+	echo "[4/4] 安装宿主工具，然后重新装一次 cp 适配器"
 	_t0=$(now_epoch)
-	# This used to be `|| true`. A failure here is not cosmetic: without host
-	# tools the build dies much later, and without the shim the first package
-	# shipping an absolute symlink fails with "cp: No such file or directory".
-	# Retry serially once to rule out a parallel-make race, then stop.
 	if ! make -j"$JOBS" tools/install >/dev/null 2>&1; then
 		echo "[4/4] tools/install 失败，改用串行 + V=s 重跑以暴露错误" >&2
 		make -j1 V=s tools/install
 	fi
-	install_cp_shim "$OWRT_DIR" || {
-		echo "[4/4] 错误：cp 垫片装不上；带软链的包一定会编译失败" >&2
+	install_host_cp "$OWRT_DIR" || {
+		echo "[4/4] 错误：宿主 cp 适配器安装失败" >&2
 		exit 1
 	}
 	report_elapsed "tools/install" "$_t0"
@@ -173,9 +141,6 @@ fi
 echo "[4/4] 开始编译固件（并行 ${JOBS}，首次编译通常要 1 小时以上）"
 echo "[4/4] OpenWrt 自己的编译输出是英文的，这里不翻译；本脚本的提示都是中文"
 _t0=$(now_epoch)
-# Never hide a failed pass behind a silent serial retry: a retry can succeed
-# with artifacts from a race that nobody verified. Surface the error and let
-# the caller choose a clean single-threaded rebuild explicitly.
 if ! make -j"$JOBS"; then
 	echo "[4/4] 编译失败：上面的错误是真实原因，不会自动串行重跑。" >&2
 	echo "[4/4] 需要干净的单线程重建时，用 1 作为并发数重跑本脚本。" >&2

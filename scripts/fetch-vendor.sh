@@ -1,10 +1,9 @@
 #!/bin/sh
 # Populate the local vendor/ cache with upstream apks pinned by pins/*.mk.
 #
-# vendor/ is NOT committed to git: keeping 20 MiB apks in commit history made
-# full clones grow past 1 GiB. Every asset is pinned to an immutable upstream
-# release URL plus its SHA-256 in pins/daeuniverse.mk / pins/airplay2.mk, so
-# fetching on demand stays byte-reproducible and never resolves `latest`.
+# vendor/ is a gitignored local cache, never committed to git. Every asset is
+# pinned to an immutable upstream release URL plus SHA-256 in pins/*.mk, so
+# fetching on demand is byte-reproducible and never resolves `latest`.
 # Once downloaded, the cache is reused offline by prepare.sh and check-vendor.sh.
 set -eu
 KIT_DIR=$(cd "$(dirname "$0")/.." && pwd)
