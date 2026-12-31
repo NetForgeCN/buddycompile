@@ -55,26 +55,10 @@ sh scripts/build.sh --stage build ../openwrt 8          # 5. 编译
 
 产物：`../openwrt/bin/targets/x86/64/`，其中 `openwrt-x86-64-generic-squashfs-combined-efi.img.gz` 是主镜像，另有 `kernel.bin`、`rootfs.tar.gz`、`sha256sums` 等；单个 apk 在 `<openwrt>/bin/packages/x86_64/<feed>/`。
 
-## 跨库发布 apk
-
-CI 每次固件编译成功后，自动把这次编出的 apk 发到三个自有库：**打版本 tag（如 `v1.0.0`）时四个仓库统一使用该版本 tag**；普通 main 构建滚动更新固定 tag `buddy-latest`。旧资产自动清除，这些库不用再各自编译，且 apk 与固件里的字节完全一致：
-
-| 目标库 | 发布的 apk |
-| --- | --- |
-| `NetForgeCN/luci-app-oxidns` | `luci-app-oxidns`、`luci-i18n-oxidns`、`oxidns-core` |
-| `NetForgeCN/luci-app-hevsocks5` | `luci-app-hevsocks5`、`luci-i18n-hevsocks5` |
-| `NetForgeCN/luci-app-lucky` | `luci-app-lucky`、`luci-i18n-lucky`、`lucky` |
-
-每个 release 附 `SHA256SUMS.buddy`，下载后 `sha256sum -c SHA256SUMS.buddy` 即可核验。任意一次缺少某个应有包会硬失败，不会静默发布半套。
-
-**首次启用需配置 PAT**（只需一次）：GitHub → Settings → Developer settings → Fine-grained tokens → 新建，Repository access 勾选上面三个库，权限只给 `Contents: read and write`；然后在 **buddycompile** 仓库 → Settings → Secrets and variables → Actions → New repository secret，名为 `PACKAGE_PUBLISH_TOKEN`，值为该 token。`release.yml` 通过 `workflow_call` 的 `secrets` 显式把它转交给 `build.yml`（reusable workflow 不继承调用方 secret）；未配置时该 job 会打印配置提示并跳过，不影响固件编译与发版。
-
-**发布构建先并行、失败再单线程**：固件编译优先 `make -j$(nproc)`；若并行 pass 失败，再用 `make -j1 V=s` 重试，完整日志留在 run 里（`timeout-minutes: 360` 容纳冷缓存）。这是真实重试，不是把失败压成 warning；串行重试也失败则发版失败。本地 `04-build.sh` 仍不自动重试，失败时提示用 `1` 作为并发数重跑。
-
 ## 校验
 
 ```sh
-sh scripts/verify.sh          # 全量静态断言 + 18 个行为测试；CI 的 Static checks 跑的就是它
+sh scripts/verify.sh          # 全量静态断言 + 14 个行为测试；CI 的 Static checks 跑的就是它
 make test                     # 只跑行为测试
 sh scripts/check-vendor.sh    # 补齐本地 vendor 缓存并校验 hash 与 pins 一致
 ```
@@ -82,6 +66,8 @@ sh scripts/check-vendor.sh    # 补齐本地 vendor 缓存并校验 hash 与 pin
 ## 发版
 
 打 `v*` tag 推送即触发完整编译并发布 Release；也可在 Actions 手动跑 **Release firmware**。日更的 pin 提交和普通 push 不会发版。详情见完整文档。
+
+**发布构建先并行、失败再单线程**：固件编译优先 `make -j$(nproc)`；若并行 pass 失败，再用 `make -j1 V=s` 重试，完整日志留在 run 里（`timeout-minutes: 360` 容纳冷缓存）。这是真实重试，不是把失败压成 warning；串行重试也失败则发版失败。本地 `04-build.sh` 仍不自动重试，失败时提示用 `1` 作为并发数重跑。
 
 ## 完整文档
 

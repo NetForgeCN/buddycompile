@@ -199,29 +199,8 @@ check "release assets are pruned and re-checksummed, not the raw artifact" \
 check "the release tag reaches the shell through the environment" \
   "grep -Fq 'REQUESTED_TAG: ' .github/workflows/build.yml && grep -Fq 'tag=\${REQUESTED_TAG' .github/workflows/build.yml"
 
-# --- cross-repository package publication ---------------------------------
-# The package job runs on every successful firmware build and publishes the
-# exact apks that went into that firmware to their own repositories. It must
-# never hold a repository write token: the only credential is a PAT scoped to
-# the three package repos, and only the steps that upload see it.
-check "cross-repo publishing is a separate job with no GITHUB_TOKEN write" \
-  "python3 scripts/test-workflow-packages.py no-write"
-check "cross-repo job runs after every successful build" \
-  "python3 scripts/test-workflow-packages.py every-build"
-check "missing PAT skips cross-repo publishing instead of failing the build" \
-  "grep -Fq 'available=false' .github/workflows/build.yml && grep -Fq 'if: steps.token.outputs.available' .github/workflows/build.yml"
-check "the PAT is exposed only to the check and upload steps" \
-  "python3 scripts/test-workflow-packages.py token-scope"
-check "package releases share the version tag, defaulting to buddy-latest" \
-  "python3 scripts/test-workflow-packages.py repos"
-check "tagged release forwards the PAT into the reusable build workflow" \
-  "python3 scripts/test-workflow-packages.py secret-call"
 check "firmware build tries parallel first, then a real serial retry" \
-  "python3 scripts/test-workflow-packages.py serial-build"
-check "package staging is exercised by its behavioural test" \
-  "test -x scripts/publish-packages.sh && sh scripts/test-publish-packages.sh"
-check "package release upload is exercised by its behavioural test" \
-  "test -x scripts/release-packages.sh && sh scripts/test-release-packages.sh"
+  "python3 scripts/test-workflow-build.py"
 
 # --- OpenWrt source pin ---------------------------------------------------
 check "OpenWrt is pinned to a tag plus a 40-hex commit" \
