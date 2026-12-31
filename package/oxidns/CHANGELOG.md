@@ -31,6 +31,12 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.5.11] - 2026-12-31
+
+### Fixed
+- Runtime verification: `scripts/runtime-check-2512.sh` now extracts the BusyBox-only functions from the current rpcd library layout (`oxidns-lib/20-core.sh` and `oxidns-lib/40-observability.sh`) instead of the old single `usr/libexec/rpcd/luci.oxidns` file, fixing the `FAIL: shipped script lacks the cmp ELF check` failure on OpenWrt 25.12 rootfs runtime checks.
+- Checks: add a generic guard validating every function extraction path in `runtime-check-2512.sh` against the shipped library files; remove duplicated assertion blocks in `scripts/check.sh`; document `oxidns-lib/` in `AGENTS.md`.
+
 ## [0.5.10] - 2026-12-31
 
 ### Fixed

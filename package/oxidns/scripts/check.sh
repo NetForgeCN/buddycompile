@@ -1445,17 +1445,6 @@ awk '/^prewarm_lock_steal\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | gre
 awk '/^prewarm_lock_release\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | grep -q 'prewarm_lock_take' || \
 	{ echo "prewarm_lock_release must use the atomic take helper" >&2; exit 1; }
 
-# Steal and release commit with one atomic directory rename; deleting the pid
-# before the commit point would let contending reclaimers double-hold the lock.
-if grep -qF 'rm -f "$PREWARM_LOCK_DIR/pid"' "$LOCKLIB"; then
-	echo "prewarm lock steal/release must not delete pid before the atomic commit" >&2
-	exit 1
-fi
-awk '/^prewarm_lock_steal\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | grep -q 'prewarm_lock_take' || \
-	{ echo "prewarm_lock_steal must use the atomic take helper" >&2; exit 1; }
-awk '/^prewarm_lock_release\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | grep -q 'prewarm_lock_take' || \
-	{ echo "prewarm_lock_release must use the atomic take helper" >&2; exit 1; }
-
 # The pid payload must be prepared in a claim file before mkdir and published
 # with one atomic link/O_EXCL copy, closing the mkdir -> pid preemption window.
 awk '/^prewarm_lock_acquire\(\)/{f=1} f{print} f&&/^}/{exit}' "$LOCKLIB" | \
@@ -3818,17 +3807,6 @@ awk '/^function readOnlyValue\(value\) \{/{f=1} f{print} f&&/^\}/{exit}' \
 awk '/^function generateCredentials\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
 	htdocs/luci-static/resources/view/oxidns/parts/settings.js | grep -q 'callCredentialsStatus' || \
 	{ echo "generateCredentials must refresh credentials_status" >&2; exit 1; }
-# Plaintext credentials must not survive dialog dismissal or be mirrored into
-# a title attribute; generate/rotate refresh status from credentials_status.
-awk '/^function hide\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
-	htdocs/luci-static/resources/view/oxidns/modal.js | grep -q 'textContent' || \
-	{ echo "modal.hide() must clear the hidden dialog content" >&2; exit 1; }
-awk '/^function readOnlyValue\(value\) \{/{f=1} f{print} f&&/^\}/{exit}' \
-	htdocs/luci-static/resources/view/oxidns/parts/settings.js | grep -q "'title'" && \
-	{ echo "readOnlyValue must not put values into title" >&2; exit 1; }
-awk '/^function generateCredentials\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
-	htdocs/luci-static/resources/view/oxidns/parts/settings.js | grep -q 'callCredentialsStatus' || \
-	{ echo "generateCredentials must refresh credentials_status" >&2; exit 1; }
 grep -q '^core_api_base_url()' "$RPCD_SRC"
 grep -q '^valid_repo_slug()' "$RPCD_SRC"
 grep -q '/tmp/oxidns\*.log' "$RPCD_SRC"
@@ -4417,13 +4395,29 @@ awk '/^uci_transaction\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
 grep -qF 'chmod 600 /etc/config/oxidns' oxidns-core/root/usr/libexec/oxidns-postinst-init || \
 	{ echo "postinst-init must enforce 0600 on /etc/config/oxidns" >&2; exit 1; }
 
-# /etc/config/oxidns carries github_token and download_proxy; every oxidns UCI
-# commit and postinst must keep the file root-only 0600.
-awk '/^uci_transaction\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
-	root/usr/libexec/rpcd/oxidns-lib/00-common.sh | grep -q 'chmod 600' || \
-	{ echo "uci_transaction must chmod 600 the oxidns UCI file after commit" >&2; exit 1; }
-grep -qF 'chmod 600 /etc/config/oxidns' oxidns-core/root/usr/libexec/oxidns-postinst-init || \
-	{ echo "postinst-init must enforce 0600 on /etc/config/oxidns" >&2; exit 1; }
+# Every function runtime-check-2512.sh extracts from a rootfs must live in the
+# file it actually reads; a library split must never leave $FNS empty again.
+python3 - <<'PY' || { echo "runtime-check-2512.sh function extraction paths are stale" >&2; exit 1; }
+import re
+src = open('scripts/runtime-check-2512.sh', encoding='utf-8').read()
+paths = {}
+for var, path in re.findall(r'^\s*(\w+)="(\$ROOT/\S+|\$LIB_DIR/\S+)"', src, re.M):
+    paths[var] = path.replace('$ROOT/', 'root/').replace(
+        '$LIB_DIR/', 'root/usr/libexec/rpcd/oxidns-lib/')
+found = 0
+for line in src.splitlines():
+    if not line.startswith('awk ') or '"$' not in line:
+        continue
+    fn = re.search(r'/\^(\w+)\\\(', line)
+    var = re.search(r'"\$(\w+)"', line)
+    assert fn and var, line
+    path = paths.get(var.group(1))
+    assert path, (fn.group(1), var.group(1))
+    text = open(path, encoding='utf-8').read()
+    assert re.search(r'^' + re.escape(fn.group(1)) + r'\(\) \{', text, re.M), (fn.group(1), path)
+    found += 1
+assert found >= 6, found
+PY
 
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a
