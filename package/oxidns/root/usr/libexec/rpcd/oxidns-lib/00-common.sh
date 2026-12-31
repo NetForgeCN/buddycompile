@@ -498,6 +498,11 @@ uci_transaction() {
 				UCI_TX_RC=1
 				break
 			fi
+			# oxidns.main.github_token and download_proxy may carry secrets;
+			# keep /etc/config/oxidns root-only like api-auth.env.
+			if [ "$TX_PACKAGE" = "oxidns" ]; then
+				chmod 600 "${UCI_CONFIG_DIR:-/etc/config}/oxidns" 2>/dev/null || true
+			fi
 		done
 	fi
 	if [ "$UCI_TX_RC" -ne 0 ]; then

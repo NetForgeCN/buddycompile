@@ -55,6 +55,8 @@ OpenWrt 上的 OxiDNS 管理插件。安装后 `服务 -> OxiDNS` 提供内核�
          password: "${OXIDNS_API_PASS}"
    ```
 
+   设置页填写的 GitHub token 与下载代理（可能含口令）保存在 `/etc/config/oxidns`，该文件固定为 root-only 0600。
+
    管理 API 默认只监听回环：模板为 `127.0.0.1:9199`；首次生成默认配置时探测 LAN IP 写入 `<LAN_IP>:9199`，探测失败回退 `127.0.0.1:9199`，不回退通配监听。Basic Auth 以 Base64 传输凭据，不是加密；远程访问请启用 TLS 或经 VPN 暴露。
 3. 在 `配置 -> 配置文件` 编辑 `config.yaml`：`校验` 只校验编辑器内容，`保存` 只写盘（运行中的内核仍用旧配置），`保存并重启` 写盘后硬重启并等待 API 就绪（使 `log.level` 等启动期设置生效），`保存并重载` 写盘后调用内核 `/api/reload` 原地重载不中断 DNS，`从设备重新加载` 用设备当前文件覆盖编辑器。每次保存前自动备份。
 4. 在 `运行状态` 启动服务并启用开机自启。
@@ -147,7 +149,7 @@ git clone https://github.com/NetForgeCN/luci-app-oxidns.git
 cd luci-app-oxidns
 
 # 只打插件，内核到页面安装
-./scripts/build-luci-package.sh 0.5.9 dist
+./scripts/build-luci-package.sh 0.5.10 dist
 
 # 内置内核（按路由器架构选 release 资产），先下载再校验
 curl -fL -O https://github.com/svenshi/oxidns/releases/download/v1.7.1/oxidns-x86_64-unknown-linux-musl.tar.gz
@@ -155,7 +157,7 @@ cat > sha256sums.txt <<'EOF'
 6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c  oxidns-x86_64-unknown-linux-musl.tar.gz
 EOF
 sha256sum -c sha256sums.txt
-./scripts/build-luci-package.sh 0.5.9 dist-embedded \
+./scripts/build-luci-package.sh 0.5.10 dist-embedded \
 	oxidns-x86_64-unknown-linux-musl.tar.gz \
 	6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c
 ```
@@ -181,8 +183,8 @@ Release 中的 `.apk` 是 OpenWrt 25.12 的原生 ADB 格式（文件头 `ADBd`�
 一键发版（本地校验 → 提交并推 `main` → 推 `vX.Y.Z` tag 触发 CI → 等待结果）：
 
 ```sh
-./scripts/release-trigger.sh            # 自动 patch+1，例如 0.5.9 -> 0.5.10
-./scripts/release-trigger.sh 0.5.10     # 或指定版本号
+./scripts/release-trigger.sh            # 自动 patch+1，例如 0.5.10 -> 0.5.11
+./scripts/release-trigger.sh 0.5.11     # 或指定版本号
 ./scripts/release-trigger.sh --dry-run  # 只查看计划
 ```
 

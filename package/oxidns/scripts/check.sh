@@ -1431,9 +1431,31 @@ grep -q 'rebuild_switch_allowed' root/usr/libexec/oxidns-warm-keeper || \
 # ---- Single-flight lock across all prewarm paths  ----------
 LOCKLIB=root/usr/libexec/oxidns-prewarm-lock
 for pat in 'prewarm_lock_acquire()' 'prewarm_lock_release()' 'prewarm_lock_steal()' \
-	'prewarm_lock_remove_dir()' 'PREWARM_LOCK_DIR'; do
+	'prewarm_lock_take()' 'PREWARM_LOCK_DIR'; do
 	grep -q -- "$pat" "$LOCKLIB" || { echo "prewarm lock lib missing: $pat" >&2; exit 1; }
 done
+# Steal and release commit with one atomic directory rename; deleting the pid
+# before the commit point would let contending reclaimers double-hold the lock.
+if grep -qF 'rm -f "$PREWARM_LOCK_DIR/pid"' "$LOCKLIB"; then
+	echo "prewarm lock steal/release must not delete pid before the atomic commit" >&2
+	exit 1
+fi
+awk '/^prewarm_lock_steal\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | grep -q 'prewarm_lock_take' || \
+	{ echo "prewarm_lock_steal must use the atomic take helper" >&2; exit 1; }
+awk '/^prewarm_lock_release\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | grep -q 'prewarm_lock_take' || \
+	{ echo "prewarm_lock_release must use the atomic take helper" >&2; exit 1; }
+
+# Steal and release commit with one atomic directory rename; deleting the pid
+# before the commit point would let contending reclaimers double-hold the lock.
+if grep -qF 'rm -f "$PREWARM_LOCK_DIR/pid"' "$LOCKLIB"; then
+	echo "prewarm lock steal/release must not delete pid before the atomic commit" >&2
+	exit 1
+fi
+awk '/^prewarm_lock_steal\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | grep -q 'prewarm_lock_take' || \
+	{ echo "prewarm_lock_steal must use the atomic take helper" >&2; exit 1; }
+awk '/^prewarm_lock_release\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$LOCKLIB" | grep -q 'prewarm_lock_take' || \
+	{ echo "prewarm_lock_release must use the atomic take helper" >&2; exit 1; }
+
 # The pid payload must be prepared in a claim file before mkdir and published
 # with one atomic link/O_EXCL copy, closing the mkdir -> pid preemption window.
 awk '/^prewarm_lock_acquire\(\)/{f=1} f{print} f&&/^}/{exit}' "$LOCKLIB" | \
@@ -1758,6 +1780,17 @@ WK_STATE_DIR="$WK_T/state" WK_FIXED_POOL="$WK_T/fixed-pool.txt" \
 	{ echo "warm keeper --publish failed" >&2; exit 1; }
 printf 'github.com\nnpmjs.com\n' | diff -u - "$WK_T/published.txt" >/dev/null || \
 	{ echo "publish_pool: expected foreign+unknown only, got:" >&2; cat "$WK_T/published.txt" >&2; exit 1; }
+# Normal cycles call api_cleanup in build_active before publish_pool; both the
+# cycle and publish_pool itself must restore the API auth context so promoted
+# domains actually reach prewarm_pool (and cache_warm routing).
+awk '/^publish_pool\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$WK" | grep -q 'api_setup' || \
+	{ echo "publish_pool must restore api_setup when CURL_AUTH_FILE is empty" >&2; exit 1; }
+python3 - "$WK" <<'PY' || { echo "run_cycle_locked must call api_setup before publish_pool" >&2; exit 1; }
+import re, sys
+src = open(sys.argv[1], encoding='utf-8').read()
+m = re.search(r'^run_cycle_locked\(\) \{.*?^\}', src, re.M | re.S)
+assert m and 'api_setup' in m.group(0).split('publish_pool ||')[0]
+PY
 
 # --- rpcd-side prewarm verdict + RPC registration ---------------------------
 # Mirrors every CN/local tag seq_resolve emits so the fixed list is pruned to
@@ -3774,13 +3807,63 @@ grep -qF "params: ['apply']" htdocs/luci-static/resources/view/oxidns/parts/sett
 	{ echo "settings UI must request atomic credential issuance" >&2; exit 1; }
 grep -qF 'function copyViaExecCommand()' htdocs/luci-static/resources/view/oxidns/parts/settings.js || \
 	{ echo "credential copy must fall back to execCommand on HTTP pages" >&2; exit 1; }
+# Plaintext credentials must not survive dialog dismissal or be mirrored into
+# a title attribute; generate/rotate refresh status from credentials_status.
+awk '/^function hide\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	htdocs/luci-static/resources/view/oxidns/modal.js | grep -q 'textContent' || \
+	{ echo "modal.hide() must clear the hidden dialog content" >&2; exit 1; }
+awk '/^function readOnlyValue\(value\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	htdocs/luci-static/resources/view/oxidns/parts/settings.js | grep -q "'title'" && \
+	{ echo "readOnlyValue must not put values into title" >&2; exit 1; }
+awk '/^function generateCredentials\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	htdocs/luci-static/resources/view/oxidns/parts/settings.js | grep -q 'callCredentialsStatus' || \
+	{ echo "generateCredentials must refresh credentials_status" >&2; exit 1; }
+# Plaintext credentials must not survive dialog dismissal or be mirrored into
+# a title attribute; generate/rotate refresh status from credentials_status.
+awk '/^function hide\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	htdocs/luci-static/resources/view/oxidns/modal.js | grep -q 'textContent' || \
+	{ echo "modal.hide() must clear the hidden dialog content" >&2; exit 1; }
+awk '/^function readOnlyValue\(value\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	htdocs/luci-static/resources/view/oxidns/parts/settings.js | grep -q "'title'" && \
+	{ echo "readOnlyValue must not put values into title" >&2; exit 1; }
+awk '/^function generateCredentials\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	htdocs/luci-static/resources/view/oxidns/parts/settings.js | grep -q 'callCredentialsStatus' || \
+	{ echo "generateCredentials must refresh credentials_status" >&2; exit 1; }
 grep -q '^core_api_base_url()' "$RPCD_SRC"
 grep -q '^valid_repo_slug()' "$RPCD_SRC"
 grep -q '/tmp/oxidns\*.log' "$RPCD_SRC"
 awk '/^hijack_managed_sections\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RPCD_SRC" |
 	grep -q 'HIJACK_MARK'
-# /L3/L10/L11: keeper input sanitising, no pidof in init, no fingerprint,
-# no dead "true" restart branch.
+# Reload targets only the core procd instance and restarts on a dead core.
+INIT_D=root/etc/init.d/oxidns
+for inst in core prewarm warm_keeper; do
+	grep -q "procd_open_instance $inst" "$INIT_D" || \
+		{ echo "init.d must name the $inst procd instance" >&2; exit 1; }
+done
+grep -q 'procd_send_signal oxidns core' "$INIT_D" || \
+	{ echo "reload must signal only the core instance" >&2; exit 1; }
+if grep -q 'procd_send_signal oxidns; then' "$INIT_D"; then
+	echo "reload must not broadcast SIGHUP to all instances" >&2; exit 1
+fi
+awk '/^reload_service\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$INIT_D" |
+	grep -q '\[ -z "\$old_pid" \]' || \
+	{ echo "reload must restart when the core is not running" >&2; exit 1; }
+# core_api_listen must parse api.http.listen without taking api.webui.root.
+LISTEN_TMP="$(mktemp "${TMPDIR:-/tmp}/ox-listen.XXXXXX")"
+awk '/^core_api_listen\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$INIT_D" > "$LISTEN_TMP"
+. "$LISTEN_TMP"
+cat > "$LISTEN_TMP.yaml" <<'EOF'
+api:
+  http:
+    listen: "192.168.1.1:9999"
+    webui:
+      root: "/usr/share/oxidns/webui"
+EOF
+[ "$(CONFIG_PATH="$LISTEN_TMP.yaml" core_api_listen)" = "192.168.1.1:9999" ] || \
+	{ echo "core_api_listen parsed the wrong listen value" >&2; exit 1; }
+rm -f "$LISTEN_TMP" "$LISTEN_TMP.yaml"
+
+# Keeper input sanitising, no pidof in init, no fingerprint, no dead branch.
 grep -q 'sanitize_wk_int' root/usr/libexec/oxidns-warm-keeper
 grep -q 'wk_valid_hostport' root/usr/libexec/oxidns-warm-keeper
 if grep -q 'pidof oxidns' root/etc/init.d/oxidns; then
@@ -4325,6 +4408,22 @@ RULE_RC=$?
 rm -rf "$RULE_T"
 [ "$RULE_RC" -eq 0 ] || exit 1
 unset RULE_RC
+
+# /etc/config/oxidns carries github_token and download_proxy; every oxidns UCI
+# commit and postinst must keep the file root-only 0600.
+awk '/^uci_transaction\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/oxidns-lib/00-common.sh | grep -q 'chmod 600' || \
+	{ echo "uci_transaction must chmod 600 the oxidns UCI file after commit" >&2; exit 1; }
+grep -qF 'chmod 600 /etc/config/oxidns' oxidns-core/root/usr/libexec/oxidns-postinst-init || \
+	{ echo "postinst-init must enforce 0600 on /etc/config/oxidns" >&2; exit 1; }
+
+# /etc/config/oxidns carries github_token and download_proxy; every oxidns UCI
+# commit and postinst must keep the file root-only 0600.
+awk '/^uci_transaction\(\) \{/{f=1} f{print} f&&/^\}/{exit}' \
+	root/usr/libexec/rpcd/oxidns-lib/00-common.sh | grep -q 'chmod 600' || \
+	{ echo "uci_transaction must chmod 600 the oxidns UCI file after commit" >&2; exit 1; }
+grep -qF 'chmod 600 /etc/config/oxidns' oxidns-core/root/usr/libexec/oxidns-postinst-init || \
+	{ echo "postinst-init must enforce 0600 on /etc/config/oxidns" >&2; exit 1; }
 
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a

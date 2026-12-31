@@ -31,6 +31,15 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.5.10] - 2026-12-31
+
+### Fixed
+- Prewarm: `warm-keeper` now restores the API credential context before `publish_pool` both in `run_cycle_locked` (after `build_active` cleans it up) and inside `publish_pool` itself, so dynamically promoted domains are actually published to `prewarm_pool` and routed through `cache_warm` each cycle. Add full-chain regression assertions.
+- Locking: `oxidns-prewarm-lock` steal/release now commits with one atomic rename of the whole lock directory plus pid verification inside the renamed copy, eliminating the non-atomic pid-deletion window that could let two contenders hold the lock simultaneously.
+- Service reload: `init.d` names all three procd instances (`core`, `prewarm`, `warm_keeper`) and sends SIGHUP only to `core`; a dead core is restarted instead of reporting false success, and an in-place reload is confirmed via `/api/health` with credentials passed through a 0600 curl config rather than argv.
+- Credentials at rest: `/etc/config/oxidns` is now kept root-only 0600 after every `oxidns` UCI commit and by postinst, protecting the `github_token` and credential-bearing `download_proxy` values.
+- Frontend: `modal.hide()` clears the persistent dialog DOM so plaintext credentials no longer linger after dismissal; `readOnlyValue()` no longer mirrors values into `title`; credential generation and rotation refresh `credentials_status` instead of applying the generation response as a status model.
+
 ## [0.5.9] - 2026-12-31
 
 ### Changed

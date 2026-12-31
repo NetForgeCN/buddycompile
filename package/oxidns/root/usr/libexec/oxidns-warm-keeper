@@ -441,7 +441,11 @@ publish_pool() {
 		cat "$ACTIVE_FILE" "$FIXED_POOL_FILE" 2>/dev/null | sort -u >> "$WK_POOL_LOG"
 		return 0
 	}
-	[ -n "$CURL_AUTH_FILE" ] || [ -n "${WK_POOL_OUT:-}" ] || return 1
+	if [ -z "${WK_POOL_OUT:-}" ]; then
+		[ -n "$CURL_AUTH_FILE" ] || api_setup || {
+			log "publish_pool: api_setup failed"; return 1;
+		}
+	fi
 	pool_file="$(mktemp "$TMP_ROOT/wk-pool.XXXXXX" 2>/dev/null)" || return 1
 	fixed_src="$FIXED_POOL_FILE"
 	[ -s "$fixed_src" ] || fixed_src="$FIXED_POOL_DEFAULT"
@@ -1566,9 +1570,10 @@ run_cycle_locked() {
 	}
 	# Membership first, then warm: the digs of this cycle must already route
 	# through cache_warm, otherwise this cycle refreshes entries that land in
-	# cache_abroad and the pool stays empty. Failure is non-fatal — without
-	# routing (custom config without the provider) warming still works, it
-	# just shares the abroad instance with user traffic like before.
+	# cache_abroad and the pool stays empty. The auth context is restored here
+	# because build_active cleans it up; warm_active's pre-expiry deletes also
+	# rely on it. Failure is non-fatal so warming still works without routing.
+	api_setup || log "publish_pool: api_setup failed"
 	publish_pool || log "publish_pool failed; warming without pool routing this cycle"
 	warm_active || { log "warm failed"; write_cycle_heartbeat "warm" "warm_failed"; return 1; }
 	return 0
