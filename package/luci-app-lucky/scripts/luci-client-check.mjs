@@ -79,6 +79,7 @@ function ubusReply(obj, method, params) {
 			return { code: 0, stdout: JSON.stringify({ Version: '3.8.1', Date: '2026-11-15' }), stderr: '' };
 		if (command === '/usr/libexec/lucky-gate' && args[0] === 'info')
 			return { code: 0, stdout: JSON.stringify({ BaseConfigure: baseConf }), stderr: '' };
+		// Test fixture only: placeholder credentials for rendering/validation checks, not real credentials.
 		if (command === '/usr/libexec/lucky-gate' && args[0] === 'reveal')
 			return { code: 0, stdout: JSON.stringify({ account: 'admTest1234', password: 'Str0ng!Ab7' }), stderr: '' };
 		if (command === '/usr/libexec/lucky-gate' && args[0] === 'wait-idle')

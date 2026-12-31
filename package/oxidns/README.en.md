@@ -238,4 +238,4 @@ checks still run.
 
 ## License
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). Built on [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidns) and [svenshi/oxidns](https://github.com/svenshi/oxidns); thanks to the original authors.
+GPL-3.0-or-later, see [LICENSE](LICENSE). [LICENSE](LICENSE) is the verbatim GPL-3.0 text; this project is licensed under GPL-3.0-or-later (GPL-3.0 or any later version). The bundled Ace Editor is BSD-3-Clause, see `htdocs/luci-static/resources/oxidns-ace/LICENSE`. Built on [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidns) and [svenshi/oxidns](https://github.com/svenshi/oxidns); thanks to the original authors.

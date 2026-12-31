@@ -25,8 +25,8 @@ scripts/bump-version.py
         ▼
 .github/workflows/bump.yml  commit & push
         │
-        ├─ openwrt-suite 每日 02:30 同步快照
-        ├─ OpenWRT / OpenWrt-ScriptBuild 构建时直接 clone 本仓库
+        ├─ buddycompile 每日刷新快照（manifest/upstream.lock 固定 commit）
+        ├─ 固件构建时直接引用本仓库锁定的版本
         ▼
 固件使用「仓库里锁定的最新版」
 ```

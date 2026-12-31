@@ -233,4 +233,4 @@ npm run test:unit      # 仅 node:test 单测
 
 ## 许可与致谢
 
-GPL-3.0-or-later，详见 [LICENSE](LICENSE)。基于 [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidns) 与 [svenshi/oxidns](https://github.com/svenshi/oxidns) 构建，感谢上游作者的贡献。
+GPL-3.0-or-later，详见 [LICENSE](LICENSE)。[LICENSE](LICENSE) 为未经改动的 GPL-3.0 标准全文；本项目按 GPL-3.0-or-later 授权（可使用 GPL-3.0 或其后续版本）。内置的 Ace Editor 为 BSD-3-Clause，见 `htdocs/luci-static/resources/oxidns-ace/LICENSE`。基于 [svenshi/luci-app-oxidns](https://github.com/svenshi/luci-app-oxidns) 与 [svenshi/oxidns](https://github.com/svenshi/oxidns) 构建，感谢上游作者的贡献。
