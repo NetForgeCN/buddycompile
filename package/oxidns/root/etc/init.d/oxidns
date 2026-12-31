@@ -261,12 +261,12 @@ ensure_recorder_tmpfs() {
 	if grep -qF 'path: "/etc/oxidns/query-recorder.sqlite"' "$REC_FILE" 2>/dev/null; then
 		REC_LOCK="${TMPDIR:-/tmp}/luci-oxidns/recorder-tmpfs.lock"
 		mkdir -p "$(dirname "$REC_LOCK")" 2>/dev/null || true
-		if mkdir "$REC_LOCK" 2>/dev/null; then
+		if acquire_dir_lock "$REC_LOCK"; then
 			sed 's|path: "/etc/oxidns/query-recorder.sqlite"|path: "/tmp/oxidns-query.sqlite"|' \
 				"$REC_FILE" > "$REC_FILE.recorder.$$" 2>/dev/null &&
 				mv -f "$REC_FILE.recorder.$$" "$REC_FILE" 2>/dev/null || \
 				rm -f "$REC_FILE.recorder.$$" 2>/dev/null || true
-			rmdir "$REC_LOCK" 2>/dev/null || true
+			release_dir_lock "$REC_LOCK"
 		fi
 	fi
 	rm -f /etc/oxidns/query-recorder.sqlite \
@@ -313,16 +313,26 @@ prepare_webui_upgrade_path() {
 	# instead of deleting it, so an operator's files are never lost.
 	if [ -e "$upgrade_path" ] || [ -L "$upgrade_path" ]; then
 		[ -d "$upgrade_path" ] && [ ! -L "$upgrade_path" ] || return 1
-		backup_dir="$(mktemp -d "$WORKING_DIR/webui-backup.XXXXXX")" || return 1
+		# Keep operator files in the preserved /etc tree, not volatile /var.
+		backup_root="${OXIDNS_WEBUI_BACKUP_DIR:-/etc/oxidns/webui-backup}"
+		mkdir -p "$(dirname "$backup_root")" 2>/dev/null || return 1
+		backup_dir="$backup_root"
+		prev_dir="$backup_root.prev"
+		if [ -e "$backup_dir" ] || [ -L "$backup_dir" ]; then
+			rm -rf "$prev_dir" 2>/dev/null || true
+			mv "$backup_dir" "$prev_dir" 2>/dev/null || return 1
+		fi
+		mkdir -p "$backup_dir" 2>/dev/null || return 1
 		if ! mv "$upgrade_path" "$backup_dir/"; then
-			rmdir "$backup_dir"
+			rmdir "$backup_dir" 2>/dev/null || true
+			[ -d "$prev_dir" ] && mv "$prev_dir" "$backup_dir"
 			return 1
 		fi
 	fi
 
 	if ! ln -s "$WEBUI_DIR" "$upgrade_path"; then
 		if [ -n "$backup_dir" ] && mv "$backup_dir/webui" "$upgrade_path"; then
-			rmdir "$backup_dir"
+			rmdir "$backup_dir" 2>/dev/null || true
 		fi
 		return 1
 	fi
@@ -336,7 +346,7 @@ start_service() {
 	# rebuild switch are all on; the keeper checks its health gate before
 	# doing anything, so an early-morning DOWN instance is a no-op.
 	cron_enabled=0
-	if [ "$WARM_KEEPER_ENABLED" = "1" ] && [ "$REBUILD_CRON_ENABLED" = "1" ]; then
+	if [ "$PREWARM_ENABLED" = "1" ] && [ "$WARM_KEEPER_ENABLED" = "1" ] && [ "$REBUILD_CRON_ENABLED" = "1" ]; then
 		cron_enabled=1
 	fi
 	sync_warm_rebuild_cron "$cron_enabled" "$WARM_KEEPER_BIN"

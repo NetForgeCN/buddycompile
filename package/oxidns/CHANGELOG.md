@@ -31,6 +31,47 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.5.17] - 2026-12-31
+
+### Fixed
+- Release workflow: bind-mount `$GITHUB_WORKSPACE/dist-luci` into the pure-source build container so native ADB apks and ipks are written back to the workspace for checksum verification and release assembly.
+
+## [0.5.16] - 2026-12-31
+
+### Fixed
+- Package checks: enumerate concatenated gzip tar segments explicitly in `integration-check.sh` and `release-check.sh` when asserting apk members and control-file content, so GNU tar on Linux sees the data segment of gzip-segment `.apk` packages (BSD tar on macOS exposes all segments).
+
+## [0.5.15] - 2026-12-31
+
+### Fixed
+- Client checks: make the prewarm health polling assertions robust under slower Linux CI runners by only capturing the 8s/0ms UI timers in the test stub, letting RPC promises settle on the real event loop and allowing 120ms before asserting. Production health poll scheduling is unchanged.
+
+## [0.5.14] - 2026-12-31
+
+### Fixed
+- Portability: replace `{64}` interval regexes in POSIX awk checks (`oxidns-geo-verify`, `scripts/check.sh`) with length/charset checks so mawk on Debian/Ubuntu and BusyBox awk verify SHA-256 pins identically; read apk data into a temporary file before searching for the PAX checksum so `gzip` never hits SIGPIPE / `stdout: Broken pipe` under Linux `set -e`.
+
+## [0.5.13] - 2026-12-31
+
+### Fixed
+- Frontend: keep the bounded health-polling backoff (10 consecutive failures, exponential tick skipping, immediate stop on `access_denied`) while preserving the existing interval-based scheduling contract used by the LuCI client checks.
+
+## [0.5.12] - 2026-12-31
+
+### Security
+- CI supply chain: disable persisted checkout credentials, mount pure source (no `.git`) into the package build container, pin Alpine/BusyBox images by digest and apk packages by exact version, and pass the build job's `github.sha` as `--target` on manually dispatched releases.
+- Permissions: split plaintext credential methods into the `luci-app-oxidns-credentials` ACL group and core upload staging (`cgi-io upload` + `/tmp` file write) into `luci-app-oxidns-core-upload-stage`; require the credential file owner to match the running user (root on device); keep `cgi-io` and file writes out of the install-only group.
+- Archive validation: reject setuid/setgid/sticky modes and cap unpacked size at 256 MiB in build, fetch and device-side tar checks; enforce an embedded core member whitelist and validate buildroot core tarball members before extraction; check gzip-segment apk `datahash` against actual data bytes.
+
+### Fixed
+- `fetch-core-assets.sh`: normalise `OUT_DIR` to a canonical absolute path before checking it against the repo tree, so nonexistent `root/<subdir>` can no longer bypass the guard.
+- `oxidns-prewarm`: `seed_file()` never follows or replaces existing paths (including symlinks) and seeds atomically; `fail()` releases the single-flight lock on exit; URL probes validate `http(s)` schemes and pass `--` to curl.
+- `init.d` and postinst: WebUI upgrade backups now live under preserved `/etc/oxidns/webui-backup` (with env override for offline tests) and are included in sysupgrade keep lists; `recorder-tmpfs` migration uses the shared dir lock with stale-PID reclamation; the 04:00 rebuild cron honours `prewarm.enabled` and uses `TZ=Asia/Shanghai`.
+- `warm-keeper`: manual `--publish/--discover/--build/--expiry` subcommands hold the single-flight lock; `verdict_cache_commit()` atomically moves pending entries instead of truncating in place; the boot health gate has a 240s wall-clock budget (DEGRADED fallback with working local listener) and targeted single-page probe cache clears; cycle interval follows UCI `prewarm.interval`; health TCP URLs are scheme-checked.
+- `oxidns-geo-verify`: match `.sha256sum` lines by filename, normalise case/CRLF, pre-remove temp targets, clean consumed staged files, and continue on partial success so verified files reload in the same cron run.
+- Config and scripts: `reload_files` includes `$prewarm_fixed`; `config_validate()` has no filesystem write side effect; `cache_delete_filter` validates numeric ids before splitting; `core_probe` validates JSON reports and rejects `-` prefixed outbound names; nested helpers no longer clear caller lock-release traps; `strip-tar-eof.mjs` strips at most two zero blocks; quick-package postrm removes sysupgrade registrations; `release-trigger.sh` no longer rolls back a pushed branch on tag failure and syncs README examples; `release.yml` no longer embeds external release bodies verbatim; ShellCheck covers init.d and postinst-init.
+- Frontend: warm keeper health polling has a bounded failure threshold with exponential backoff; upload error codes are localized and raw backend details are only shown for `config_invalid`; credentials panel shows an ACL capability hint; new strings are synchronized to POT and zh_Hans PO.
+
 ## [0.5.11] - 2026-12-31
 
 ### Fixed

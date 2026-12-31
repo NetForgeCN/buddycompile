@@ -11,6 +11,8 @@ KEEP_ITEMS="
 /etc/oxidns/rules
 /etc/oxidns/api-auth.env
 /etc/oxidns/core
+/etc/oxidns/webui-backup
+/etc/oxidns/webui-backup.prev
 /etc/oxidns/.init-script.sha256
 /etc/config/oxidns
 "

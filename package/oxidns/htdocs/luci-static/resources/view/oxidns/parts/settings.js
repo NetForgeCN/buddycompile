@@ -593,6 +593,11 @@ return baseclass.extend({
 					}, credentials.user_masked || '')),
 				]),
 				E('div', {
+					'id': 'oxidns-cred-permission',
+					'class': 'alert-message warning oxidns-status',
+					'style': credentials.code === 'access_denied' ? '' : 'display: none;'
+				}, _('Managing WebUI credentials requires the luci-app-oxidns-credentials ACL group.')),
+				E('div', {
 					'id': 'oxidns-cred-warning',
 					'class': 'alert-message warning oxidns-status',
 					'aria-live': 'polite',

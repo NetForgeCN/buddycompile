@@ -117,6 +117,16 @@ endef
 # it. Extract without stripping instead.
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
+	@tar -tzf $(DL_DIR)/$(PKG_SOURCE) | awk ' \
+		{ p=$$0; sub(/^\.\//,"",p); if (p ~ /^\// || p ~ /(^|\/)\.\.(\/|$$)/ || p ~ /\\\\/ || p ~ / -> /) bad=1 } \
+		END { exit bad ? 0 : 1 }' || { \
+		echo "ERROR: core archive contains unsafe paths or links" >&2; exit 1; }
+	@tar -tvzf $(DL_DIR)/$(PKG_SOURCE) | awk ' \
+		{ m=$$1; if (m !~ /^[-d][-rwx]{9}$$/ || m ~ /[sSStT]/) bad=1; \
+		  size=0; for (i=2; i<=NF; i++) if ($$i ~ /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$$/) { size=$$(i-1); break } \
+		  if (size !~ /^[0-9]+$$/) bad=1; else { total+=size; if (total>268435456) bad=1 } } \
+		END { exit bad ? 0 : 1 }' || { \
+		echo "ERROR: core archive contains special modes or oversized entries" >&2; exit 1; }
 	tar -C $(PKG_BUILD_DIR) -xzf $(DL_DIR)/$(PKG_SOURCE)
 	@if command -v file >/dev/null 2>&1; then \
 		file "$(PKG_BUILD_DIR)/oxidns" | grep -q 'ELF' || { \

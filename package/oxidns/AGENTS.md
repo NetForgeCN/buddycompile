@@ -51,7 +51,7 @@ Two supported build paths must keep working:
   or with no argument plus `OPENWRT_DIR=<build tree>` to locate the rootfs itself
   (`staging_dir/target-*/root-*`, else `bin/targets/*/*/rootfs.tar.gz`). Exit code 2
   means no rootfs was available, 1 means an assertion failed, 0 means it passed.
-- `.github/workflows/ci.yml`: pull-request/push checks; `.github/workflows/release.yml`: version-tag packages.
+- `.github/workflows/ci.yml`: pull-request/push checks; `.github/workflows/standalone-release.yml`: version-tag releases; `.github/workflows/release.yml`: manual single-lineage publication.
 
 ## Common Validation
 
@@ -60,7 +60,7 @@ Use Node.js 22 locally. The scripts derive the package version from the root `Ma
 ```sh
 scripts/check.sh
 scripts/integration-check.sh
-scripts/release-check.sh 0.5.11 /tmp/luci-app-oxidns-release-check
+scripts/release-check.sh 0.5.17 /tmp/luci-app-oxidns-release-check
 ```
 
 CI runs `scripts/check.sh`, `scripts/integration-check.sh` and `scripts/release-check.sh`, and asserts that version strings in the Makefiles, README examples and workflows agree.
