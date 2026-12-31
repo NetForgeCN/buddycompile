@@ -5,7 +5,7 @@
 # symbol is written explicitly before target/linux regenerates its .config,
 # so `make` never stops to ask about a newly introduced kernel option.
 #
-# Fixed options (kept in sync with NetForgeCN/openwrt-suite diy/02):
+# Fixed options (maintained here in buddycompile):
 #   CONFIG_NETKIT=y                         netkit for dae / airplay2
 #   # CONFIG_X86_NATIVE_CPU is not set      no -march=native, GOAMD64=v3 parity
 #   # CONFIG_X86_SGX is not set             i7-4600U has no SGX

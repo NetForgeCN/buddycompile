@@ -2,6 +2,23 @@
 
 OpenWrt **v25.12.7** / x86_64 可复现固件编译库。官方源码树 + 本库的包与固定 pin，不是 OpenWrt fork，也不带内核补丁大礼包。支持本地编译和 GitHub Actions 在线编译。
 
+## 权威来源（改哪个仓库才生效）
+
+本库是固件编译与 pin 汇总层。`package/` 下来自独立仓库的源码快照由每日 `Refresh pins` 自动同步，**不要直接改本库里的快照**；请改对应权威仓库，外部 PR 也一律指向权威仓库：
+
+| 包 / 模块 | 权威仓库 | 同步方式 |
+| --- | --- | --- |
+| `luci-app-oxidns`、`oxidns-core` | [NetForgeCN/luci-app-oxidns](https://github.com/NetForgeCN/luci-app-oxidns) | 源码快照由 `pin-sources.py` 同步；core 二进制固定自 [svenshi/oxidns](https://github.com/svenshi/oxidns) release + SHA-256 |
+| `luci-app-lucky`、`lucky` | [NetForgeCN/luci-app-lucky](https://github.com/NetForgeCN/luci-app-lucky) | 源码快照，由 `pin-sources.py` 同步 |
+| `luci-app-hevsocks5` | [NetForgeCN/luci-app-hevsocks5](https://github.com/NetForgeCN/luci-app-hevsocks5) | 源码快照，由 `pin-sources.py` 同步 |
+| `luci-app-airplay2` | [NetForgeCN/luci-app-airplay2](https://github.com/NetForgeCN/luci-app-airplay2) | 仅重打包 release apk（无源码快照），由 `pin-airplay2.py` 固定 URL + SHA-256 |
+| `luci-app-open_nexttrace`、`open-nexttrace-core` | [haohaoget/luci-app-open_nexttrace](https://github.com/haohaoget/luci-app-open_nexttrace) | 第三方源码快照，由 `pin-sources.py` 同步 |
+| `luci-app-pulse` | 本库 `package/luci-app-pulse/` | 本库自持，无上游同步 |
+| `daeuniverse` | [QiuSimons/luci-app-daeuniverse](https://github.com/QiuSimons/luci-app-daeuniverse) | 仅重打包官方 release apk，由 `pin-daeuniverse.py` 固定 URL + SHA-256 |
+| geodata | [NetForgeCN/v2ray-rules-dat](https://github.com/NetForgeCN/v2ray-rules-dat) | 固定 tag + SHA-256，由 `pin-geodata.py` 同步 |
+
+固定 commit 与 URL 见 `manifest/upstream.lock` 与 `pins/*.mk`。本库只接受编译配置、pin 规则及本库自持包的改动。
+
 ## 功能模块
 
 | 模块 | 提供的包 | 来源与构建方式 |

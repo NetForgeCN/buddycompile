@@ -35,7 +35,7 @@ OpenWrt 25.12.7 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 | oxidns | `luci-app-oxidns`, `oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | lucky | `luci-app-lucky`, `lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
-| pulse | `luci-app-pulse`（含 zh_Hans/ko 语言） | 纯 LuCI 自持源码快照，不跟随 openwrt-suite |
+| pulse | `luci-app-pulse`（含 zh_Hans/ko 语言） | 纯 LuCI 自持源码快照，无上游同步 |
 | geodata | `v2ray-geoip`, `v2ray-geosite`, `v2ray-geosite-ir`（空存根） | 替换官方 `v2ray-geodata`，数据来自 `NetForgeCN/v2ray-rules-dat` 固定 tag（Loyalsoldier 全集 + netforge-* 广告标签） |
 
 来源与固定 commit 见 `manifest/upstream.lock`。nexttrace / oxidns / lucky / hevsocks5 跟随上游源码快照，`pin-sources.py` 同步；pulse 本库自持；daeuniverse 与 airplay2 的 apk 由 `pin-daeuniverse.py` / `pin-airplay2.py` 固定 release URL + SHA-256，`fetch-vendor.sh` 按需缓存到 gitignored 的 `vendor/`；geodata 固定 tag。

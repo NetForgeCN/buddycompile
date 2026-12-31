@@ -14,12 +14,12 @@ package/luci-app-lucky <- NetForgeCN/luci-app-lucky@5776737a45bfab1ad806189f5ddd
 package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@63f508dfd75c92affd1e0c1bb20022a0c53f407b (main)
 
 # pulse is SELF-HOSTED in this repository (no upstream sync). It was
-# originally vendored from w9315273/luci-app-pulse via NetForgeCN/openwrt-suite
-# at commit 628742d1577b09930dfba0adaea076f139f24a1d; that lineage is kept
-# here as provenance only and is NOT read by any script. The snapshot and its
-# pinned installer now live entirely under package/luci-app-pulse/.
+# originally vendored from w9315273/luci-app-pulse via the now-deleted
+# NetForgeCN/openwrt-suite at commit 628742d1577b09930dfba0adaea076f139f24a1d;
+# that lineage is kept here as provenance only and is NOT read by any script.
+# The snapshot and its pinned installer now live entirely under package/luci-app-pulse/.
 # Dir name must stay luci-app-pulse so luci.mk emits the right package.
-package/luci-app-pulse <- self-hosted (w9315273/luci-app-pulse lineage, formerly via NetForgeCN/openwrt-suite)
+package/luci-app-pulse <- self-hosted (w9315273/luci-app-pulse lineage, formerly via deleted NetForgeCN/openwrt-suite)
 
 # daeuniverse is NOT vendored as source. Only its official 25.12.7 x86_64
 # release packages are repacked, with hashes in pins/daeuniverse.mk (refreshed
