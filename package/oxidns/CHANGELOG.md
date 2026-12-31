@@ -31,6 +31,11 @@ All notable changes to `luci-app-oxidns` are documented here. The format follows
 | `rules-v*` | Geo/rules data snapshots, not app versions | Data channel, not versioned here |
 | `backup/*`, `pre-*`, `ui-consolidation-baseline` | Internal checkpoints | Archive only |
 
+## [0.5.18] - 2026-12-31
+
+### Fixed
+- Buildroot compatibility: move `oxidns-core` archive and binary validation out of `Build/Prepare` into `oxidns-core/check-core-archive.sh`. OpenWrt `package.mk` expands `Build/Prepare` twice through `$(eval $(call ...))`, which stripped `$` from inline `awk` (`$$0`, `$$1`, `$$i`, `$$)`) and broke firmware builds with `awk: syntax error` / `ERROR: core archive contains unsafe paths or links`. Also fix the inverted awk exit-code polarity so valid archives pass while unsafe paths, links, special modes and oversized entries are rejected.
+
 ## [0.5.17] - 2026-12-31
 
 ### Fixed

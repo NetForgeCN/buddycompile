@@ -149,7 +149,7 @@ git clone https://github.com/NetForgeCN/luci-app-oxidns.git
 cd luci-app-oxidns
 
 # App only; install the core later from LuCI
-./scripts/build-luci-package.sh 0.5.17 dist
+./scripts/build-luci-package.sh 0.5.18 dist
 
 # App with embedded core (pick the asset for your CPU)
 curl -fL -O https://github.com/svenshi/oxidns/releases/download/v1.7.1/oxidns-x86_64-unknown-linux-musl.tar.gz
@@ -157,7 +157,7 @@ cat > sha256sums.txt <<'EOF'
 6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c  oxidns-x86_64-unknown-linux-musl.tar.gz
 EOF
 sha256sum -c sha256sums.txt
-./scripts/build-luci-package.sh 0.5.17 dist-embedded \
+./scripts/build-luci-package.sh 0.5.18 dist-embedded \
 	oxidns-x86_64-unknown-linux-musl.tar.gz \
 	6c82984e477d70d0c9259a6c7997496e248c78a384b2b7585908bba7f4af854c
 ```
@@ -183,7 +183,7 @@ Released `.apk` files are OpenWrt 25.12 **native ADB packages** (`ADBd` header, 
 One-command release (local validation → commit and push `main` → push the `vX.Y.Z` tag to trigger CI → wait for the result):
 
 ```sh
-./scripts/release-trigger.sh            # next patch version, e.g. 0.5.17 -> 0.5.18
+./scripts/release-trigger.sh            # next patch version, e.g. 0.5.18 -> 0.5.19
 ./scripts/release-trigger.sh 0.5.18     # or an explicit version
 ./scripts/release-trigger.sh --dry-run  # show the plan only
 ```

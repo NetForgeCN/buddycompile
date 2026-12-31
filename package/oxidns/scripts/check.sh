@@ -4455,6 +4455,69 @@ assert re.fullmatch(r'[0-9a-f]{40}', lock), lock
 assert lock == pkg['oxidns']['luciClientCommit'], (lock, pkg['oxidns']['luciClientCommit'])
 PY
 
+# OpenWrt package.mk expands Build/Prepare twice via $(eval $(call ...)),
+# so inline make-escaped dollars ($$0, $$1, $$i, $$)) lose their '$' before
+# awk parses the program ("awk: syntax error", "unsafe paths or links").
+# Keep all archive/binary checks in the standalone shell script instead.
+python3 - <<'PY' || { echo "Build/Prepare must avoid \$\$ escaping and call check-core-archive.sh" >&2; exit 1; }
+import re
+mk = open('oxidns-core/Makefile', encoding='utf-8').read()
+m = re.search(r'^define Build/Prepare\n(.*?)^endef$', mk, re.M | re.S)
+assert m, 'missing Build/Prepare'
+body = m.group(1)
+assert '$$' not in body, 'Build/Prepare contains make-escaped dollars'
+assert 'check-core-archive.sh" check-archive' in body
+assert 'check-core-archive.sh" check-binary' in body
+assert 'tar -C $(PKG_BUILD_DIR) -xzf $(DL_DIR)/$(PKG_SOURCE)' in body
+PY
+sh -n oxidns-core/check-core-archive.sh || { echo "check-core-archive.sh syntax error" >&2; exit 1; }
+
+python3 - <<'PY' || { echo "check-core-archive.sh archive guard regression" >&2; exit 1; }
+import io, os, subprocess, tarfile, tempfile
+
+guard = 'oxidns-core/check-core-archive.sh'
+base = [
+    ('oxidns', b'ELF', 0o755, None),
+    ('config.yaml', b'{}', 0o644, None),
+    ('LICENSE', b'GPL-3.0', 0o644, None),
+    ('webui/', b'', 0o755, 'dir'),
+    ('webui/index.html', b'ok', 0o644, None),
+]
+
+def make_archive(path, entries):
+    with tarfile.open(path, 'w:gz') as tf:
+        for name, data, mode, kind in entries:
+            info = tarfile.TarInfo(name)
+            info.mode = mode
+            if kind == 'dir':
+                info.type = tarfile.DIRTYPE
+                tf.addfile(info)
+            elif kind == 'link':
+                info.type = tarfile.SYMTYPE
+                info.linkname = data.decode()
+                tf.addfile(info)
+            else:
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+
+cases = [
+    ('good', base, 0),
+    ('absolute', base + [('/etc/evil', b'x', 0o644, None)], 1),
+    ('traversal', base + [('../evil', b'x', 0o644, None)], 1),
+    ('backslash', base + [('a\\b', b'x', 0o644, None)], 1),
+    ('symlink', base + [('evil', b'/etc/passwd', 0o777, 'link')], 1),
+    ('setuid', base + [('suid', b'x', 0o4755, None)], 1),
+    ('missing', [('oxidns', b'ELF', 0o755, None)], 1),
+]
+with tempfile.TemporaryDirectory(prefix='oxidns-archive-check.') as tmp:
+    for name, entries, expect_fail in cases:
+        path = os.path.join(tmp, name + '.tar.gz')
+        make_archive(path, entries)
+        res = subprocess.run(['sh', guard, 'check-archive', path],
+                             capture_output=True, text=True)
+        assert (res.returncode != 0) == (expect_fail == 1), (name, res.returncode, res.stderr)
+PY
+
 # The shell guards above run unconditionally. If node was absent, report that
 # with a distinct exit code (2 = tooling missing, 1 = assertion failed) so a
 # skipped assertion can never be read as a pass.
