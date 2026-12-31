@@ -142,7 +142,7 @@ make pin
 git add -A && git commit && git push
 ```
 
-GitHub 的 **Refresh pins** workflow 每天（北京 10:17）自动做同样的事并 push；手动触发也可。判断更新是否真进本库，以**是否产生新 commit / `pins/*.mk` 与 `manifest/upstream.lock` 是否变化**为准：`pin-sources.py` 输出 `UPDATED` 或 `SAME`；`pin-daeuniverse.py` 与 `pin-airplay2.py` 打印每个资产的 `(staged)` 行和最终 `published <tag>: N asset(s)`；`pin-geodata.py` 打印 `pinned <tag>: ...`。编译机 `--update` 里 `git pull` 显示 `Already up to date`，说明 workflow 还没 push。
+GitHub 的 **Refresh pins** workflow 每天（北京 02:00）自动做同样的事并 push；手动触发也可。判断更新是否真进本库，以**是否产生新 commit / `pins/*.mk` 与 `manifest/upstream.lock` 是否变化**为准：`pin-sources.py` 输出 `UPDATED` 或 `SAME`；`pin-daeuniverse.py` 与 `pin-airplay2.py` 打印每个资产的 `(staged)` 行和最终 `published <tag>: N asset(s)`；`pin-geodata.py` 打印 `pinned <tag>: ...`。编译机 `--update` 里 `git pull` 显示 `Already up to date`，说明 workflow 还没 push。
 
 ### 3.3 同步到编译机 / 一键更新并编译
 
