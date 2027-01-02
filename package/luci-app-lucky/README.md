@@ -64,7 +64,7 @@ scripts/bump-version.py
 
 随机密码只用于**过渡**。LuCI 页面检测到 `FirstLoginRequired` 会自动弹出设置密码对话框，要求改成自己的账号密码；保存成功后 `ack-first-login` 清掉标记。对话框提供账号/密码「随机生成」按钮；每个密码框都套用 LuCI 自带密码控件的结构（`cbi-input-password` + `.control-group` + `∗` 显示按钮），账号、密码、确认密码三行左对齐、输入框等宽。已装机器的升级同样会重新播种一次（若状态文件存在则幂等跳过）。
 
-配置写入还有一处 25.12 特有坑：Lucky 的 `-setconf` 会启动自己的 host 并独占配置目录，守护进程在跑时直接调用会报 `configuration directory is already in use by another Lucky process ... context deadline exceeded`。因此 LuCI 的所有配置写入**无条件**走「`stop` → `lucky-gate wait-idle`（最多等 30 秒且要求进程真的退出）→ 写入 → `start`」，不依赖 `service.list` 的运行状态判断（它会滞后或漏报实例，一旦误判就会直接撞锁）；`lucky.init` 本身尊重 UCI 的 `enabled=0`，所以服务原本停止时多调一次 `start` 也不会把它拉起来；写入失败时只恢复原本处于运行态的服务，并限制同页并发提交。25.12 已删除 `ucitrack`，uci-defaults 不再写不存在的 `ucitrack` 配置；重载走 `lucky.init` 里 `procd_add_reload_trigger`。
+配置写入还有一处 25.12 特有坑：Lucky 的 `-setconf` 会启动自己的 host 并独占配置目录，守护进程在跑时直接调用会报 `configuration directory is already in use by another Lucky process ... context deadline exceeded`。因此 LuCI 的所有配置写入**无条件**走「`stop` → `lucky-gate wait-idle`（最多等 10 秒且要求进程真的退出；刻意低于 LuCI RPC 默认 20 秒超时，避免前端先超时判失败而后端仍在等待写入）→ 写入 → `start`」，不依赖 `service.list` 的运行状态判断（它会滞后或漏报实例，一旦误判就会直接撞锁）；`lucky.init` 本身尊重 UCI 的 `enabled=0`，所以服务原本停止时多调一次 `start` 也不会把它拉起来；写入失败时只恢复原本处于运行态的服务，并限制同页并发提交。25.12 已删除 `ucitrack`，uci-defaults 不再写不存在的 `ucitrack` 配置；重载走 `lucky.init` 里 `procd_add_reload_trigger`。
 
 凭据通道还有一处**内核侧无法回避**的限制：Lucky 内核只提供 `-setconf -key K -value V`，没有从 stdin 或文件读值的开关（3.8.1 的 x86_64 二进制经 UPX 加壳，参数无法静态枚举，只能用实测到的这几个）。因此写入密码时明文会短暂出现在两个 root 进程的 argv 里：`/usr/libexec/lucky-gate set AdminPassword …` 和 `lucky -setconf … -value …`。窗口就是一次调用的时长，但任何能在本机读到 `/proc/<pid>/cmdline` 的用户都可能撞见。OpenWrt 默认只有 root 能登录 shell，实际风险面很小；如果确实给过别人非 root 账号，请注意这一点。更彻底的做法是绕过 CLI 直接写内核配置文件，但那要先逆清它的序列化方式并在真机上验证，目前不做。
 
@@ -73,6 +73,7 @@ scripts/bump-version.py
 
 - `reveal`（查看明文凭据）从主 ACL 组移到独立的 `luci-app-lucky-credentials` 组，并要求重新输入 LuCI 登录密码（rpcd `session.login` 校验）。
 - `reveal` 的 root-only 凭据镜像记录核心凭据库 `lucky_base.lkcf`（及旧版 `admin.toml` / `lucky.conf`，若存在）的组合 sha256 指纹，LuCI 每次成功写入后同步刷新；若用户在 Lucky 自带后台改了密码，镜像立即失效并拒绝返回过期明文；`info` 输出 `CredentialMirrorStale` 供前端提示。
+- 核心 `-setconf` 已成功而本地状态/镜像写入失败（如 `/etc` 写满）时降级为警告而非报错：新凭据确实已生效，不误导用户以为旧密码仍可用；同时主动清除旧明文镜像，阻止 `reveal` 返回过期密码，下次经 LuCI 成功写入时自动重建。
 - `seed` 失败不再静默忽略；`lucky.init` 启动前调用 `lucky-gate check-cred`，凭据缺失或状态不明时拒绝启动，杜绝回落到 `666/666`。已有凭据但缺状态标记时 `seed` 拒绝覆盖。
 - 网关补齐：`umask 077`（凭据文件从创建起即 root-only，消除 `chmod 600` 前的可读窗口）、完整 JSON 控制字符转义、逐级 configdir 符号链接校验、`-value` 前导 `-` 拦截、原子锁目录串行化（含锁归属标记，防止误删他人锁）、失败写入回滚、按操作前运行状态恢复服务、所有配置变更纳入审计。
 - `bump-version.py` 增加官网 `checksums.txt` 交叉校验，不一致则 fail-closed 保留旧 pin；每日自动检查与提交机制不变。
@@ -162,7 +163,7 @@ file build_dir/target-*/root-*/usr/bin/lucky     # statically linked
 
 ```sh
 sh lucky-openwrt-upgrade.sh                       # 自动取最新 release
-VERSION=1.0.0-r13 sh lucky-openwrt-upgrade.sh      # 固定版本
+VERSION=1.0.0-r14 sh lucky-openwrt-upgrade.sh      # 固定版本
 ```
 
 保留的每日 `bump.yml` 只更新仓库里钉死的核心版本与哈希（下次编译固件生效），与发布/在线更新互不冲突。

@@ -5,13 +5,13 @@
 package/nexttrace/luci-app-open_nexttrace <- haohaoget/luci-app-open_nexttrace@29aba19def95fa206f41bc854b5878cf36c6259e (main)
 package/nexttrace/open-nexttrace-core <- haohaoget/luci-app-open_nexttrace@29aba19def95fa206f41bc854b5878cf36c6259e (main)
 
-package/oxidns <- NetForgeCN/luci-app-oxidns@7298c51e00ee0f12cc7cbcf617ae1d3c057de1c0 (main)
+package/oxidns <- NetForgeCN/luci-app-oxidns@30fdf973a5f51be84d34865fce703afaea642215 (main)
 # Frontend dir is luci-app-lucky (NOT lucky): the core sub-package lives at
 # luci-app-lucky/lucky. Naming the frontend "lucky" makes both Makefiles share
 # the basename "lucky", and OpenWrt scan.awk deduplicates them by basename --
 # the core then never appears in menuconfig. Verified on v25.12.6 (2026-11-28).
-package/luci-app-lucky <- NetForgeCN/luci-app-lucky@4099ba3d1b1f84cfab3194de0b52a9d828fd0c1e (main)
-package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@63f508dfd75c92affd1e0c1bb20022a0c53f407b (main)
+package/luci-app-lucky <- NetForgeCN/luci-app-lucky@0e9e8c5b93bd9aa0424ada48cc2e0387c2960054 (main)
+package/hevsocks5 <- NetForgeCN/luci-app-hevsocks5@047c8d9335b154794cfc89fa519874d2952f2ec9 (main)
 
 # pulse is SELF-HOSTED in this repository (no upstream sync). It was
 # originally vendored from w9315273/luci-app-pulse via the now-deleted

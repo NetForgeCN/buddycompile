@@ -179,7 +179,7 @@ state_set() {
 	file="$(state_file "$dir")"
 	tmp="$file.tmp.$$"
 	{ [ -f "$file" ] && grep -v "^$key=" "$file"; printf '%s=strong\n' "$key"; } >"$tmp" 2>/dev/null || true
-	mv -f "$tmp" "$file" 2>/dev/null || fail "cannot update credential state"
+	mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp" 2>/dev/null || true; return 1; }
 	chmod 600 "$file" 2>/dev/null || true
 }
 
@@ -245,8 +245,9 @@ current_cred_update() {
 		AdminPassword) password="$value" ;;
 		*) return 1 ;;
 	esac
-	# A mirror with an empty half cannot serve reveal; require a complete pair.
-	[ -n "$account" ] && [ -n "$password" ] || return 1
+	# A mirror with an empty half is never served by cmd_reveal, but allowing
+	# it to be written lets a subsequent LuCI credential write rebuild a full
+	# pair after a previous mirror failure invalidated the old plaintext.
 	current_cred_write "$account" "$password" "$dir"
 }
 
@@ -401,12 +402,24 @@ cmd_set() {
 	[ -n "$backup" ] && rm -f "$backup" 2>/dev/null || true
 	case "$key" in
 		AdminAccount|AdminPassword)
-			state_set "$dir" "$key"
-			# Keep the root-only reveal mirror in sync with what we just wrote.
-			# Failure to mirror must not silently break reveal; surface it.
-		current_cred_update "$key" "$value" "$dir" || fail "cannot update credential mirror"
-		audit "credential $key updated via LuCI (configdir: $dir)"
-		;;
+			# The core has already applied the new credential. Any local
+			# bookkeeping failure (full /etc, unwritable mirror) must NOT turn
+			# this into an error: telling the user "update failed" would make
+			# them believe the old password is still active. Degrade to a
+			# warning, invalidate the stale plaintext mirror so reveal can
+			# never hand back an outdated password, and let the next successful
+			# LuCI write rebuild it.
+			if ! state_set "$dir" "$key"; then
+				log "warning: credential state update failed after $key was written to the core"
+			fi
+			if ! current_cred_update "$key" "$value" "$dir"; then
+				rm -f "$CURRENT_CRED_FILE" "$CURRENT_CRED_META" 2>/dev/null || true
+				log "warning: credential mirror update failed after $key was written; reveal disabled until mirror is rebuilt"
+				audit "credential $key updated via LuCI but mirror is unavailable (configdir: $dir)"
+			else
+				audit "credential $key updated via LuCI (configdir: $dir)"
+			fi
+			;;
 	esac
 	if [ "$key" != AdminAccount ] && [ "$key" != AdminPassword ]; then
 		current_cred_refresh_meta "$dir" ||
@@ -443,12 +456,15 @@ cmd_reveal() {
 
 # The core's -setconf starts its own host and needs the config-dir lock. Wait
 # until /etc/init.d/lucky stop has really reaped the daemon before writing.
+# Keep the ceiling well below LuCI's default RPC timeout (20s, from
+# L.env.rpctimeout in rpc.js): if the backend waited longer, the browser would
+# declare a timeout while this process kept running and might still write.
 cmd_wait_idle() {
 	[ "$#" -eq 1 ] || fail "usage: lucky-gate wait-idle <configdir>"
 	local dir="$1" i=0
 	valid_confdir "$dir" || fail "invalid configdir: $dir"
 	while core_running; do
-		[ "$i" -lt 30 ] || fail "Lucky core still running; configuration directory is in use"
+		[ "$i" -lt 10 ] || fail "Lucky core still running; configuration directory is in use"
 		sleep 1
 		i=$((i + 1))
 	done
@@ -511,8 +527,8 @@ cmd_seed() {
 	"$PROG" -setconf -key AdminPassword -value "$password" -cd "$dir" >/dev/null 2>&1 ||
 		fail "cannot seed a random Lucky password"
 	cred_fingerprint "$dir" >/dev/null 2>&1 || fail "seeded credentials were not persisted by the core"
-	state_set "$dir" AdminAccount
-	state_set "$dir" AdminPassword
+	state_set "$dir" AdminAccount || fail "cannot persist credential state"
+	state_set "$dir" AdminPassword || fail "cannot persist credential state"
 	: >"$(first_file "$dir")" || fail "cannot create the first-login marker"
 	if printf '%s\n' "account: $account" "password: $password" >"$INITIAL_CRED_FILE" 2>/dev/null; then
 		chmod 600 "$INITIAL_CRED_FILE" 2>/dev/null || true

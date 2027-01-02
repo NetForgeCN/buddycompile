@@ -17,7 +17,7 @@ sed \
 	-e "s|^CURRENT_CRED_META=/etc/lucky-current-credentials.meta|CURRENT_CRED_META=$TMP/current.meta|" \
 	-e "s|^INITIAL_CRED_FILE=/etc/lucky-initial-credentials|INITIAL_CRED_FILE=$TMP/initial|" \
 	-e "s|^LOCK_DIR=/var/lock/lucky-gate.lock|LOCK_DIR=$TMP/lock/gate.lock|" \
-	-e 's|\[ "\$i" -lt 30 \]|[ "$i" -lt 2 ]|' \
+	-e 's|\[ "\$i" -lt 10 \]|[ "$i" -lt 2 ]|' \
 	"$SRC" > "$TMP/gate"
 chmod 0755 "$TMP/gate"
 
@@ -149,11 +149,43 @@ if "$G" reveal "$TMP/fresh" >/dev/null 2>&1; then
 fi
 pass 'T12 unrelated writes keep mirror fresh and out-of-band edits invalidate it'
 
-# T13: an incomplete credential mirror must be refused.
-rm -f "$TMP/current"
-if "$G" set AdminPassword 'Str0ng!New9' "$D" >/dev/null 2>&1; then
-	fail 'T13 accepted a credential update with an incomplete mirror'
+# T13: a mirror write failure must not fail the already-applied core write.
+# An incomplete mirror is never served by reveal.
+rm -f "$TMP/current" "$TMP/current.meta"
+"$G" set AdminPassword 'Str0ng!New9' "$D" || fail 'T13 mirror failure wrongly failed the core write'
+if "$G" reveal "$D" >/dev/null 2>&1; then
+	fail 'T13 reveal served an incomplete credential mirror'
 fi
-pass 'T13 incomplete credential mirror is refused'
+pass 'T13 mirror failure degrades to a warning and refuses an incomplete mirror'
+
+# T14: simulate a full /etc (credential meta path unwritable) and recovery
+# through the normal LuCI account+password sequence.
+"$G" set AdminAccount 'admRecov1234' "$TMP/fresh" || fail 'T14 could not set account'
+"$G" set AdminPassword 'Str0ng!Recovered9' "$TMP/fresh" || fail 'T14 could not rebuild the mirror'
+OUT=$("$G" reveal "$TMP/fresh") || fail 'T14 reveal failed on rebuilt mirror'
+printf '%s\n' "$OUT" | node -e "
+let s=''; process.stdin.on('data',d=>s+=d).on('end',()=>{
+  const c=JSON.parse(s);
+  if (c.password !== 'Str0ng!Recovered9') process.exit(1);
+});" || fail 'T14 rebuilt mirror returned the wrong password'
+# $TMP/nowrite intentionally does not exist: any write to the meta path fails.
+sed "s|^CURRENT_CRED_META=$TMP/current.meta|CURRENT_CRED_META=$TMP/nowrite/current.meta|" \
+	"$TMP/gate" > "$TMP/gate-nodir"
+chmod 0755 "$TMP/gate-nodir"
+"$TMP/gate-nodir" set AdminPassword 'Str0ng!AfterFull9' "$TMP/fresh" >/dev/null 2>&1 ||
+	fail 'T14 unwritable meta path wrongly failed the core write'
+[ ! -e "$TMP/current" ] || fail 'T14 stale plaintext mirror survived a meta write failure'
+if "$G" reveal "$TMP/fresh" >/dev/null 2>&1; then
+	fail 'T14 reveal served a stale credential after a meta write failure'
+fi
+"$G" set AdminAccount 'admRecov1234' "$TMP/fresh" || fail 'T14 mirror recovery account write failed'
+"$G" set AdminPassword 'Str0ng!Restored9' "$TMP/fresh" || fail 'T14 mirror recovery password write failed'
+OUT=$("$G" reveal "$TMP/fresh") || fail 'T14 reveal failed after recovery'
+printf '%s\n' "$OUT" | node -e "
+let s=''; process.stdin.on('data',d=>s+=d).on('end',()=>{
+  const c=JSON.parse(s);
+  if (c.account !== 'admRecov1234' || c.password !== 'Str0ng!Restored9') process.exit(1);
+});" || fail 'T14 recovered mirror returned the wrong credential'
+pass 'T14 unwritable /etc degrades cleanly and the next credential write rebuilds the mirror'
 
 printf '\nall gate behaviour tests passed\n'

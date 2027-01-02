@@ -2,17 +2,17 @@
 # Assets are pinned to this immutable release URL plus SHA-256.
 # fetch-vendor.sh caches them locally in vendor/daeuniverse/ (gitignored);
 # prepare.sh seeds OpenWrt's dl/ from that cache. No `latest` at build time.
-DAEU_TAG:=daeuniverse_2.0.1-r5_honk_2026.12.30_a723c14_dae_2026.12.27_8ee295f
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r5_honk_2026.12.30_a723c14_dae_2026.12.27_8ee295f/
-DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r5-openwrt-25.12.7.apk
+DAEU_TAG:=daeuniverse_2.0.1-r7_honk_2026.12.30_a723c14_dae_2026.12.27_8ee295f
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r7_honk_2026.12.30_a723c14_dae_2026.12.27_8ee295f/
+DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r7-openwrt-25.12.7.apk
 DAEU_VERSION_LUCI:=2.0.1
-DAEU_HASH_LUCI:=0f4933cc579ed4c01c673d8450fd874dc12405326560becda945e4abdcaf0207
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-27.001.45054.d57abac-openwrt-25.12.7.apk
-DAEU_VERSION_I18N:=27.001.45054
-DAEU_HASH_I18N:=5c16f9567dc6b5f2431e0e782cbde0016bd902a8acf4bff5a2837eeaae399f70
+DAEU_HASH_LUCI:=069ffcd65fa7f055f32a72b8f573c53ffeb206c1f172150199b777520ca620c3
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-27.002.30950.afef113-openwrt-25.12.7.apk
+DAEU_VERSION_I18N:=27.002.30950
+DAEU_HASH_I18N:=5eb1bcab577dfbd49310e55aadea6870906f91b5c50a35adb7e45ae5e9f6556e
 DAEU_ASSET_HONK:=honk-2026.12.30.a723c14-r1-x86_64-openwrt-25.12.7.apk
 DAEU_VERSION_HONK:=2026.12.30
-DAEU_HASH_HONK:=6ca2efc44d73938bfc931dc75319bb493adabb468bca4b784cc3a280df2c11b9
+DAEU_HASH_HONK:=e648c90a0876b11a7101d5b9a6a931330fc451268619b1d955de84d791e1abe2
 DAEU_ASSET_DAE:=dae-2026.12.27.8ee295f-r1-x86_64-openwrt-25.12.7.apk
 DAEU_VERSION_DAE:=2026.12.27
-DAEU_HASH_DAE:=987b828d1debde39ef035a6b39c23450534d4ccad81f6149614e02392b9065a1
+DAEU_HASH_DAE:=e4247f5596b0d3442431363576ac758135cca55cca7a554774e59adf233b9f9b
