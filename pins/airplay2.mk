@@ -2,17 +2,17 @@
 # Assets are pinned to this immutable release URL plus SHA-256.
 # fetch-vendor.sh caches them locally in vendor/airplay2/ (gitignored);
 # prepare.sh seeds OpenWrt's dl/ from that cache. No `latest` at build time.
-AIRPLAY2_TAG:=v5.8.2
-AIRPLAY2_UPSTREAM_BASE:=https://github.com/NetForgeCN/luci-app-airplay2/releases/download/v5.8.2/
+AIRPLAY2_TAG:=v5.9
+AIRPLAY2_UPSTREAM_BASE:=https://github.com/NetForgeCN/luci-app-airplay2/releases/download/v5.9/
 AIRPLAY2_ASSET_LUCI:=luci-app-airplay2-1.0.0-r2.apk
 AIRPLAY2_VERSION_LUCI:=1.0.0
-AIRPLAY2_HASH_LUCI:=5fc5bb5b5db1657d6b91851fdc17be13f37508473817207fc6375c8b548fce0f
+AIRPLAY2_HASH_LUCI:=c45b533e4dc2e9a97629b830e1bde5760259229e3a7724385cf0ef96ae13bfb7
 AIRPLAY2_ASSET_I18N:=luci-i18n-airplay2-zh-cn.apk
 AIRPLAY2_VERSION_I18N:=0
-AIRPLAY2_HASH_I18N:=f7d3145dcf533bd701ff25eb9b3110e531ec968b8e0c49b03e20edfe5e884fbb
-AIRPLAY2_ASSET_AIRPLAY2:=airplay2-5.8.2-r1_x86_64.apk
-AIRPLAY2_VERSION_AIRPLAY2:=5.8.2
-AIRPLAY2_HASH_AIRPLAY2:=267c07f430538c7920b1837a6aebe135e33396804d9da69b4a066774f6cc6ec2
+AIRPLAY2_HASH_I18N:=ccd5a9e80a9c95ee85ccfd80015df792ad0f95f7b76ae297027ca7d51e50dc77
+AIRPLAY2_ASSET_AIRPLAY2:=airplay2-5.9-r1_x86_64.apk
+AIRPLAY2_VERSION_AIRPLAY2:=5.9
+AIRPLAY2_HASH_AIRPLAY2:=48cb93537b59baaf0c6ca9d941e5474f7dfb37ca9b7e14ed5e2d6cf257af26b8
 AIRPLAY2_ASSET_NQPTP:=nqptp-1.2.9-r1_x86_64.apk
 AIRPLAY2_VERSION_NQPTP:=1.2.9
-AIRPLAY2_HASH_NQPTP:=47b3cfb330b13fd48657742eccc4269eef57f2cbfd69389e87413da93c195908
+AIRPLAY2_HASH_NQPTP:=f9453956220caeea8e1fbdf6a1a197ffdaefb9b393164ff1fb7565f7d0c8e4e9

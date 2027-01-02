@@ -2,17 +2,17 @@
 # Assets are pinned to this immutable release URL plus SHA-256.
 # fetch-vendor.sh caches them locally in vendor/daeuniverse/ (gitignored);
 # prepare.sh seeds OpenWrt's dl/ from that cache. No `latest` at build time.
-DAEU_TAG:=daeuniverse_2.0.1-r7_honk_2026.12.30_a723c14_dae_2026.12.27_8ee295f
-DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r7_honk_2026.12.30_a723c14_dae_2026.12.27_8ee295f/
-DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r7-openwrt-25.12.7.apk
+DAEU_TAG:=daeuniverse_2.0.1-r8_honk_2027.01.03_4ac8e5d_dae_2026.12.27_8ee295f
+DAEU_UPSTREAM_BASE:=https://github.com/QiuSimons/luci-app-daeuniverse/releases/download/daeuniverse_2.0.1-r8_honk_2027.01.03_4ac8e5d_dae_2026.12.27_8ee295f/
+DAEU_ASSET_LUCI:=luci-app-daeuniverse-2.0.1-r8-openwrt-25.12.7.apk
 DAEU_VERSION_LUCI:=2.0.1
-DAEU_HASH_LUCI:=069ffcd65fa7f055f32a72b8f573c53ffeb206c1f172150199b777520ca620c3
-DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-27.002.30950.afef113-openwrt-25.12.7.apk
-DAEU_VERSION_I18N:=27.002.30950
-DAEU_HASH_I18N:=5eb1bcab577dfbd49310e55aadea6870906f91b5c50a35adb7e45ae5e9f6556e
-DAEU_ASSET_HONK:=honk-2026.12.30.a723c14-r1-x86_64-openwrt-25.12.7.apk
-DAEU_VERSION_HONK:=2026.12.30
-DAEU_HASH_HONK:=e648c90a0876b11a7101d5b9a6a931330fc451268619b1d955de84d791e1abe2
+DAEU_HASH_LUCI:=3b8edbd85260158bd1da2682c7539d275b4d68a1a6e250f32cecd98c60f5ee67
+DAEU_ASSET_I18N:=luci-i18n-daeuniverse-zh-cn-27.002.50682.2462191-openwrt-25.12.7.apk
+DAEU_VERSION_I18N:=27.002.50682.2462191
+DAEU_HASH_I18N:=4d95f26550acafd361b8e954f7720d3d2522c205752b1437e657c03ed282e773
+DAEU_ASSET_HONK:=honk-2027.01.03.4ac8e5d-r1-x86_64-openwrt-25.12.7.apk
+DAEU_VERSION_HONK:=2027.01.03
+DAEU_HASH_HONK:=ecaff03a4aed518d3aa69cf5d1fc2b6f7185050413bfbd7f78445dcfd8460d78
 DAEU_ASSET_DAE:=dae-2026.12.27.8ee295f-r1-x86_64-openwrt-25.12.7.apk
 DAEU_VERSION_DAE:=2026.12.27
-DAEU_HASH_DAE:=e4247f5596b0d3442431363576ac758135cca55cca7a554774e59adf233b9f9b
+DAEU_HASH_DAE:=92195b21771587b2b38b611c3749cc876ae02124b052492177ee100754ea5782
