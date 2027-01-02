@@ -2,7 +2,7 @@
 """Resolve the four prebuilt airplay2 apk assets from the
 NetForgeCN/luci-app-airplay2 release into immutable URL + SHA-256 pins.
 
-The upstream release is built with SDK 25.12.6 and declares support for
+The upstream release is built with the OpenWrt SDK and declares support for
 OpenWrt 25.12.x. This script mirrors pin-daeuniverse.py: only the refresh step
 (manual or the daily "Refresh pins" workflow) queries the release, downloads
 into the gitignored vendor/ cache, and publishes pins atomically. Build steps
@@ -31,18 +31,18 @@ OUTS = (ROOT / "pins" / "airplay2.mk", ROOT / "package" / "airplay2" / "pins.mk"
 UA = {"User-Agent": "buddycompile-pin/1.0", "Accept": "application/vnd.github+json"}
 MAX = 64 * 1024 * 1024
 
-# Every current asset ends in "-openwrt-25.12.6.apk" (built with SDK 25.12.6,
-# declared valid for the 25.12.x branch) so a single suffix describes the
-# target release. Arch-specific cores carry the x86_64 marker (the only arch
-# this kit builds); LuCI frontends are arch-independent. The i18n name is fixed
-# by the upstream CI (no version stamp) so two arch builds cannot produce two
-# different files. When upstream publishes 25.12.7-specific assets, bump both
-# the regexes here and pins/airplay2.mk via `python3 scripts/pin-airplay2.py`.
+# Upstream publishes either "-openwrt-25.12.6.apk" (stable 25.12.6 SDK) or
+# plain ".apk" (SNAPSHOT SDK) assets; both carry the same payload layout and
+# are accepted so a release bump never breaks pin resolution. Arch-specific
+# cores carry the x86_64 marker (the only arch this kit builds); LuCI frontends
+# are arch-independent. The i18n name is fixed by the upstream CI (no version
+# stamp) so two arch builds cannot produce two different files.
+SUFFIX = r"(?:-openwrt-25\.12\.6)?\.apk$"
 PATTERNS = {
-    "LUCI": re.compile(r"^luci-app-airplay2-([0-9]+(?:\.[0-9]+)*)-r[0-9]+-openwrt-25\.12\.6\.apk$"),
-    "I18N": re.compile(r"^luci-i18n-airplay2-zh-cn-openwrt-25\.12\.6\.apk$"),
-    "AIRPLAY2": re.compile(r"^airplay2-([0-9]+(?:\.[0-9]+)*)-r[0-9]+_x86_64-openwrt-25\.12\.6\.apk$"),
-    "NQPTP": re.compile(r"^nqptp-([0-9]+(?:\.[0-9]+)*)-r[0-9]+_x86_64-openwrt-25\.12\.6\.apk$"),
+    "LUCI": re.compile(r"^luci-app-airplay2-([0-9]+(?:\.[0-9]+)*)-r[0-9]+" + SUFFIX),
+    "I18N": re.compile(r"^luci-i18n-airplay2-zh-cn" + SUFFIX),
+    "AIRPLAY2": re.compile(r"^airplay2-([0-9]+(?:\.[0-9]+)*)-r[0-9]+_x86_64" + SUFFIX),
+    "NQPTP": re.compile(r"^nqptp-([0-9]+(?:\.[0-9]+)*)-r[0-9]+_x86_64" + SUFFIX),
 }
 
 

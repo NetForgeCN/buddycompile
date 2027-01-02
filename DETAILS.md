@@ -31,7 +31,7 @@ OpenWrt 25.12.7 / x86_64 固件编译库。本库不是 OpenWrt fork，也不带
 | --- | --- | --- |
 | nexttrace | `luci-app-open_nexttrace`, `open-nexttrace-core` | 前端原样打包；核心用上游预编译 ELF，hash 固定 |
 | daeuniverse | `luci-app-daeuniverse`, `honk`, `dae`, `luci-i18n-daeuniverse-zh-cn` | 只重打包官方 25.12.7 x86_64 apk；解包后不打本地补丁，payload 与上游逐字节一致 |
-| airplay2 | `airplay2`, `nqptp`, `luci-app-airplay2`, `luci-i18n-airplay2-zh-cn` | 只重打包 `NetForgeCN/luci-app-airplay2` release 的 25.12.6 x86_64 apk（上游声明适用 25.12.x，目前无 25.12.7 专属资产）；自带 nqptp 1.2.9（smi11），运行依赖（alsa/ffmpeg 等）由官方 feed 解析；payload 与上游逐字节一致 |
+| airplay2 | `airplay2`, `nqptp`, `luci-app-airplay2`, `luci-i18n-airplay2-zh-cn` | 只重打包 `NetForgeCN/luci-app-airplay2` release 的 x86_64 apk（上游仅在 shairport-sync 主程序版本更新时发版）；自带 nqptp 1.2.9（smi11），运行依赖（alsa/ffmpeg 等）由官方 feed 解析；payload 与上游逐字节一致 |
 | oxidns | `luci-app-oxidns`, `oxidns-core` | 官方 core；域名规则由 geodata 的 `geosite.dat` 提供，hash 固定 |
 | lucky | `luci-app-lucky`, `lucky` | 官网静态二进制，hash 固定 |
 | hevsocks5 | `luci-app-hevsocks5` | 纯 LuCI，依赖官方 feed 的 `hev-socks5-server` |
