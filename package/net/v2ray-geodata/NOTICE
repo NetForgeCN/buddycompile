@@ -19,9 +19,10 @@ Data lineage (the upstream README carries the authoritative attribution):
 
 The four extra netforge-* tags compiled into category-ads-all come from the
 three ad/privacy lists above. NetForgeCN/Loyalsoldier is the upstream
-packaging layer that produces the same two OpenWrt packages; this kit uses
-its own fixed-tag Makefile instead of /releases/latest so a rebuild is
-reproducible.
+packaging layer that produces the same two OpenWrt packages; both it and this
+kit resolve a fixed GEO_TAG with SHA-256 digests via scripts/pin-geodata.py,
+so rebuilds are reproducible. This copy is kept here to add @xray-* virtual
+provides and /usr/share/xray/ symlinks for the firmware.
 
 Per-asset licenses, matching the upstream data source and that packaging layer:
   /usr/share/v2ray/geoip.dat     CC-BY-SA-4.0
