@@ -31,9 +31,10 @@ OUTS = (ROOT / "pins" / "airplay2.mk", ROOT / "package" / "airplay2" / "pins.mk"
 UA = {"User-Agent": "buddycompile-pin/1.0", "Accept": "application/vnd.github+json"}
 MAX = 64 * 1024 * 1024
 
-# Upstream publishes either "-openwrt-25.12.6.apk" (stable 25.12.6 SDK) or
-# plain ".apk" (SNAPSHOT SDK) assets; both carry the same payload layout and
-# are accepted so a release bump never breaks pin resolution. Arch-specific
+# Upstream publishes "-openwrt-25.12.6.apk" (stable 25.12.6 SDK) and plain
+# ".apk" (SNAPSHOT SDK) assets; both are accepted so a release bump never
+# breaks pin resolution, but the 25.12.6 ABI is preferred because this firmware
+# tree links against 25.12.6's ffmpeg 6.1.4 shared libraries. Arch-specific
 # cores carry the x86_64 marker (the only arch this kit builds); LuCI frontends
 # are arch-independent. The i18n name is fixed by the upstream CI (no version
 # stamp) so two arch builds cannot produce two different files.
@@ -77,13 +78,17 @@ def fetch(url: str, *, auth: bool = False) -> bytes:
 
 
 def semantic_key(key: str, name: str) -> tuple:
-    """Order matching assets by numeric version, never lexically."""
+    """Order matching assets by numeric version, then prefer the 25.12.6 ABI."""
     m = PATTERNS[key].match(name)
     if not m:
         return ()
+    # SNAPSHOT-built airplay2 links against newer libavcodec/libavutil SO names
+    # than 25.12.6's ffmpeg 6.1.4 and fails OpenWrt's package dependency check.
+    # Prefer the stable-SDK asset whenever both flavors are in the release.
+    abi = 1 if name.endswith("-openwrt-25.12.6.apk") else 0
     if key == "I18N":
-        return (0,)
-    return (1, tuple(int(x) for x in re.findall(r"\d+", m.group(1))))
+        return (0, abi)
+    return (1, tuple(int(x) for x in re.findall(r"\d+", m.group(1))), abi)
 
 
 def main() -> int:
